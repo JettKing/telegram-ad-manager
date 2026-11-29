@@ -1,10 +1,10 @@
 # TG Ad Manager 项目审计
 
-- 审计基准：附件《TG Ad Manager V2.0 完整商业化 SaaS 产品开发总任务书》
+- 审计基准：附件《TG Ad Manager V2.0 完整商业化 SaaS 产品开发总任务书》；本状态于 2026-11-30 按增量实现更新
 - 仓库：`JettKing/telegram-ad-manager`
 - 审计快照：2026-11-30（仓库默认分支克隆，HEAD `e982926`，`main`，审计时工作树干净）
 - 结论：**PARTIAL**。现有项目是可继续增量开发的 V1.1 代码基线，不是计划书要求的完整商业化 SaaS，也不能据本次本地检查宣称生产就绪。
-- 审计边界：检查仓库源码、配置、测试与文档；本次未访问 Cloudflare、GitHub Actions 运行历史或 Telegram 生产环境，未执行部署、生产 D1 操作或真实 Bot 测试。
+- 审计边界：以上审计快照当时仅检查仓库源码、配置、测试与文档。后续用户明确授权推送和部署；提交 `2a59393` 已触发 CI、Pages 和 Worker 部署并通过，生产 API/Pages 只读健康检查为 HTTP 200。部署备份验证显示 D1 migrations 0018/0019 已记录、无待应用迁移。该部署未包含本文后续本地工作区中的 0020 订阅 migration；隔离 staging 和真实业务用户流程仍未验收。详见进度文档。
 
 ## 1. 状态定义
 
@@ -38,11 +38,11 @@
 | CRM/套餐/订单 | PARTIAL | `apps/api/src/production-business.ts`、`apps/api/src/app.ts`、`apps/web/src/App.tsx` | 有实际管理能力，但套餐字段、广告编辑内容/快照、工作空间全生命周期与完整订单流程未达到 V2.0。 |
 | 排期/发布/删除 | PARTIAL | `apps/api/src/production-publishing.ts`、`apps/api/src/production-operations.ts` | 生产发布任务有幂等/不确定状态/受控重试的代码基础；前端日历弱，重复排期有限，Queue 配置有 producer 但无 consumer，需隔离 D1/真实 API 验收。 |
 | 财务与退款 | PARTIAL | `apps/api/src/production-payments.ts`、`apps/api/production-migrations/active/0018_refund_disbursement.sql`、`0019_multi_currency_finance.sql` | 有人工审核、多币种和退款/实际出款逻辑基础；全链路对账和生产真实资金业务验收仍待完成。广告收款与 SaaS 订阅财务必须保持区分。 |
-| SaaS 订阅/权益 | BROKEN / P1 | `apps/api/src/app.ts`（生产 contract 分支）、`apps/api/src/subscription.ts` | 生产 API 明确返回 `SUBSCRIPTION_SCHEMA_NOT_CONFIGURED`，因此生产订阅、checkout、权益/额度闭环不可用。 |
+| SaaS 订阅/权益 | PARTIAL / P1 | `apps/api/production-migrations/active/0020_workspace_subscriptions.sql`、`apps/api/src/production-subscription.ts`、`apps/api/src/app.ts`、`scripts/test-production-finance-sqlite.ts` | 本地已实现 workspace 级套餐、订阅兜底、checkout、取消/历史、白名单审核、到期处理和额度 repository/API，并用 SQLite 生命周期 fixture 验证。0020 尚未提交/部署，线上生产路由仍不可用；真实并发事务语义、staging schema、全业务路径权益门禁和 SaaS 独立财务入账未闭环。 |
 | 超级管理员后台 | MISSING / P1 | 未发现独立全租户管理员应用/服务端授权闭环 | 当前工作空间管理 UI 不等同 SaaS 平台管理员后台；需要独立服务端身份与审计。 |
 | 数据库及迁移 | PARTIAL / BLOCKED | `apps/api/migrations/`、`apps/api/production-migrations/`、`scripts/check-migrations.ts` | 开发迁移连续性检查通过；生产链 0009 前置 schema baseline 在仓库外且未验证，不能从 repo 重建生产库。开发表模型与计划清单部分不同；tenant/workspace 复合数据库约束不足。 |
 | CI/CD/安全测试/运维 | PARTIAL | `.github/workflows/`、`wrangler.production.jsonc`、`tests/` | 有 CI/部署/备份/恢复演练/监控工作流定义；Queue consumer、隔离 staging、浏览器 E2E、依赖漏洞扫描/真安全门禁、Cloudflare D1 完整恢复演练和当前线上状态独立核验不足。 |
-| 真实部署/Telegram 验收 | BLOCKED（本次范围） | 历史记录见 `PROJECT_STATUS.md`、`TEST_REPORT.md` | 仓库文档记载此前部分生产部署与操作者确认的 Telegram 流程，但本次没有访问在线资源；不得将历史记载当作当前部署状态，也不得外推至完整业务验收。 |
+| 真实部署/Telegram 验收 | PARTIAL / BLOCKED | GitHub Actions runs `46314185626`、`46314278773`；只读生产 health checks | 本轮授权发布的 CI、Pages、Worker workflow 均成功，Pages 与 API health 返回 HTTP 200；未执行真实 Telegram 登录/频道业务流程或生产功能端到端验收。 |
 
 ## 3. 主要优先级
 
@@ -54,7 +54,7 @@
 
 ### P1：收费闭环及关键功能
 
-1. 为生产 schema 建立订阅数据结构和服务端统一 entitlement/quota 检查，完成工作空间级订阅、审批、到期和恢复免费版权益；未完成前继续保持 BLOCKED。
+1. 工作树新增生产 migration `0020_workspace_subscriptions.sql` 和生产订阅 repository/API；SQLite fixture 覆盖免费版初始化、workspace 隔离、checkout 幂等/冲突、审核激活、取消到期恢复 FREE、月额度幂等和超额拒绝。未部署且没有 staging schema；统一权益门禁尚未接入频道/订单/成员写路径，生产收费能力仍 BLOCKED。
 2. 提供独立超级管理员授权与后台，服务端验证身份，敏感变更审计。
 3. 增加 workspace 创建/管理、广告编辑器、完整套餐字段、日/周/月排期、经营报表、订阅/账户体验。
 4. 补齐 Bot 命令/通知、媒体类型、相册自动恢复与合法相册发布；明确 Queue consumer 或正式选择并监控 polling 架构。
@@ -68,16 +68,16 @@
 
 ## 4. 不能据本次审计声称的事项
 
-- 不能声称当前生产 Cloudflare Worker、Pages、D1、Secrets、Cron、Queue、R2 已在线可用或与当前 HEAD 一致。
+- 只确认了当前提交 `2a59393` 的 Pages/Worker 发布 workflow 成功及 Pages/API health HTTP 200；不能外推为生产 D1 业务查询、Secrets、Cron、Queue、R2 的完整端到端可用，也不能把后续未推送的 migration `0020` 视为已部署。
 - 不能声称真实 Telegram Bot 登录、媒体接收、频道发布、相册发布/置顶/删除、客户通知均通过完整端到端验收。
-- 不能声称生产订阅/收费、超级管理员 SaaS 后台、多租户安全已完成。
+- 不能声称生产订阅/收费已上线、独立超级管理员 SaaS 后台已存在或多租户安全已完整。工作树中 checkout 审核仅有独立的服务端 Telegram ID 白名单 gate，尚无独立管理界面，且 0020 未部署。
 - 本地 136 项测试、SQLite fixture、类型检查和构建通过，不等于生产部署、真实 Telegram API 测试或完整业务验收。
-- 未在本次审计中验证生产 D1；不得执行破坏性生产数据库变更。
+- 后端部署 workflow 的生产 D1 备份校验通过且迁移账本记录 0018、0019，部署期间无待应用 migration；仍未独立重建/验证 pre-0009 schema baseline。不得把本地 SQLite fixture 当作 staging/production 验收。
 
 ## 5. 审计后的执行顺序
 
 1. 完成 workspace 会话绑定/切换的隔离 staging schema 验证、并发切换检查，再推进其他身份与租户安全项。
-2. 再以隔离 D1 复现/验证生产 schema；补生产订阅与独立超级管理员。
+2. 先对生产订阅审核/订阅切换实现并发与原子性加固，再以隔离 D1 复现/验证 schema；完成统一权益门禁与独立超级管理员后台后才评估迁移部署。
 3. 扩展产品界面及 Bot/媒体/发布闭环。
 4. 最后做 staging、真实 Telegram/Cloudflare 验收与最终交付。
 

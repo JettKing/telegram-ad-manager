@@ -1,7 +1,7 @@
 import type { D1Like } from "@tg-ad-manager/telegram";
 import { BusinessValidationError } from "./business.js";
 
-export type EntitlementKey = "max_workspaces" | "max_channels" | "monthly_orders" | "monthly_publish_tasks" | "max_members" | "max_media_assets" | "advanced_analytics";
+export type EntitlementKey = "max_workspaces" | "max_channels" | "monthly_orders" | "monthly_publish_tasks" | "max_members" | "max_media_assets" | "data_retention_days" | "advanced_analytics" | "auto_scheduling" | "multi_workspace_management";
 export type BillingPeriod = "monthly" | "yearly" | "lifetime";
 export type CheckoutDecision = "approved" | "rejected";
 
@@ -13,7 +13,7 @@ interface UsageRow { entitlement_key: EntitlementKey; used_value: number }
 async function all<T>(db: D1Like, query: string, ...values: unknown[]): Promise<T[]> { const prepared = db.prepare(query).bind(...values); return prepared.all ? (await prepared.all<T>()).results : []; }
 function periodKey(date = new Date()): string { return date.toISOString().slice(0, 7); }
 function periodEnd(period: BillingPeriod, start = new Date()): string { if (period === "lifetime") return "9999-12-31T23:59:59.999Z"; const end = new Date(start); end.setUTCMonth(end.getUTCMonth() + (period === "yearly" ? 12 : 1)); return end.toISOString(); }
-function isEntitlementKey(value: unknown): value is EntitlementKey { return ["max_workspaces", "max_channels", "monthly_orders", "monthly_publish_tasks", "max_members", "max_media_assets", "advanced_analytics"].includes(String(value)); }
+function isEntitlementKey(value: unknown): value is EntitlementKey { return ["max_workspaces", "max_channels", "monthly_orders", "monthly_publish_tasks", "max_members", "max_media_assets", "data_retention_days", "advanced_analytics", "auto_scheduling", "multi_workspace_management"].includes(String(value)); }
 function isBillingPeriod(value: unknown): value is BillingPeriod { return value === "monthly" || value === "yearly" || value === "lifetime"; }
 
 export function parseCheckoutInput(value: unknown): { planCode: string; billingPeriod: BillingPeriod; idempotencyKey: string } {

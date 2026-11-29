@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ProductionPaymentRepository } from "../apps/api/src/production-payments.js";
+import { ProductionSubscriptionRepository } from "../apps/api/src/production-subscription.js";
 import type { D1Like } from "@tg-ad-manager/telegram";
 
 type SqliteStatement = ReturnType<DatabaseSync["prepare"]>;
@@ -29,6 +30,66 @@ class SqliteD1 {
       throw error;
     }
   }
+}
+
+function testWorkspaceSubscriptionSchema() {
+  const database = new DatabaseSync(":memory:");
+  database.exec("PRAGMA foreign_keys = ON");
+  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0020_workspace_subscriptions.sql"), "utf8"));
+  const plans = database.prepare("SELECT code FROM saas_subscription_plans ORDER BY code").all() as Array<{ code: string }>;
+  assert.deepEqual(plans.map((plan) => plan.code), ["business", "free", "pro"]);
+  const prices = database.prepare("SELECT billing_period, amount_minor FROM saas_subscription_prices WHERE plan_id = 'saas-pro-v1' ORDER BY amount_minor").all() as Array<{ billing_period: string; amount_minor: number }>;
+  assert.deepEqual(prices.map((row) => ({ ...row })), [{ billing_period: "monthly", amount_minor: 7900 }, { billing_period: "yearly", amount_minor: 79000 }]);
+  const orderLimit = database.prepare("SELECT limit_value FROM saas_plan_entitlements WHERE plan_id = 'saas-free-v1' AND entitlement_key = 'monthly_orders'").get() as { limit_value: number };
+  assert.equal(orderLimit.limit_value, 5);
+  const insertSubscription = database.prepare("INSERT INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)");
+  insertSubscription.run("sub-1", "tenant-1", "workspace-1", "saas-free-v1", "2026-11-01", "2026-12-01", "2026-11-01", "2026-11-01");
+  insertSubscription.run("sub-2", "tenant-1", "workspace-2", "saas-free-v1", "2026-11-01", "2026-12-01", "2026-11-01", "2026-11-01");
+  assert.throws(() => insertSubscription.run("sub-3", "tenant-1", "workspace-1", "saas-pro-v1", "2026-11-01", "2026-12-01", "2026-11-01", "2026-11-01"));
+  database.prepare("UPDATE workspace_subscriptions SET status = 'cancelled' WHERE id = 'sub-1'").run();
+  assert.doesNotThrow(() => insertSubscription.run("sub-3", "tenant-1", "workspace-1", "saas-pro-v1", "2026-11-01", "2026-12-01", "2026-11-01", "2026-11-01"));
+  const insertCheckout = database.prepare("INSERT INTO saas_checkout_requests (id, tenant_id, workspace_id, plan_id, billing_period, amount_minor, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'saas-pro-v1', 'monthly', 7900, ?, ?, ?)");
+  insertCheckout.run("checkout-1", "tenant-1", "workspace-1", "request-1", "2026-11-01", "2026-11-01");
+  assert.throws(() => insertCheckout.run("checkout-2", "tenant-1", "workspace-1", "request-1", "2026-11-01", "2026-11-01"));
+  assert.doesNotThrow(() => insertCheckout.run("checkout-3", "tenant-1", "workspace-2", "request-1", "2026-11-01", "2026-11-01"));
+  database.close();
+}
+
+async function testProductionSubscriptionLifecycle() {
+  const database = new DatabaseSync(":memory:");
+  database.exec("PRAGMA foreign_keys = ON");
+  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0020_workspace_subscriptions.sql"), "utf8"));
+  const repo = new ProductionSubscriptionRepository(new SqliteD1(database) as unknown as D1Like);
+  const now = new Date("2026-11-30T00:00:00.000Z");
+  const scope = { tenantId: "tenant-a", workspaceId: "workspace-a" };
+  const free = await repo.ensureFreeSubscription(scope, now);
+  assert.equal(free.code, "free");
+  assert.equal((await repo.ensureFreeSubscription(scope, now)).id, free.id);
+  assert.equal((await repo.ensureFreeSubscription({ tenantId: "tenant-a", workspaceId: "workspace-b" }, now)).workspace_id, "workspace-b");
+  const monthEnd = await repo.ensureFreeSubscription({ tenantId: "tenant-a", workspaceId: "workspace-month-end" }, new Date("2027-01-31T12:00:00.000Z"));
+  assert.equal(monthEnd.current_period_end, "2027-02-28T12:00:00.000Z");
+  const input = { planCode: "pro", billingPeriod: "monthly" as const, idempotencyKey: "checkout-workspace-a" };
+  const first = await repo.requestCheckout(scope, "user-a", input, now);
+  assert.equal((await repo.requestCheckout(scope, "user-a", input, now)).requestId, first.requestId);
+  await assert.rejects(() => repo.requestCheckout(scope, "user-a", { ...input, planCode: "business" }, now), { code: "IDEMPOTENCY_KEY_CONFLICT" });
+  const approved = await repo.reviewCheckout(undefined, first.requestId, "admin-telegram-1", "approved", "verified", now);
+  assert.equal(approved.status, "approved");
+  assert.equal((await repo.current(scope, now))?.code, "pro");
+  assert.equal((await repo.history(scope)).length, 1);
+  const otherScope = { tenantId: "tenant-a", workspaceId: "workspace-b" };
+  const rejectedRequest = await repo.requestCheckout(otherScope, "user-a", { planCode: "business", billingPeriod: "monthly", idempotencyKey: "checkout-rejected-1" }, now);
+  assert.equal((await repo.reviewCheckout(undefined, rejectedRequest.requestId, "admin-telegram-1", "rejected", "needs clarification", now)).status, "rejected");
+  assert.equal((await repo.current(otherScope, now))?.code, "free");
+  await repo.cancelAtPeriodEnd(scope, "user-a", now);
+  const expiredAt = new Date("2026-12-31T00:00:00.000Z");
+  assert.equal((await repo.processDueSubscriptions(expiredAt)).expired, 1);
+  assert.equal((await repo.ensureFreeSubscription(scope, expiredAt)).code, "free");
+  const limitedScope = { tenantId: "tenant-b", workspaceId: "workspace-limits" };
+  for (let index = 0; index < 5; index += 1) await repo.recordEntitlementUsage(limitedScope, "monthly_orders", `order-${index}`, 1, now);
+  assert.equal((await repo.recordEntitlementUsage(limitedScope, "monthly_orders", "order-4", 1, now)).used, 5);
+  await assert.rejects(() => repo.recordEntitlementUsage(limitedScope, "monthly_orders", "order-over-limit", 1, now), { code: "ENTITLEMENT_LIMIT_REACHED" });
+  assert.equal((database.prepare("SELECT used_value FROM workspace_subscription_usage WHERE tenant_id = 'tenant-b' AND workspace_id = 'workspace-limits' AND entitlement_key = 'monthly_orders'").get() as { used_value: number }).used_value, 5);
+  database.close();
 }
 
 function sqliteFixture() {
@@ -88,6 +149,8 @@ const scope = { tenantId: "tenant-1", workspaceId: "workspace-1" };
 const now = "2026-11-27T00:00:00.000Z";
 
 async function main() {
+  testWorkspaceSubscriptionSchema();
+  await testProductionSubscriptionLifecycle();
   {
     const { database } = sqliteFixture();
     const legacy = database.prepare("SELECT disbursed_by, disbursed_at, disbursement_legacy_inferred FROM ad_order_refunds WHERE id = 'legacy-refund'").get() as Record<string, unknown>;
@@ -167,7 +230,7 @@ async function main() {
     assert.equal(after, before);
     database.close();
   }
-  console.log("SQLite finance integration passed: production migration, legacy backfill, unique request/disbursement refs, repository reservation/replay, and batch rollback.");
+  console.log("SQLite integration passed: finance migrations/repository invariants and workspace subscription migration/seeds/scope uniqueness.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

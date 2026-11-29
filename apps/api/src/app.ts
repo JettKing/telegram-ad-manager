@@ -21,6 +21,7 @@ import { processNotificationOutbox, raiseOperationalAlert } from "./production-o
 import { enqueueCustomerNotification } from "./production-customer-notifications.js";
 import { parseCheckoutInput, parseCheckoutReviewInput, SubscriptionRepository } from "./subscription.js";
 import { ProductionAdminRepository, writeProductionAudit } from "./production-admin.js";
+import { ProductionSubscriptionRepository } from "./production-subscription.js";
 
 export interface R2BucketLike {
   put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | Blob | string, options?: { httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> }): Promise<unknown>;
@@ -319,29 +320,63 @@ app.get("/api/v1/audit-logs", requireAuth("workspace:manage"), async (context) =
 
 app.get("/api/v1/subscription/plans", requireAuth("workspace:read"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth");
-  if (!env.DB || !auth || productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "当前生产 schema 尚未接入订阅表", requestId(context)), 503);
+  if (!env.DB || !auth) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "订阅数据库上下文尚未配置", requestId(context)), 503);
+  if (productionContract(env)) {
+    try { return context.json(success({ plans: await new ProductionSubscriptionRepository(env.DB).listPlans() }, requestId(context))); }
+    catch (error) { return businessError(context, error, requestId(context)); }
+  }
   return context.json(success({ plans: await subscriptionRepository(env.DB).listPlans() }, requestId(context)));
 });
 
 app.get("/api/v1/subscription", requireAuth("workspace:read"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth");
-  if (!env.DB || !auth || productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "当前生产 schema 尚未接入订阅表", requestId(context)), 503);
+  if (!env.DB || !auth) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "订阅数据库上下文尚未配置", requestId(context)), 503);
+  if (productionContract(env)) {
+    try { return context.json(success(await new ProductionSubscriptionRepository(env.DB).overview({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }), requestId(context))); }
+    catch (error) { return businessError(context, error, requestId(context)); }
+  }
   return context.json(success(await subscriptionRepository(env.DB).overview(auth.tenantId), requestId(context)));
 });
 
 app.post("/api/v1/subscription/checkout", requireAuth("settings:write"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth");
-  if (!env.DB || !auth || productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "当前生产 schema 尚未接入订阅表", requestId(context)), 503);
-  try { const result = await subscriptionRepository(env.DB).requestCheckout(auth.tenantId, auth.userId, parseCheckoutInput(await context.req.json())); return context.json(success(result, requestId(context)), 202); }
+  if (!env.DB || !auth) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "订阅数据库上下文尚未配置", requestId(context)), 503);
+  try {
+    const input = parseCheckoutInput(await context.req.json());
+    const result = productionContract(env)
+      ? await new ProductionSubscriptionRepository(env.DB).requestCheckout({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId, input)
+      : await subscriptionRepository(env.DB).requestCheckout(auth.tenantId, auth.userId, input);
+    return context.json(success(result, requestId(context)), 202);
+  }
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
-app.post("/api/v1/admin/subscriptions/:requestId/review", requireAuth("settings:write"), async (context) => {
+app.post("/api/v1/subscription/cancel", requireAuth("settings:write"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
+  try { return context.json(success(await new ProductionSubscriptionRepository(env.DB).cancelAtPeriodEnd({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId), requestId(context))); }
+  catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.get("/api/v1/subscription/history", requireAuth("workspace:read"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
+  try { const requested = Number(context.req.query("limit") ?? 50); return context.json(success({ events: await new ProductionSubscriptionRepository(env.DB).history({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, Number.isFinite(requested) ? requested : 50) }, requestId(context))); }
+  catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.post("/api/v1/admin/subscriptions/:requestId/review", requireAuth(), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth"); const configuredAdmins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
-  if (!env.DB || !auth || productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "当前生产 schema 尚未接入订阅表", requestId(context)), 503);
+  if (!env.DB || !auth) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "订阅数据库上下文尚未配置", requestId(context)), 503);
   if (configuredAdmins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
   if (!configuredAdmins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以审核订阅升级", requestId(context)), 403);
-  try { const input = parseCheckoutReviewInput(await context.req.json()); const result = await subscriptionRepository(env.DB).reviewCheckout(undefined, context.req.param("requestId"), auth.userId, input.decision, input.note); return context.json(success(result, requestId(context))); }
+  try {
+    const input = parseCheckoutReviewInput(await context.req.json());
+    const result = productionContract(env)
+      ? await new ProductionSubscriptionRepository(env.DB).reviewCheckout(undefined, context.req.param("requestId"), auth.telegramUserId, input.decision, input.note)
+      : await subscriptionRepository(env.DB).reviewCheckout(undefined, context.req.param("requestId"), auth.userId, input.decision, input.note);
+    return context.json(success(result, requestId(context)));
+  }
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
