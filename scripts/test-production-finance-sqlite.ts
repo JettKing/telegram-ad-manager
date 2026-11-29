@@ -38,6 +38,7 @@ function testWorkspaceSubscriptionSchema() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = ON");
   database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0020_workspace_subscriptions.sql"), "utf8"));
+  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0021_saas_financial_ledger.sql"), "utf8"));
   const plans = database.prepare("SELECT code FROM saas_subscription_plans ORDER BY code").all() as Array<{ code: string }>;
   assert.deepEqual(plans.map((plan) => plan.code), ["business", "free", "pro"]);
   const prices = database.prepare("SELECT billing_period, amount_minor FROM saas_subscription_prices WHERE plan_id = 'saas-pro-v1' ORDER BY amount_minor").all() as Array<{ billing_period: string; amount_minor: number }>;
@@ -61,6 +62,7 @@ async function testProductionSubscriptionLifecycle() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = ON");
   database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0020_workspace_subscriptions.sql"), "utf8"));
+  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0021_saas_financial_ledger.sql"), "utf8"));
   const repo = new ProductionSubscriptionRepository(new SqliteD1(database) as unknown as D1Like);
   const now = new Date("2026-11-30T00:00:00.000Z");
   const scope = { tenantId: "tenant-a", workspaceId: "workspace-a" };
@@ -81,8 +83,20 @@ async function testProductionSubscriptionLifecycle() {
   assert.equal(approved.status, "approved");
   assert.equal((await repo.current(scope, now))?.code, "pro");
   assert.equal((await repo.history(scope)).length, 1);
+  const ledger = database.prepare("SELECT entry_type, direction, amount_minor, currency, checkout_request_id FROM saas_financial_ledger_entries WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-a'").get() as { entry_type: string; direction: string; amount_minor: number; currency: string; checkout_request_id: string };
+  assert.deepEqual({ ...ledger }, { entry_type: "subscription_charge", direction: "credit", amount_minor: 7900, currency: "CNY", checkout_request_id: first.requestId });
   await assert.rejects(() => repo.reviewCheckout(undefined, first.requestId, "admin-telegram-1", "approved", "duplicate", now), { code: "CHECKOUT_ALREADY_REVIEWED" });
   assert.equal((database.prepare("SELECT COUNT(*) AS count FROM workspace_subscriptions WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-a' AND status = 'active'").get() as { count: number }).count, 1);
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM saas_financial_ledger_entries WHERE checkout_request_id = ?").get(first.requestId) as { count: number }).count, 1);
+  const rollbackScope = { tenantId: "tenant-a", workspaceId: "workspace-ledger-rollback" };
+  const rollbackRequest = await repo.requestCheckout(rollbackScope, "user-a", { planCode: "pro", billingPeriod: "monthly", idempotencyKey: "checkout-ledger-rollback" }, now);
+  database.exec("CREATE TRIGGER reject_saas_ledger BEFORE INSERT ON saas_financial_ledger_entries BEGIN SELECT RAISE(ABORT, 'simulated ledger failure'); END;");
+  await assert.rejects(() => repo.reviewCheckout(undefined, rollbackRequest.requestId, "admin-telegram-1", "approved", "verified", now));
+  assert.equal((database.prepare("SELECT status FROM saas_checkout_requests WHERE id = ?").get(rollbackRequest.requestId) as { status: string }).status, "pending");
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM workspace_subscriptions WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-ledger-rollback'").get() as { count: number }).count, 0);
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-ledger-rollback'").get() as { count: number }).count, 0);
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM saas_platform_audit_events WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-ledger-rollback'").get() as { count: number }).count, 0);
+  database.exec("DROP TRIGGER reject_saas_ledger;");
   const otherScope = { tenantId: "tenant-a", workspaceId: "workspace-b" };
   const rejectedRequest = await repo.requestCheckout(otherScope, "user-a", { planCode: "business", billingPeriod: "monthly", idempotencyKey: "checkout-rejected-1" }, now);
   assert.equal((await repo.reviewCheckout(undefined, rejectedRequest.requestId, "admin-telegram-1", "rejected", "needs clarification", now)).status, "rejected");
@@ -103,6 +117,7 @@ async function testAtomicProductionOrderQuota() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = ON");
   database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0020_workspace_subscriptions.sql"), "utf8"));
+  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0021_saas_financial_ledger.sql"), "utf8"));
   database.exec(`
     CREATE TABLE ad_customers (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, status TEXT, display_name TEXT);
     CREATE TABLE ad_packages (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, name TEXT, price_minor INTEGER, currency TEXT, currency_scale INTEGER, network TEXT, status TEXT);

@@ -145,6 +145,12 @@ export class ProductionSubscriptionRepository {
       this.db.prepare(`INSERT INTO saas_platform_audit_events (id, actor_admin_id, actor_user_id, action, entity_type, entity_id, tenant_id, workspace_id, before_json, after_json, created_at)
         SELECT ?, ?, NULL, 'subscription.checkout_approved', 'saas_checkout_request', ?, ?, ?, ?, ?, ? WHERE ${eventExists}`)
         .bind(crypto.randomUUID(), adminTelegramId, requestId, request.tenant_id, request.workspace_id, JSON.stringify({ status: "pending" }), JSON.stringify({ status: "approved", note: note ?? null, subscriptionId }), timestamp, requestId),
+      this.db.prepare(`INSERT INTO saas_financial_ledger_entries (id, tenant_id, workspace_id, subscription_id, checkout_request_id, entry_type, direction, amount_minor, currency, status, reason, actor_admin_id, occurred_at, created_at)
+        SELECT ?, ?, ?, ?, ?, 'subscription_charge', 'credit', ?, ?, 'posted', 'manual_checkout_approved', ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND status = 'paid' AND reviewed_by = ? AND reviewed_at = ?)
+          AND EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ?)
+          AND NOT EXISTS (SELECT 1 FROM saas_financial_ledger_entries WHERE checkout_request_id = ?)`)
+        .bind(crypto.randomUUID(), request.tenant_id, request.workspace_id, subscriptionId, requestId, request.amount_minor, request.currency, adminTelegramId, timestamp, timestamp, requestId, adminTelegramId, timestamp, subscriptionId, requestId),
     ]);
     if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[3]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_ALREADY_REVIEWED", "订阅申请已由其他管理员处理");
     return { requestId, status: "approved", subscriptionId };
