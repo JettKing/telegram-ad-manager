@@ -30,7 +30,7 @@
 
 - 新生产会话已将 tenant/workspace 纳入签名 payload；服务端授权查询按该 workspace 的活跃成员关系约束。新增 `/api/v1/workspaces`、`POST /api/v1/workspaces/select` 与 Mini App 下拉选择器，切换时签发新会话并撤销旧会话。首次登录仍以默认空间进入后可切换。
 - 当前已部署 Worker 尚未包含这些本地改动，生产订阅路由仍不可用。0020 尚未部署；在缺少 Cloudflare staging D1/schema 验证时不会触发生产 migration。生产路由新增逻辑尚无 Hono+D1 production fixture 集成测试。
-- Entitlement repository 已实现，但尚未接入频道创建、订单生成、成员增加等真实写路径，暂不能作为统一后端权益门禁；退款/取消/失败订单的 usage 计量规则仍待落实。
+- 已将 `monthly_orders` 前置检查及成功建单后的 usage 记录接入 production/legacy API，将 `max_channels` 接入频道绑定，并在 SQLite 验证 `max_channels`、`max_members` 上限。计量规则：仅成功创建订单计一次，取消/退款不返还；建单失败不计用量。由于实体创建和订阅用量写入尚非同一事务，并发订单仍可能越额；成员创建入口尚未实现，成员数权益暂仅在 repository 可验证。
 - Checkout 审核和订阅切换仍需针对 D1 原子性/并发竞态加固及专项测试；当前审核流程多次写入并非原子事务，禁止据此直接启用生产收费闭环。SaaS 订阅收入独立账务 ledger 尚未实现。
 - 独立超级管理员后台及生产授权闭环未完成。
 - 生产 D1 的早期 schema baseline 不在仓库；本次未核实真实 D1 migration ledger/结构。
@@ -44,8 +44,8 @@
 
 ## 下一步
 
-1. 为订阅审核激活/降级、usage 计量补齐 D1 原子性和并发幂等测试，增加 production contract 路由集成 fixture。
-2. 将 max_channels、monthly_orders、max_members 权益门禁接入真实创建/变更写路径，按业务规则确定事件计量/回退，并单独记录 SaaS 订阅收入。
+1. 为订阅审核激活/降级、usage 计量及订单/频道权益门禁补齐 D1 原子性和并发幂等测试，增加 production contract 路由集成 fixture。
+2. 进一步原子化订单创建+月额度消费、频道绑定+频道额度校验；补上可审计的成员邀请/新增入口并接入 `max_members`，单独记录 SaaS 订阅收入。
 3. 完成独立平台管理员后台（服务端白名单已在本地审核路由启用，但无独立管理 UI）及全量审计体验。
 4. 取得隔离 Cloudflare staging D1/Worker，验证实际 schema、应用 migration、部署及 smoke test；缺少 staging 时不应用 0020 到 production。
 5. 并行补齐 workspace schema/staging 测试、token 过期/旧 token 单 workspace 兼容及首次登录选择体验。

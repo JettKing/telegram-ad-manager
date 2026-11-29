@@ -618,7 +618,18 @@ app.get("/api/v1/orders", requireAuth("order:read"), async (context) => {
 app.post("/api/v1/orders", requireAuth("order:write"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth");
   if (!env.DB || !auth) return context.json(failure("ORDER_NOT_CONFIGURED", "订单数据库上下文尚未配置", requestId(context)), 503);
-  try { const body = await context.req.json() as Record<string, unknown>; const now = new Date(); if (!productionContract(env)) await subscriptionRepository(env.DB).assertEntitlementAvailable(auth.tenantId, "monthly_orders", 1, now); const result = await businessRepository(env.DB, env).createOrder({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId, { customerId: String(body.customerId ?? ""), channelId: String(body.channelId ?? ""), packageId: String(body.packageId ?? ""), discountMinor: body.discountMinor as number | undefined, content: body.content }, now.toISOString()); if (productionContract(env)) await enqueueCustomerNotification(env.DB, { tenantId: auth.tenantId, workspaceId: auth.workspaceId, orderId: result.orderId, event: "order_created", now: now.toISOString() }); if (!productionContract(env)) await subscriptionRepository(env.DB).recordEntitlementUsage(auth.tenantId, "monthly_orders", `order:${result.orderId}`, 1, now); return context.json(success(result, requestId(context)), 201); }
+  try {
+    const body = await context.req.json() as Record<string, unknown>; const now = new Date();
+    const scope = { tenantId: auth.tenantId, workspaceId: auth.workspaceId };
+    if (productionContract(env)) await new ProductionSubscriptionRepository(env.DB).assertEntitlementAvailable(scope, "monthly_orders", 1, now);
+    else await subscriptionRepository(env.DB).assertEntitlementAvailable(auth.tenantId, "monthly_orders", 1, now);
+    const result = await businessRepository(env.DB, env).createOrder(scope, auth.userId, { customerId: String(body.customerId ?? ""), channelId: String(body.channelId ?? ""), packageId: String(body.packageId ?? ""), discountMinor: body.discountMinor as number | undefined, content: body.content }, now.toISOString());
+    if (productionContract(env)) {
+      await new ProductionSubscriptionRepository(env.DB).recordEntitlementUsage(scope, "monthly_orders", `order:${result.orderId}`, 1, now);
+      await enqueueCustomerNotification(env.DB, { tenantId: auth.tenantId, workspaceId: auth.workspaceId, orderId: result.orderId, event: "order_created", now: now.toISOString() });
+    } else await subscriptionRepository(env.DB).recordEntitlementUsage(auth.tenantId, "monthly_orders", `order:${result.orderId}`, 1, now);
+    return context.json(success(result, requestId(context)), 201);
+  }
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
@@ -741,7 +752,13 @@ app.post("/api/v1/channels/bind", requireAuth("channel:manage"), async (context)
   let body: unknown; try { body = await context.req.json(); } catch { return context.json(failure("INVALID_JSON", "请求体必须是有效 JSON", requestId(context)), 400); }
   const chatId = typeof body === "object" && body !== null && "chatId" in body && typeof body.chatId === "string" ? body.chatId.trim() : "";
   if (!chatId || chatId.length > 255) return context.json(failure("CHANNEL_ID_REQUIRED", "需要 Telegram channel chat_id 或 @username", requestId(context)), 400);
-  if (!productionContract(env)) { const count = await config.db.prepare("SELECT COUNT(*) AS count FROM telegram_channels WHERE tenant_id = ? AND workspace_id = ? AND status IN ('active', 'pending_verification', 'permission_error')").bind(auth.tenantId, auth.workspaceId).first<{ count: number }>(); try { await subscriptionRepository(config.db).assertResourceLimit(auth.tenantId, "max_channels", Number(count?.count ?? 0)); } catch (error) { return businessError(context, error, requestId(context)); } }
+  {
+    const count = await config.db.prepare("SELECT COUNT(*) AS count FROM telegram_channels WHERE tenant_id = ? AND workspace_id = ? AND status IN ('active', 'pending_verification', 'permission_error')").bind(auth.tenantId, auth.workspaceId).first<{ count: number }>();
+    try {
+      if (productionContract(env)) await new ProductionSubscriptionRepository(config.db).assertResourceLimit({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, "max_channels", Number(count?.count ?? 0));
+      else await subscriptionRepository(config.db).assertResourceLimit(auth.tenantId, "max_channels", Number(count?.count ?? 0));
+    } catch (error) { return businessError(context, error, requestId(context)); }
+  }
   try { const verified = await verifyTelegramChannel(config.client, chatId); const saved = await channelRepository(config.db, env).upsertVerified({ tenantId: auth.tenantId, workspaceId: auth.workspaceId, botIdentityId: config.botIdentityId, verified, now: new Date().toISOString() }); const data = { channelId: saved.channelId, status: saved.status, telegramChatId: verified.telegramChatId, title: verified.title, username: verified.username, permissions: verified.permissions }; if (saved.status !== "active") return context.json(failure("CHANNEL_PERMISSION_ERROR", "频道已记录，但 Bot 不是管理员或缺少发布权限", requestId(context), data), 422); return context.json(success(data, requestId(context)), 201); }
   catch (error) { if (error instanceof ChannelCheckError) return context.json(failure(`CHANNEL_${error.code}`, error.message, requestId(context)), error.code === "NOT_CHANNEL" ? 422 : 503); if (error instanceof Error && error.message === "CHANNEL_ALREADY_BOUND_TO_ANOTHER_WORKSPACE") return context.json(failure("CHANNEL_ALREADY_BOUND", "频道已绑定到其他工作空间", requestId(context)), 409); console.error("telegram_channel_bind_error", { message: error instanceof Error ? error.message : "unknown" }); return context.json(failure("CHANNEL_BIND_FAILED", "频道绑定失败", requestId(context)), 503); }
 });

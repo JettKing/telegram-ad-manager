@@ -65,6 +65,9 @@ async function testProductionSubscriptionLifecycle() {
   const free = await repo.ensureFreeSubscription(scope, now);
   assert.equal(free.code, "free");
   assert.equal((await repo.ensureFreeSubscription(scope, now)).id, free.id);
+  await repo.assertResourceLimit(scope, "max_channels", 0, now);
+  await assert.rejects(() => repo.assertResourceLimit(scope, "max_channels", 1, now), { code: "ENTITLEMENT_LIMIT_REACHED" });
+  await assert.rejects(() => repo.assertResourceLimit(scope, "max_members", 1, now), { code: "ENTITLEMENT_LIMIT_REACHED" });
   assert.equal((await repo.ensureFreeSubscription({ tenantId: "tenant-a", workspaceId: "workspace-b" }, now)).workspace_id, "workspace-b");
   const monthEnd = await repo.ensureFreeSubscription({ tenantId: "tenant-a", workspaceId: "workspace-month-end" }, new Date("2027-01-31T12:00:00.000Z"));
   assert.equal(monthEnd.current_period_end, "2027-02-28T12:00:00.000Z");
