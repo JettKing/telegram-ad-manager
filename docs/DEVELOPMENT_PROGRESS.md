@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**阶段三：SaaS 订阅/权益 — workspace 级 migrations 0020–0024、订阅与平台管理员 API、`/subscription` 和 `/platform-admin` 前端已在生产部署。run `46322223502` 成功应用 0020–0024 并发布 Worker；run `46322725618` 配置管理员白名单 secret 后再次发布成功。Worker health/readiness 均为 200，管理员白名单配置已生效。commit `6a326c8` 的 CI/Pages 成功，workflow 修复 commit `e0cef8b` 的 CI 成功。平台完整后台范围仍 PARTIAL；真实 Telegram initData 登录、订阅/付费/审核用户流程与隔离 staging 验证尚未完成。**
+**阶段三：SaaS 订阅/权益 — workspace 级 migrations 0020–0024、订阅及平台管理员 API、`/subscription` 和 `/platform-admin` 前端已在生产部署。最新 `5fee120` 增加平台管理员 checkout 审核队列并已成功发布；CI、Pages 和 backend run 分别为 `46323532050`、`46323532100`、`46323538996`。Worker readiness 只读返回 200/ready，未登录 checkout 队列返回 `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`。平台后台总体仍 PARTIAL；真实 Telegram initData 登录、真实收款/付款凭证流程与隔离 staging 验证尚未完成。**
 
 审计报告：[`PROJECT_AUDIT.md`](./PROJECT_AUDIT.md)
 
@@ -32,7 +32,7 @@
 - 新增 migration `0023_saas_ledger_adjustments.sql` 为 SaaS ledger 增加唯一幂等键；仅平台管理员 API 可登记退款/debit 或调整 credit/debit，分录与平台审计同批写入，退款总额不得超过该订阅已入账收费减已退款余额。支持按币种的收费、退款、调整和净收入汇总及每日趋势，最多查询 366 天。SQLite 验证超额退款拒绝、幂等重放、收入计算和无效范围；Hono route 验证白名单用户可登记退款、重放不重复入账并读取 summary，非白名单用户被拒绝。
 - 新增 `scripts/test-subscription-api.ts`，真实运行 Hono production-contract 路由与 SQLite：plans、workspace-scoped overview、checkout 幂等及输入校验、平台白名单审核通过/拒绝、重复审核冲突、付费订阅取消、历史范围及未授权平台管理员拒绝；已并入 `pnpm test`。本轮 `pnpm test` 通过（23 个 Vitest 文件/138 项，加 finance/member/subscription 三个 SQLite/Hono integration scripts）；typecheck、lint、db:check（active 0018–0023）、Cloudflare config check、build 和 `git diff --check` 全通过。
 - 新增平台管理员全局 API：总览、全租户用户/工作空间搜索、平台审计读取、用户停用/恢复。停用与会话撤销、平台审计同批写入，禁止停用操作者自身；服务端独立检查 `PLATFORM_ADMIN_TELEGRAM_IDS`。`scripts/test-subscription-api.ts` 使用签名 Telegram initData 验证管理员登录；测试管理员账号无 workspace membership 仍可登录、管理员与 workspace bearer token 隔离、普通用户不能获取 admin session、initData replay 拒绝、会话哈希存储/过期/撤销、allowlist 及 schema fail-closed、非法状态拒绝、用户状态审计和会话撤销。上述为本地 SQLite/Hono fixture。
-- `/platform-admin` 是现有 Mini App SPA 内的独立路径，不是独立部署应用；页面展示平台概览、用户及工作空间检索、平台审计和带二次确认的用户停用/恢复；管理员独立登录、token、me/logout API 已部署到生产 Worker，平台白名单 secret 已配置。订阅/付款审核管理体验、系统错误/API 日志和完整 SaaS 运维管理仍未完成。
+- `/platform-admin` 是现有 Mini App SPA 内的独立路径，不是独立部署应用；页面展示平台概览、用户及工作空间检索、平台审计、带二次确认的用户停用/恢复，以及新加入的 SaaS checkout 审核队列。管理员独立登录、token、me/logout API 已部署到生产 Worker，平台白名单 secret 已配置。付款凭证上传/预览、订阅人工延长/调整/暂停、系统错误/API 日志和完整 SaaS 运维管理仍未完成。
 - 管理员审查整改后重新执行全量门禁：`pnpm test`（23 文件/138 项及 finance/member/subscription 三套 SQLite/Hono integration）、`pnpm typecheck`、`pnpm lint`、`pnpm db:check`（active production migrations 0018–0024）、`pnpm cf:config:check`、`pnpm build`、`git diff --check` 与 route manifest JSON 校验均通过。所有结果仅为本地源码/SQLite fixture 验证，不构成真实 D1 行为或线上端到端证据。
 - 本轮新增 `apps/web/src/SubscriptionPage.tsx`：从 SPA 导航及深链 `/subscription` 进入，展示当前 workspace 的 plan/status/周期、权益用量和可用计划/价格；提供受 `settings:write` 权限保护的人工 checkout 申请及带确认的期末取消，并展示订阅事件历史。新增 workspace-scoped checkout request API；页面跟踪待审核申请并避免重复提交。API client 覆盖 plans/overview/checkout requests/checkout/cancel/history；页面明确 checkout 不直接扣款。`manus-routes.json` 已同步实际导航页面。
 - 订阅取消与 checkout rejection 会写入 `saas_platform_audit_events` 而非 `saas_subscription_events`；为避免 UI 历史遗漏，`ProductionSubscriptionRepository.history()` 现合并 workspace 范围内的取消/拒绝审计记录。SQLite/Hono fixture 覆盖 checkout request 状态和 workspace 隔离、审核/拒绝历史与 cancel event。
@@ -48,6 +48,13 @@
 - `scripts/test-subscription-api.ts` 本地 Hono/SQLite 验证：无 workspace member 记录的已授权管理员可登录；普通 workspace token 被管理员端点拒绝；非白名单管理员登录拒绝；initData replay 被拒绝；session 只存哈希、到期和 logout revoke、生效 allowlist 变更及缺少普通 workspace `SESSION_SECRET` 的独立登录行为均被验证；平台用户停用审计与防止管理员停用自身仍通过。 补充覆盖篡改 initData 的签名拒绝和超过 5 分钟的过期拒绝。
 - 生产 migrations 0020–0024 已通过 `deploy-backend.yml` 成功应用至 D1 `tg-ad-manager`（run `46322223502`）；该 run 先导出并校验备份，随后部署 Worker。首次发布后发现管理员 allowlist 未配置，已添加 GitHub production secret `PLATFORM_ADMIN_TELEGRAM_IDS` 并修复发布流程保证每次同步；run `46322725618` 成功更新 Worker secret 并重新发布。真实 Telegram Mini App 登录仍需外部账号实测。
 
+### 2026-11-30 增量：平台管理员 SaaS checkout 审核队列
+
+- 新增独立管理员保护的 `GET /api/v1/admin/subscriptions/checkouts?status=pending|all&limit=...` 队列，返回申请、workspace/tenant 与申请人信息；不暴露原始凭证对象路径。页面支持待审/全部筛选、必填审核备注；批准前要求操作者确认已在系统外核账，再调用既有审核/激活/账本/审计事务；驳回同样要求备注。没有实现付款凭证上传/预览、真实收款或支付网关处理。
+- `scripts/test-subscription-api.ts` 新增队列授权、workspace/tenant/申请人信息、pending/all 筛选、非法过滤参数及审核后状态断言。该增量没有新增数据库迁移。
+- checkout 队列代码 commit `5fee120a8debc75ce3d8fa42406070e26f6d635b` 已推送并部署；CI `46323532050`、Pages `46323532100`、生产 backend `46323538996` 均 success。只读生产核验：Pages HTTP 200；Worker `/health/ready` HTTP 200、`ready=true`、`blocking=[]`；未登录 checkout 队列拒绝并返回 `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`。一次临时 Cloudflare 403/1010 后重试成功，不把该异常视为稳定故障。
+- 本地门禁通过：专项 SQLite/Hono subscription API integration、`pnpm typecheck`、`pnpm build`、全量 `pnpm test`（23 个 Vitest 文件/138 项及 finance/member/subscription SQLite/Hono scripts）、`pnpm db:check`（active production migrations 0018–0024）、`pnpm cf:config:check`、route manifest JSON 校验和 `git diff --check`。真实 Telegram 登录、订阅/付款 E2E、凭证审查与 staging compatibility 仍未完成。
+
 ## 部分完成 / 发现的阻断
 
 - 新生产会话已将 tenant/workspace 纳入签名 payload；服务端授权查询按该 workspace 的活跃成员关系约束。新增 `/api/v1/workspaces`、`POST /api/v1/workspaces/select` 与 Mini App 下拉选择器，切换时签发新会话并撤销旧会话。首次登录仍以默认空间进入后可切换。
@@ -55,7 +62,7 @@
 - staging 只读核验曾发现 stage2-test Worker 绑定的 D1 迁移账本为空且没有 SaaS 表，另一 isolated-migration D1 不是其绑定库；该历史核验不代表生产 D1。当前生产 run `46322223502` 已将 0020–0024 全部应用成功；staging compatibility 仍未核验。
 - `monthly_orders` 已在 production API 建单事务内完成余额检查/用量记录/订单写入；`max_channels` 已在生产频道 upsert 的 D1 batch 中执行限额；`max_members` 已覆盖活跃成员恢复和 pending 邀请预留/接受。SQLite 验证上限和失败回滚。订单规则：成功建单计一次，退款/取消不返还，建单失败不计用量。
 - Checkout 审核的申请状态、订阅替换、唯一 checkout event、SaaS 收入 ledger 与审计已放在 D1 batch；退款/调整分录+平台审计也按批处理并以唯一幂等键防重，退款有余额检查；管理 summary 返回按币种净收入及每日趋势。取消状态+审计、到期状态+生命周期事件+FREE 回落也按 workspace 分批原子处理；SQLite trigger 注入失败时验证整批回滚。`/subscription` workspace UI 与相关 Hono 路由 fixture 已本地实现；独立管理员认证、订阅 API 和 `/subscription` 页面已部署；staging 兼容性和真实业务 E2E 仍待验收。
-- 平台管理员认证现已独立于工作区会话，独立会话迁移与 API 已部署且白名单已配置；本地 Hono/SQLite 覆盖通过，但真实 Mini App initData 登录尚需外部验收。平台后台仍为基础版本，计划要求的用户详情、订阅/付款审核全流程、系统监控/API 错误日志等范围未完成。
+- 平台管理员认证现已独立于工作区会话，独立会话迁移与 API 已部署且白名单已配置；checkout 审核队列已上线且本地 Hono/SQLite 覆盖通过，但真实 Mini App initData 登录尚需外部验收。平台后台仍为基础版本，计划要求的完整用户详情、付款凭证审查、订阅人工延长/调整/暂停、系统监控/API 错误日志等范围未完成。
 - 生产 D1 的早期 schema baseline 不在仓库；Cloudflare stage1-test 的实际迁移账本为空且无 SaaS schema，但没有确认该 staging 结构与生产 pre-0009 baseline 的兼容性。
 - Bot 命令、媒体类型/相册处理、广告编辑器、日历、经营报表、Queue consumer、隔离环境集成测试等与 V2.0 尚有差距。
 - 以上项目不可标记 COMPLETE；生产和真实 Telegram 项需 BLOCKED/NOT TESTED，直到获得外部运行证据。
@@ -79,3 +86,8 @@
 ## 最近 Git Commit
 
 最近发布记录：代码 commit `6a326c8545549f2aeb2ff62459653b90269eac21` 推送 main；CI `46322210984`、Pages `46322210945`、生产 backend `46322223502` 均 success。`46322223502` 应用 production D1 migrations 0020–0024、导出并校验预迁移备份、发布 Worker `https://tg-ad-manager-api.huaaplus.workers.dev`（version `0d1747df-123a-4fd3-a319-ddc74ac7a285`）。首次发布后线上管理员端点提示白名单未配置，修复 workflow 并将 allowlist 存为 GitHub production secret；commit `e0cef8b66b73029264be5e77f4a5f8d822003b13` 的 CI `46322725645` 与第二次 backend run `46322725618` 均 success，后者同步 `PLATFORM_ADMIN_TELEGRAM_IDS` 并再次发布。只读线上验证：`/health/ready` HTTP 200、`ready=true`、`blocking=[]`；无 session 管理员 `/me`/overview 为 401、无 initData login 为 400 `INIT_DATA_REQUIRED`（不是此前的配置缺失 503，但不构成真实 Telegram 登录 E2E）。历史 commit/run 记录可从 GitHub Actions 检索。
+
+
+### 最新发布：平台管理员 checkout 审核队列
+
+代码 commit `5fee120a8debc75ce3d8fa42406070e26f6d635b` 已推送 `main`；CI run `46323532050`、Pages run `46323532100`、生产 backend run `46323538996` 均成功。Worker `https://tg-ad-manager-api.huaaplus.workers.dev` readiness 为 HTTP 200/ready，未登录 checkout 队列按预期返回 `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`；Pages 首页 HTTP 200。

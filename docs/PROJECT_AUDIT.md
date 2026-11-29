@@ -3,8 +3,8 @@
 - 审计基准：附件《TG Ad Manager V2.0 完整商业化 SaaS 产品开发总任务书》；本状态于 2026-11-30 按增量实现更新
 - 仓库：`JettKing/telegram-ad-manager`
 - 审计快照：2026-11-30（仓库默认分支克隆，HEAD `e982926`，`main`，审计时工作树干净）
-- 结论：**PARTIAL**。现有项目是可继续增量开发的 V1.1 代码基线，不是计划书要求的完整商业化 SaaS，也不能据本次本地检查宣称生产就绪。此前增量已加入平台级 API、路由集成测试及 `/platform-admin` 基础管理页；本轮新增真实 workspace `/subscription` 页面，并将平台管理员认证改为独立于 workspace membership 的 Telegram initData + 独立 D1 会话，呈现计划、权益/用量、人工付款申请、期末取消及历史。最新代码门禁通过，当前代码版本与 Pages 发布状态见 `DEVELOPMENT_PROGRESS.md`。
-- 审计边界：最初 staging 核验为只读；之后按用户明确要求通过 GitHub `deploy-backend.yml` 部署生产。run `46322223502` 备份并校验生产 D1 后成功应用 migrations 0020–0024、部署 Worker；白名单配置修复后 run `46322725618` 再部署成功。`/health/ready` 只读返回 200、ready=true。尚未执行真实 Telegram Mini App 登录及完整订阅/广告业务 E2E；staging D1 兼容性仍未核验。
+- 结论：**PARTIAL**。现有项目是可继续增量开发的 V1.1 代码基线，不是计划书要求的完整商业化 SaaS，也不能据本次本地检查宣称生产就绪。此前增量已加入平台级 API、路由集成测试及 `/platform-admin` 基础管理页；本轮新增真实 workspace `/subscription` 页面、独立平台管理员认证，以及 SaaS checkout 审核队列和人工核账确认。最新代码门禁通过，当前代码版本与 Pages 发布状态见 `DEVELOPMENT_PROGRESS.md`。
+- 审计边界：最初 staging 核验为只读；之后按用户明确要求通过 GitHub `deploy-backend.yml` 部署生产。run `46322223502` 备份并校验生产 D1 后成功应用 migrations 0020–0024、部署 Worker；白名单配置修复后 run `46322725618` 再部署成功；checkout 队列 commit `5fee120` 的 backend run `46323538996` 成功。当前 `/health/ready` 只读返回 200、ready=true，未登录 checkout 队列被拒绝。尚未执行真实 Telegram Mini App 登录及完整订阅/广告业务 E2E；staging D1 兼容性仍未核验。
 
 ## 1. 状态定义
 
@@ -38,11 +38,11 @@
 | CRM/套餐/订单 | PARTIAL | `apps/api/src/production-business.ts`、`apps/api/src/app.ts`、`apps/web/src/App.tsx` | 有实际管理能力，但套餐字段、广告编辑内容/快照、工作空间全生命周期与完整订单流程未达到 V2.0。 |
 | 排期/发布/删除 | PARTIAL | `apps/api/src/production-publishing.ts`、`apps/api/src/production-operations.ts` | 生产发布任务有幂等/不确定状态/受控重试的代码基础；前端日历弱，重复排期有限，Queue 配置有 producer 但无 consumer，需隔离 D1/真实 API 验收。 |
 | 财务与退款 | PARTIAL | `apps/api/src/production-payments.ts`、`apps/api/production-migrations/active/0018_refund_disbursement.sql`、`0019_multi_currency_finance.sql` | 有人工审核、多币种和退款/实际出款逻辑基础；全链路对账和生产真实资金业务验收仍待完成。广告收款与 SaaS 订阅财务必须保持区分。 |
-| SaaS 订阅/权益 | PARTIAL / P1 | `apps/api/production-migrations/active/0020`–`0024`、`apps/api/src/production-subscription.ts`、`apps/web/src/SubscriptionPage.tsx`、`scripts/test-subscription-api.ts` | workspace plans/overview/checkout/review/cancel/history、权益/用量、退款/调整 ledger、邀请和平台管理员会话/API 已部署；生产 D1 migrations 0020–0024 于 run `46322223502` 成功应用，Worker ready。人工付款和端点代码并不等于真实付款/完整用户流程验收；staging compatibility 与实际 Telegram session E2E 仍待验证。
-| 超级管理员后台 | PARTIAL / P1 | `apps/api/src/platform-admin-auth.ts`、`apps/api/src/app.ts`、`apps/api/production-migrations/active/0024_platform_admin_sessions.sql`、`apps/web/src/PlatformAdmin.tsx` | 独立 Telegram initData 登录、服务端白名单、独立 D1 session/hash-only token/过期撤销及独立前端 token 已部署；生产 allowlist secret 已在第二次 backend run `46322725618` 配置。未认证 API 返回 401，空 initData 登录返回 400，未在 Telegram 内完成真实用户登录 E2E。`/platform-admin` 仍是同源 SPA；UI/API 只有基础概览、搜索、审计、停用恢复，完整订阅/付款审核、系统错误/API 日志与监控未覆盖。
+| SaaS 订阅/权益 | PARTIAL / P1 | `apps/api/production-migrations/active/0020`–`0024`、`apps/api/src/production-subscription.ts`、`apps/web/src/SubscriptionPage.tsx`、`scripts/test-subscription-api.ts` | workspace plans/overview/checkout/review/cancel/history、权益/用量、退款/调整 ledger、邀请和平台管理员会话/API 已部署；生产 D1 migrations 0020–0024 于 run `46322223502` 成功应用。`5fee120` 新增独立管理员 checkout 队列和必填审核备注/系统外核账确认，backend run `46323538996` 成功。仍无真实收款或付款凭证上传/预览；staging compatibility 与 Telegram session E2E 未验证。
+| 超级管理员后台 | PARTIAL / P1 | `apps/api/src/platform-admin-auth.ts`、`apps/api/src/app.ts`、`apps/api/production-migrations/active/0024_platform_admin_sessions.sql`、`apps/web/src/PlatformAdmin.tsx` | 独立 Telegram initData 登录、服务端白名单、独立 D1 session/hash-only token/过期撤销、独立前端 token 及 SaaS checkout 审核队列已部署；生产 allowlist secret 已配置。未登录 checkout 队列返回 `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`；未在 Telegram 内完成真实用户登录 E2E。`/platform-admin` 仍是同源 SPA；完整用户详情、付款凭证审阅、订阅人工延长/调整/暂停、系统错误/API 日志与监控未覆盖。
 | 数据库及迁移 | PARTIAL / BLOCKED | `apps/api/migrations/`、`apps/api/production-migrations/`、`scripts/check-migrations.ts` | 开发迁移连续性检查通过；生产链 0009 前置 schema baseline 在仓库外且未验证，不能从 repo 重建生产库。开发表模型与计划清单部分不同；tenant/workspace 复合数据库约束不足。 |
 | CI/CD/安全测试/运维 | PARTIAL | `.github/workflows/`、`wrangler.production.jsonc`、`tests/` | 有 CI/部署/备份/恢复演练/监控工作流定义；Queue consumer、隔离 staging、浏览器 E2E、依赖漏洞扫描/真安全门禁、Cloudflare D1 完整恢复演练和当前线上状态独立核验不足。 |
-| 真实部署/Telegram 验收 | PARTIAL / BLOCKED | CI `46322210984`、Pages `46322210945`、backend `46322223502` / `46322725618` | commit `6a326c8` 的 CI/Pages/backend 均成功；workflow 修复 commit `e0cef8b` 的 CI 与第二次 backend deploy 成功。Worker `https://tg-ad-manager-api.huaaplus.workers.dev` health/readiness 200，D1 0020–0024 已应用。未执行真实 Telegram Mini App 登录、媒体接收/发布、真实收费或其他完整业务 E2E。
+| 真实部署/Telegram 验收 | PARTIAL / BLOCKED | CI `46323532050`、Pages `46323532100`、backend `46323538996` | commit `5fee120` 的 CI、Pages 和 backend 均 success；Pages 首页 HTTP 200，Worker `/health/ready` HTTP 200/ready，未登录 checkout 队列按预期拒绝访问。生产 D1 0020–0024 已应用。未执行真实 Telegram Mini App 登录、媒体接收/发布、真实收费或其他完整业务 E2E。
 
 ## 3. 主要优先级
 
@@ -68,7 +68,7 @@
 
 ## 4. 不能据本次审计声称的事项
 
-- 本轮生产证据：commit `6a326c8` 的 CI `46322210984`、Pages `46322210945` 和 backend `46322223502` 成功；backend workflow 备份校验并应用 D1 migrations 0020–0024，发布 Worker。配置管理员白名单后，workflow 修复 commit `e0cef8b` 的 CI `46322725645` 与 backend redeploy `46322725618` 成功。线上 `/health/ready` 返回 200；管理员无 token 401；空 initData 登录返回 400 `INIT_DATA_REQUIRED`（未出现此前的 allowlist 未配置 503），但这不验证白名单中的任一账号能完成真实登录。真实 Mini App/收费流程仍未 E2E 验收，完整后台仍 PARTIAL。
+- 本轮生产证据：checkout 队列 commit `5fee120a8debc75ce3d8fa42406070e26f6d635b` 的 CI `46323532050`、Pages `46323532100` 和 backend `46323538996` 成功；此前 run `46322223502` 备份校验并应用 D1 migrations 0020–0024，allowlist workflow 修复 run `46322725618` 成功。线上 Pages HTTP 200、`/health/ready` HTTP 200/ready、未登录 checkout 队列返回 `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`。这不验证白名单中的任一账号能完成真实登录；真实 Mini App/收费流程仍未 E2E 验收，完整后台仍 PARTIAL。
 - 不能声称真实 Telegram Bot 登录、媒体接收、频道发布、相册发布/置顶/删除、客户通知均通过完整端到端验收。
 - 不能声称生产订阅/收费闭环、计划要求的完整独立超级管理员 SaaS 后台或多租户安全已完整。虽然订阅 API、迁移及管理员基础认证已部署，人工 checkout 不是收款处理，且真实 Telegram 登录与完整业务 E2E 尚未验收；管理范围未完整覆盖。
 - 本地 138 项 Vitest 测试、SQLite fixture、类型检查和构建通过，不等于完整生产业务验收；另有 Worker health/readiness 200 及管理员未认证 401 的只读线上证据，但尚无浏览器 E2E、真实 Telegram initData 登录或订阅/收款端到端证据。
@@ -77,7 +77,7 @@
 ## 5. 审计后的执行顺序
 
 1. 完成 workspace 会话绑定/切换的隔离 staging schema 验证、并发切换检查，再推进其他身份与租户安全项。
-2. 订阅 API 和 workspace UI、平台管理员独立 Telegram session 与基础管理 API 已部署；其后台功能范围仍 PARTIAL。下一步扩展管理员管理范围，并核实隔离 D1 migration/schema compatibility 与 Telegram E2E。
+2. 订阅 API 和 workspace UI、平台管理员独立 Telegram session 与 checkout 审核队列已部署；后台功能范围仍 PARTIAL。下一步补齐付款凭证审阅、订阅生命周期管理和系统运维视图，并核实隔离 D1 migration/schema compatibility 与 Telegram E2E。
 3. 扩展产品界面及 Bot/媒体/发布闭环。
 4. 最后做 staging、真实 Telegram/Cloudflare 验收与最终交付。
 
