@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**阶段三：SaaS 订阅/权益 — workspace 级 migration、订阅收入 ledger、生命周期原子处理、成员邀请/max_members、SaaS 财务退款/调整/统计 API 及完整订阅 Hono 路由 SQLite fixture 已实现；平台管理员 API 与基础 `/platform-admin` 管理页已本地实现；全量本地门禁通过。独立管理员认证/完整后台及隔离 staging 的迁移/部署验证仍未完成；0020-0023 尚未部署。**
+**阶段三：SaaS 订阅/权益 — workspace 级 migration、订阅收入 ledger、生命周期原子处理、成员邀请/max_members、SaaS 财务退款/调整/统计 API、完整订阅 Hono 路由 SQLite fixture 与 `/subscription` workspace 前端闭环已实现；平台管理员 API 与基础 `/platform-admin` 管理页已实现。全量本地门禁通过。独立管理员认证/完整后台及隔离 staging 的迁移/部署验证仍未完成；0020-0023 尚未部署。**
 
 审计报告：[`PROJECT_AUDIT.md`](./PROJECT_AUDIT.md)
 
@@ -34,14 +34,19 @@
 - 新增平台管理员全局 API：总览、全租户用户/工作空间搜索、平台审计读取、用户停用/恢复。停用与会话撤销、平台审计同批写入，禁止停用操作者自身；服务端独立检查 `PLATFORM_ADMIN_TELEGRAM_IDS`。`scripts/test-subscription-api.ts` 实测身份白名单拒绝、所有平台端点的未认证 401/非管理员 403、空白名单 503、缺失 schema contract 时 session 层 fail-closed 401、非法状态拒绝，以及用户状态审计和会话撤销/恢复。上述为本地 SQLite/Hono fixture。
 - 新增 `/platform-admin` 前端路由与独立组件：展示平台概览、用户及工作空间检索、平台审计，带二次确认的用户停用/恢复，路由已登记在 `manus-routes.json`。本次审查整改后，页面明确标注“基础版/有限范围/尚未完整交付”及线上 API 未发布提示。这是现有 Mini App SPA 的独立路径而非独立部署应用；它仍通过现有 `authenticate()` 登录，依赖可用的 workspace session/membership，因此尚未满足计划书“独立于普通用户业务系统”的管理员认证要求。订阅/付款审核、系统错误/API 日志和全套 SaaS 运维管理体验也未完全并入该页。
 - 管理员审查整改后重新执行全量门禁：`pnpm test`（23 文件/138 项及 finance/member/subscription 三套 SQLite/Hono integration）、`pnpm typecheck`、`pnpm lint`、`pnpm db:check`（active production migrations 0018–0023）、`pnpm cf:config:check`、`pnpm build`、`git diff --check` 与 route manifest JSON 校验均通过。所有结果仅为本地源码/SQLite fixture 验证，不构成真实 D1 行为或线上端到端证据。
+- 本轮新增 `apps/web/src/SubscriptionPage.tsx`：从 SPA 导航及深链 `/subscription` 进入，展示当前 workspace 的 plan/status/周期、权益用量和可用计划/价格；提供受 `settings:write` 权限保护的人工 checkout 申请及带确认的期末取消，并展示订阅事件历史。新增 workspace-scoped checkout request API；页面跟踪待审核申请并避免重复提交。API client 覆盖 plans/overview/checkout requests/checkout/cancel/history；页面明确 checkout 不直接扣款。`manus-routes.json` 已同步实际导航页面。
+- 订阅取消与 checkout rejection 会写入 `saas_platform_audit_events` 而非 `saas_subscription_events`；为避免 UI 历史遗漏，`ProductionSubscriptionRepository.history()` 现合并 workspace 范围内的取消/拒绝审计记录。SQLite/Hono fixture 覆盖 checkout request 状态和 workspace 隔离、审核/拒绝历史与 cancel event。
+- 本轮最终本地门禁通过：`pnpm typecheck`、`pnpm lint`、`pnpm test`（23 个 Vitest 文件/138 项及 finance/member/subscription 三套 SQLite/Hono scripts）、`pnpm build`（生产 CSS 35.66 KB）、`pnpm db:check`（active 0018–0023）、`pnpm cf:config:check`、route manifest JSON 校验及 `git diff --check`。这些不构成浏览器 E2E、Cloudflare D1 schema 验收或 Worker/API 发布证据。
+
+本轮只读审查发现重复提交和拒绝审核历史遗漏；已新增 workspace-scoped `/api/v1/subscription/checkouts` 列表，前端存在 pending 申请或无法读取申请状态时禁用新申请，并在历史接口中合并 `subscription.checkout_rejected` 审计事件。SQLite/Hono 断言与最终全量验证已通过。
 
 ## 部分完成 / 发现的阻断
 
 - 新生产会话已将 tenant/workspace 纳入签名 payload；服务端授权查询按该 workspace 的活跃成员关系约束。新增 `/api/v1/workspaces`、`POST /api/v1/workspaces/select` 与 Mini App 下拉选择器，切换时签发新会话并撤销旧会话。首次登录仍以默认空间进入后可切换。
-- 当前已部署 Worker 尚未包含这些改动，生产订阅路由仍不可用。0020-0023 尚未部署；在缺少匹配 staging D1/schema 验证时不会触发生产 migration。plans/overview/checkout/review/cancel/history 已新增完整的本地 Hono+SQLite 路由 fixture，但不是线上端到端验证。
+- 当前已部署 Worker 尚未包含这些改动，生产订阅路由仍不可用。0020-0023 尚未部署；在缺少匹配 staging D1/schema 验证时不会触发生产 migration。plans/overview/checkout/checkouts/review/cancel/history 已有完整的本地 Hono+SQLite 路由 fixture，`/subscription` 前端须待本轮 CI/Pages 结果核验；这不是线上端到端验证。
 - Cloudflare 只读核验：`tg-ad-manager-stage2-test` Worker (`GET /accounts/{account_id}/workers/scripts/{script_name}/settings`) 的 `DB` 绑定为 D1 `tg-ad-manager-stage1-test-20261119`（UUID `9c22f6da-a1dd-48cb-b455-46ccbdb84098`）；该 D1 有 43 张表、`schema_migrations` 仅有 `version/applied_at` 列且当前无迁移记录，未见 `saas_*` 或 `workspace_subscriptions` 表。另一 D1 `tg-ad-manager-isolated-migration-20261121`（UUID `6a2a9050-f959-4a93-becd-9e41e89120a7`）只有 `_cf_KV`、Telegram identity/replay/webhook 基础表，不是 stage2 Worker 的绑定数据库。以上通过 Cloudflare D1 `POST /accounts/{account_id}/d1/database/{database_id}/query` 的只读 `sqlite_schema`/`PRAGMA table_info`/ledger SELECT 获得；只读探测失败时未写入数据。本轮未执行 migration、Worker deployment 或业务数据查询。
 - `monthly_orders` 已在 production API 建单事务内完成余额检查/用量记录/订单写入；`max_channels` 已在生产频道 upsert 的 D1 batch 中执行限额；`max_members` 已覆盖活跃成员恢复和 pending 邀请预留/接受。SQLite 验证上限和失败回滚。订单规则：成功建单计一次，退款/取消不返还，建单失败不计用量。
-- Checkout 审核的申请状态、订阅替换、唯一 checkout event、SaaS 收入 ledger 与审计已放在 D1 batch；退款/调整分录+平台审计也按批处理并以唯一幂等键防重，退款有余额检查；管理 summary 返回按币种净收入及每日趋势。取消状态+审计、到期状态+生命周期事件+FREE 回落也按 workspace 分批原子处理；SQLite trigger 注入失败时验证整批回滚。独立管理 UI、SaaS 订阅相关 Hono 全路由集成覆盖仍未实现。
+- Checkout 审核的申请状态、订阅替换、唯一 checkout event、SaaS 收入 ledger 与审计已放在 D1 batch；退款/调整分录+平台审计也按批处理并以唯一幂等键防重，退款有余额检查；管理 summary 返回按币种净收入及每日趋势。取消状态+审计、到期状态+生命周期事件+FREE 回落也按 workspace 分批原子处理；SQLite trigger 注入失败时验证整批回滚。`/subscription` workspace UI 与相关 Hono 路由 fixture 已本地实现；独立管理员 UI 认证与 staging/API 部署仍未实现/验收。
 - 平台管理员 API 与基础 UI 已实现，但独立管理员认证/独立部署、计划要求的完整用户/订阅/付款审核/系统监控/API 日志范围仍未完成。现有 `/platform-admin` 通过普通 `authenticate()` 取得 session，管理员若无有效 workspace membership 仍无法进入；所有跨租户数据都只能在本地 fixture 验证。
 - 生产 D1 的早期 schema baseline 不在仓库；Cloudflare stage1-test 的实际迁移账本为空且无 SaaS schema，但没有确认该 staging 结构与生产 pre-0009 baseline 的兼容性。
 - Bot 命令、媒体类型/相册处理、广告编辑器、日历、经营报表、Queue consumer、隔离环境集成测试等与 V2.0 尚有差距。
@@ -54,7 +59,7 @@
 
 ## 下一步
 
-1. 继续补齐 SaaS 路由错误/并发边界和 workspace/plan lifecycle 行为测试。
+1. 继续补齐 SaaS 路由错误/并发边界和 workspace/plan lifecycle 行为测试，并完善待审核 checkout 请求查询体验。
 2. 平台级 API 和 `/platform-admin` 基础 UI 已完成本地验证；继续建立不依赖 workspace membership 的独立管理员认证/独立部署选择，补齐订阅/付款审核、系统错误/API 日志、SaaS 运营管理面板与全面审计体验。
 3. 确认 staging Worker 部署版本、stage D1 对应的代码/迁移基线及与仓库 production contract 的差异；只在证明隔离且基线兼容后，才测试应用 0020-0023。当前未应用任何 Cloudflare migration。
 4. 补齐 workspace schema/staging 测试、token 过期/旧 token 单 workspace 兼容及首次登录选择体验。

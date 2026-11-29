@@ -1,15 +1,18 @@
 {
   "routes": [
     { "path": "/", "title": "概览" },
-    { "path": "/workspace", "title": "工作空间" },
     { "path": "/channels", "title": "频道" },
     { "path": "/customers", "title": "客户" },
     { "path": "/packages", "title": "广告套餐" },
     { "path": "/orders", "title": "广告订单" },
+    { "path": "/finance", "title": "财务审核" },
     { "path": "/schedules", "title": "排期日历" },
     { "path": "/media", "title": "素材中心" },
     { "path": "/publishes", "title": "发布任务" },
-    { "path": "/subscription", "title": "会员订阅" },
+    { "path": "/subscription", "title": "订阅与权益" },
+    { "path": "/settings", "title": "告警配置" },
+    { "path": "/members", "title": "成员管理" },
+    { "path": "/audit", "title": "操作审计" },
     { "path": "/platform-admin", "title": "平台管理后台" }
   ]
 }

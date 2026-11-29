@@ -79,6 +79,8 @@ async function testProductionSubscriptionRoutes() {
 
   const unauthenticated = await app.request("/api/v1/subscription/plans", {}, f.env);
   assert.equal(unauthenticated.status, 401);
+  const unauthenticatedCheckouts = await app.request("/api/v1/subscription/checkouts", {}, f.env);
+  assert.equal(unauthenticatedCheckouts.status, 401);
 
   const plansResponse = await app.request("/api/v1/subscription/plans", { headers: ownerHeaders }, f.env);
   assert.equal(plansResponse.status, 200);
@@ -99,6 +101,12 @@ async function testProductionSubscriptionRoutes() {
   const checkoutData = (await responseData(checkout)).data;
   assert.equal(checkoutData.status, "pending");
   assert.equal(checkoutData.amountMinor, 19900);
+  const ownCheckoutRequests = await app.request("/api/v1/subscription/checkouts", { headers: ownerHeaders }, f.env);
+  assert.equal(ownCheckoutRequests.status, 200);
+  const ownRequests = (await responseData(ownCheckoutRequests)).data?.requests as Array<{ requestId: string; status: string }>;
+  assert.equal(ownRequests.length, 1);
+  assert.equal(ownRequests[0]?.requestId, checkoutData.requestId);
+  assert.equal(ownRequests[0]?.status, "pending");
   const duplicate = await app.request("/api/v1/subscription/checkout", { method: "POST", headers: ownerHeaders, body: checkoutBody }, f.env);
   assert.equal(duplicate.status, 202);
   assert.equal((await responseData(duplicate)).data?.requestId, checkoutData.requestId);
@@ -109,6 +117,8 @@ async function testProductionSubscriptionRoutes() {
   const memberCheckout = await app.request("/api/v1/subscription/checkout", { method: "POST", headers: memberHeaders, body: JSON.stringify({ planCode: "pro", billingPeriod: "monthly", idempotencyKey: "api-checkout-pro-0001" }) }, f.env);
   assert.equal(memberCheckout.status, 202);
   const memberCheckoutId = (await responseData(memberCheckout)).data?.requestId as string;
+  const ownerRequestsAfterMemberCheckout = (await responseData(await app.request("/api/v1/subscription/checkouts", { headers: ownerHeaders }, f.env))).data?.requests as Array<{ requestId: string }>;
+  assert.ok(!ownerRequestsAfterMemberCheckout.some((request) => request.requestId === memberCheckoutId));
   const nonAdminReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: memberHeaders, body: JSON.stringify({ decision: "rejected", note: "not admin" }) }, f.env);
   assert.equal(nonAdminReview.status, 403);
   assert.equal((await responseData(nonAdminReview)).error?.code, "PLATFORM_ADMIN_REQUIRED");
@@ -129,17 +139,21 @@ async function testProductionSubscriptionRoutes() {
   const duplicateCancel = await app.request("/api/v1/subscription/cancel", { method: "POST", headers: ownerHeaders }, f.env);
   assert.equal(duplicateCancel.status, 200);
 
-  const history = await app.request("/api/v1/subscription/history?limit=1", { headers: ownerHeaders }, f.env);
+  const history = await app.request("/api/v1/subscription/history?limit=2", { headers: ownerHeaders }, f.env);
   assert.equal(history.status, 200);
   const events = (await responseData(history)).data?.events as Array<{ event_type: string }>;
-  assert.equal(events.length, 1);
-  assert.equal(events[0]?.event_type, "checkout_approved");
+  assert.equal(events.length, 2);
+  assert.ok(events.some((event) => event.event_type === "checkout_approved"));
+  assert.ok(events.some((event) => event.event_type === "subscription.cancel_scheduled"));
   assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE tenant_id = ? AND workspace_id = ?").get(OWNER.tenantId, OWNER.workspaceId) as { count: number }).count, 1);
   assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE tenant_id = ? AND workspace_id = ?").get(MEMBER.tenantId, MEMBER.workspaceId) as { count: number }).count, 0);
 
   const rejectedReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ decision: "rejected", note: "proof missing" }) }, f.env);
   assert.equal(rejectedReview.status, 200);
   assert.equal((await responseData(rejectedReview)).data?.status, "rejected");
+  const historyAfterRejection = await app.request("/api/v1/subscription/history?limit=10", { headers: memberHeaders }, f.env);
+  const historyEventsAfterRejection = (await responseData(historyAfterRejection)).data?.events as Array<{ event_type: string }>;
+  assert.ok(historyEventsAfterRejection.some((event) => event.event_type === "subscription.checkout_rejected"));
   const badReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ decision: "maybe" }) }, f.env);
   assert.equal(badReview.status, 400);
 

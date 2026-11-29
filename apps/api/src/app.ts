@@ -383,6 +383,17 @@ app.post("/api/v1/subscription/checkout", requireAuth("settings:write"), async (
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
+app.get("/api/v1/subscription/checkouts", requireAuth("workspace:read"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
+  try {
+    const requested = Number(context.req.query("limit") ?? 20);
+    const requests = await new ProductionSubscriptionRepository(env.DB).checkoutRequests({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, Number.isFinite(requested) ? requested : 20);
+    return context.json(success({ requests }, requestId(context)));
+  }
+  catch (error) { return businessError(context, error, requestId(context)); }
+});
+
 app.post("/api/v1/subscription/cancel", requireAuth("settings:write"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);

@@ -107,10 +107,23 @@ export class ProductionSubscriptionRepository {
     return { cancelled: true, currentPeriodEnd: current.current_period_end };
   }
 
+  async checkoutRequests(scope: Scope, limit = 20): Promise<Array<{ requestId: string; planCode: string; billingPeriod: BillingPeriod; amountMinor: number; currency: string; status: string; createdAt: string; updatedAt: string }>> {
+    const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+    return all(this.db, `SELECT request.id AS requestId, plan.code AS planCode, request.billing_period AS billingPeriod,
+        request.amount_minor AS amountMinor, request.currency, request.status, request.created_at AS createdAt, request.updated_at AS updatedAt
+      FROM saas_checkout_requests request JOIN saas_subscription_plans plan ON plan.id = request.plan_id
+      WHERE request.tenant_id = ? AND request.workspace_id = ? ORDER BY request.created_at DESC LIMIT ${boundedLimit}`, scope.tenantId, scope.workspaceId);
+  }
+
   async history(scope: Scope, limit = 50): Promise<Array<{ id: string; event_type: string; before_json: string | null; after_json: string | null; actor_user_id: string | null; actor_admin_id: string | null; created_at: string }>> {
     const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
-    return all(this.db, `SELECT id, event_type, before_json, after_json, actor_user_id, actor_admin_id, created_at
-      FROM saas_subscription_events WHERE tenant_id = ? AND workspace_id = ? ORDER BY created_at DESC LIMIT ${boundedLimit}`, scope.tenantId, scope.workspaceId);
+    const [events, cancellations] = await Promise.all([
+      all<{ id: string; event_type: string; before_json: string | null; after_json: string | null; actor_user_id: string | null; actor_admin_id: string | null; created_at: string }>(this.db, `SELECT id, event_type, before_json, after_json, actor_user_id, actor_admin_id, created_at
+        FROM saas_subscription_events WHERE tenant_id = ? AND workspace_id = ? ORDER BY created_at DESC LIMIT ${boundedLimit}`, scope.tenantId, scope.workspaceId),
+      all<{ id: string; event_type: string; before_json: string | null; after_json: string | null; actor_user_id: string | null; actor_admin_id: string | null; created_at: string }>(this.db, `SELECT id, action AS event_type, before_json, after_json, actor_user_id, actor_admin_id, created_at
+        FROM saas_platform_audit_events WHERE tenant_id = ? AND workspace_id = ? AND action IN ('subscription.cancel_scheduled', 'subscription.checkout_rejected') ORDER BY created_at DESC LIMIT ${boundedLimit}`, scope.tenantId, scope.workspaceId),
+    ]);
+    return [...events, ...cancellations].sort((left, right) => right.created_at.localeCompare(left.created_at)).slice(0, boundedLimit);
   }
 
   async postFinancialEntry(input: { tenantId: string; workspaceId: string; subscriptionId: string; entryType: "refund" | "adjustment"; direction: "credit" | "debit"; amountMinor: number; reason: string; idempotencyKey: string; adminTelegramId: string }, now = new Date()): Promise<{ entryId: string; status: "posted"; duplicate: boolean }> {

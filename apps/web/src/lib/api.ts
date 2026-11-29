@@ -29,6 +29,13 @@ export type PlatformUser = { id: string; telegramUserId: string; username: strin
 export type PlatformWorkspace = { workspaceId: string; workspaceName: string; workspaceStatus: string; tenantId: string; tenantName: string; tenantStatus: string; memberCount: number; planCode: string | null; subscriptionStatus: string | null; subscriptionPeriodEnd: string | null };
 export type PlatformAuditEvent = { id: string; actorAdminId: string | null; actorUserId: string | null; action: string; entityType: string; entityId: string; tenantId: string | null; workspaceId: string | null; before: string | null; after: string | null; createdAt: string };
 export type HealthReadiness = HealthPayload & { ready: boolean; blocking: string[] };
+export type SubscriptionBillingPeriod = "monthly" | "yearly" | "lifetime";
+export type SubscriptionPlan = { id: string; code: string; name: string; description: string; is_active: number; version: number; prices: Array<{ billing_period: SubscriptionBillingPeriod; amount_minor: number; currency: string }>; entitlements: Array<{ entitlement_key: string; limit_value: number | null; enabled: number }> };
+export type WorkspaceSubscription = { id: string; tenant_id: string; workspace_id: string; plan_id: string; code: string; name: string; status: string; current_period_start: string; current_period_end: string; cancel_at_period_end: number; read_only_after_expiry: number };
+export type SubscriptionEntitlement = { entitlement_key: string; limit_value: number | null; enabled: number; usedValue: number };
+export type SubscriptionOverview = { subscription: WorkspaceSubscription; plans: SubscriptionPlan[]; periodKey: string; entitlements: SubscriptionEntitlement[] };
+export type SubscriptionEvent = { id: string; event_type: string; before_json: string | null; after_json: string | null; actor_user_id: string | null; actor_admin_id: string | null; created_at: string };
+export type SubscriptionCheckoutRequest = { requestId: string; planCode: string; billingPeriod: SubscriptionBillingPeriod; amountMinor: number; currency: string; status: string; createdAt: string; updatedAt: string };
 
 export class ApiError extends Error { constructor(public readonly code: string, message: string, public readonly status: number) { super(message); } }
 function sessionToken(): string | null { return localStorage.getItem(SESSION_KEY); }
@@ -55,6 +62,12 @@ export const getWorkspaceMembers = () => request<{ members: WorkspaceMember[] }>
 export const updateWorkspaceMember = (userId: string, input: { role?: string; status?: string }) => request<{ updated: boolean }>(`/api/v1/workspace/members/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(input) });
 export const removeWorkspaceMember = (userId: string) => request<{ removed: boolean }>(`/api/v1/workspace/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
 export const getAuditLogs = (limit = 100) => request<{ logs: AuditLog[] }>(`/api/v1/audit-logs?limit=${limit}`);
+export const getSubscriptionPlans = () => request<{ plans: SubscriptionPlan[] }>("/api/v1/subscription/plans");
+export const getSubscriptionOverview = () => request<SubscriptionOverview>("/api/v1/subscription");
+export const getSubscriptionHistory = (limit = 50) => request<{ events: SubscriptionEvent[] }>(`/api/v1/subscription/history?limit=${Math.max(1, Math.min(100, Math.floor(limit)))}`);
+export const getSubscriptionCheckoutRequests = (limit = 20) => request<{ requests: SubscriptionCheckoutRequest[] }>(`/api/v1/subscription/checkouts?limit=${Math.max(1, Math.min(100, Math.floor(limit)))}`);
+export const requestSubscriptionCheckout = (planCode: string, billingPeriod: SubscriptionBillingPeriod, idempotencyKey = `checkout:${crypto.randomUUID()}`) => request<{ requestId: string; status: string; amountMinor: number; currency: string }>("/api/v1/subscription/checkout", { method: "POST", body: JSON.stringify({ planCode, billingPeriod, idempotencyKey }) });
+export const cancelSubscriptionAtPeriodEnd = () => request<{ cancelled: boolean; currentPeriodEnd: string }>("/api/v1/subscription/cancel", { method: "POST" });
 export const getPlatformAdminOverview = () => request<PlatformAdminOverview>("/api/v1/admin/platform/overview");
 export const getPlatformAdminUsers = (query = "", limit = 100) => request<{ users: PlatformUser[] }>(`/api/v1/admin/platform/users?q=${encodeURIComponent(query)}&limit=${limit}`);
 export const getPlatformAdminWorkspaces = (query = "", limit = 100) => request<{ workspaces: PlatformWorkspace[] }>(`/api/v1/admin/platform/workspaces?q=${encodeURIComponent(query)}&limit=${limit}`);
