@@ -4,7 +4,7 @@
 - 仓库：`JettKing/telegram-ad-manager`
 - 审计快照：2026-11-30（仓库默认分支克隆，HEAD `e982926`，`main`，审计时工作树干净）
 - 结论：**PARTIAL**。现有项目是可继续增量开发的 V1.1 代码基线，不是计划书要求的完整商业化 SaaS，也不能据本次本地检查宣称生产就绪。`5b8a66a` 之后，本地增量已加入平台级 API、路由集成测试及 `/platform-admin` 管理页；这批代码尚待提交/CI，见 `DEVELOPMENT_PROGRESS.md`。
-- 审计边界：以上审计快照当时仅检查仓库源码、配置、测试与文档；之后已按提交/进度记录持续增量。最新已推送 commit `5b8a66a` 的 CI `46318472970` 成功，用户授权继续推送。Cloudflare staging 只读核查确认候选 `tg-ad-manager-stage2-test` Worker 绑定 `tg-ad-manager-stage1-test` D1，但该 D1 迁移账本为空、没有 SaaS 表；另一个名为 `tg-ad-manager-isolated-migration-20261121` 的 D1 并非该 Worker 绑定。未对 Cloudflare 执行写操作，未应用 0020-0023；详见 `DEVELOPMENT_PROGRESS.md`。
+- 审计边界：以上审计快照当时仅检查仓库源码、配置、测试与文档；之后已按提交/进度记录持续增量。提交 `05309a3` 已推送 `origin/main`，CI `46319440057` 与前端 Pages 部署 `46319440066` 成功，`/platform-admin` 深层路由只读 HTTP 返回 200；后端部署 workflow 仅支持手动触发，本次未发布 Worker/API。Cloudflare staging 只读核查确认候选 `tg-ad-manager-stage2-test` Worker 绑定 `tg-ad-manager-stage1-test-20261119` D1，但该 D1 迁移账本为空、没有 SaaS 表；另一个名为 `tg-ad-manager-isolated-migration-20261121` 的 D1 并非该 Worker 绑定。未对 Cloudflare 执行写操作，未应用 0020-0023；详见 `DEVELOPMENT_PROGRESS.md`。
 
 ## 1. 状态定义
 
@@ -42,7 +42,7 @@
 | 超级管理员后台 | PARTIAL / P1 | `apps/api/src/app.ts`、`apps/api/src/production-admin.ts`、`apps/web/src/PlatformAdmin.tsx`、`scripts/test-subscription-api.ts` | 已有服务端平台 Telegram ID 白名单保护的全局概览、用户/工作空间搜索、平台审计及用户停用/恢复；停用撤销活动会话并与审计同批写入。`/platform-admin` 是同一 Mini App SPA 的独立路由，不是独立部署/独立认证后台：前端 `authenticate()` 仍要求已有或可建立 workspace 会话，非成员平台管理员无法完成当前登录流程。全局 UI/API 在兼容的 staging schema 和部署版本上未验收，计划要求的管理范围（如订阅/付款审核、系统错误/API 日志、SaaS 财务运营）尚未完全并入此页。 |
 | 数据库及迁移 | PARTIAL / BLOCKED | `apps/api/migrations/`、`apps/api/production-migrations/`、`scripts/check-migrations.ts` | 开发迁移连续性检查通过；生产链 0009 前置 schema baseline 在仓库外且未验证，不能从 repo 重建生产库。开发表模型与计划清单部分不同；tenant/workspace 复合数据库约束不足。 |
 | CI/CD/安全测试/运维 | PARTIAL | `.github/workflows/`、`wrangler.production.jsonc`、`tests/` | 有 CI/部署/备份/恢复演练/监控工作流定义；Queue consumer、隔离 staging、浏览器 E2E、依赖漏洞扫描/真安全门禁、Cloudflare D1 完整恢复演练和当前线上状态独立核验不足。 |
-| 真实部署/Telegram 验收 | PARTIAL / BLOCKED | GitHub Actions runs `46314185626`、`46314278773`；只读生产 health checks | 本轮授权发布的 CI、Pages、Worker workflow 均成功，Pages 与 API health 返回 HTTP 200；未执行真实 Telegram 登录/频道业务流程或生产功能端到端验收。 |
+| 真实部署/Telegram 验收 | PARTIAL / BLOCKED | GitHub Actions runs `46319440057`、`46319440066`；`https://telegram-ad-manager.pages.dev/platform-admin` 只读返回 HTTP 200 | `05309a3` 的 CI 和前端 Pages workflow 成功，深层路由由 SPA fallback 正常提供；部署只更新静态前端，后端 Worker/API workflow 未触发（仅 `workflow_dispatch`），因此新增平台 API 未在线上发布。未执行真实 Telegram 登录/频道业务流程或生产功能端到端验收。 |
 
 ## 3. 主要优先级
 
@@ -68,7 +68,7 @@
 
 ## 4. 不能据本次审计声称的事项
 
-- 只确认了已部署提交 `2a59393` 的 Pages/Worker workflow 成功及 Pages/API health HTTP 200；订阅代码后的 CI 有成功记录但相关订阅改动未由该次 Worker 部署发布。不能外推为生产 D1 业务查询、Secrets、Cron、Queue、R2 的完整端到端可用，也不能把未推送的 migration `0020` 视为已部署。
+- 最新已核实 `05309a3` 的 CI 与 Pages 发布成功，且 `/platform-admin` 返回 HTTP 200；`deploy-backend.yml` 只有手动触发，本次未发布 Worker/API，也未执行 Cloudflare migration。此前版本曾有 Worker 部署 workflow 成功记录，但不能外推为当前 API 具备新增平台路由或生产 D1 中存在 SaaS schema。不能据此声称生产 D1 业务查询、Secrets、Cron、Queue、R2 完整端到端可用，也不能把 migration `0020`-`0023` 视为已部署。
 - 不能声称真实 Telegram Bot 登录、媒体接收、频道发布、相册发布/置顶/删除、客户通知均通过完整端到端验收。
 - 不能声称生产订阅/收费已上线、计划要求的独立超级管理员 SaaS 后台已完成或多租户安全已完整。平台管理 API、基础 UI 和本地路由集成测试虽已增量实现，但仍复用依赖 workspace membership 的 Telegram session，管理范围未完整覆盖，且 0020-0023 未部署；其 staging/production 验收亦未完成。
 - 本地 138 项 Vitest 测试、SQLite fixture、类型检查和构建通过，不等于生产部署、真实 Telegram API 测试或完整业务验收；提交 `140e9bf` 的 SaaS ledger CI 已通过，但尚无 staging/production schema 验证或部署证据。
