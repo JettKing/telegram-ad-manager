@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Activity, ArrowLeft, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History } from "lucide-react";
-import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, logoutPlatformAdmin, setPlatformAdminUserStatus } from "./lib/api";
-import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace } from "./lib/api";
+import { Activity, ArrowLeft, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, XCircle } from "lucide-react";
+import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, reviewPlatformAdminCheckout, logoutPlatformAdmin, setPlatformAdminUserStatus } from "./lib/api";
+import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest } from "./lib/api";
 
 export default function PlatformAdmin() {
   const [auth, setAuth] = useState<PlatformAdminAuth | null>(null);
@@ -9,22 +9,27 @@ export default function PlatformAdmin() {
   const [users, setUsers] = useState<PlatformUser[]>([]);
   const [workspaces, setWorkspaces] = useState<PlatformWorkspace[]>([]);
   const [events, setEvents] = useState<PlatformAuditEvent[]>([]);
+  const [checkoutRequests, setCheckoutRequests] = useState<PlatformCheckoutRequest[]>([]);
+  const [checkoutFilter, setCheckoutFilter] = useState<"pending" | "all">("pending");
+  const [checkoutNotes, setCheckoutNotes] = useState<Record<string, string>>({});
   const [userQuery, setUserQuery] = useState("");
   const [workspaceQuery, setWorkspaceQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyUser, setBusyUser] = useState<string | null>(null);
+  const [busyCheckout, setBusyCheckout] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  async function loadData(userSearch = userQuery, workspaceSearch = workspaceQuery) {
+  async function loadData(userSearch = userQuery, workspaceSearch = workspaceQuery, checkoutStatus = checkoutFilter) {
     setError("");
-    const [summary, userList, workspaceList, audit] = await Promise.all([
-      getPlatformAdminOverview(), getPlatformAdminUsers(userSearch), getPlatformAdminWorkspaces(workspaceSearch), getPlatformAdminAudit(100),
+    const [summary, userList, workspaceList, audit, checkoutQueue] = await Promise.all([
+      getPlatformAdminOverview(), getPlatformAdminUsers(userSearch), getPlatformAdminWorkspaces(workspaceSearch), getPlatformAdminAudit(100), getPlatformAdminCheckoutRequests(checkoutStatus, 100),
     ]);
     setOverview(summary);
     setUsers(userList.users);
     setWorkspaces(workspaceList.workspaces);
     setEvents(audit.events);
+    setCheckoutRequests(checkoutQueue.requests);
   }
 
   useEffect(() => {
@@ -69,6 +74,24 @@ export default function PlatformAdmin() {
     finally { setBusyUser(null); }
   }
 
+  async function reviewCheckout(request: PlatformCheckoutRequest, decision: "approved" | "rejected") {
+    const note = (checkoutNotes[request.requestId] ?? "").trim();
+    if (!note) { setError("请填写审核备注；通过时记录系统外核账依据，驳回时说明原因。"); return; }
+    const amount = formatMinor(request.amountMinor, request.currency);
+    const prompt = decision === "approved"
+      ? `请确认已通过银行/转账等系统外方式核实收到 ${amount}。批准后会将申请标记为已付款、激活订阅并登记 SaaS 收入流水。继续？`
+      : `确认驳回 ${request.workspaceName ?? request.workspaceId} 的 ${request.planCode.toUpperCase()} 订阅申请？`;
+    if (!window.confirm(prompt)) return;
+    setBusyCheckout(request.requestId); setError(""); setNotice("");
+    try {
+      await reviewPlatformAdminCheckout(request.requestId, decision, note);
+      await loadData();
+      setCheckoutNotes((current) => ({ ...current, [request.requestId]: "" }));
+      setNotice(decision === "approved" ? "申请已批准，订阅已激活并记入 SaaS 账本。" : "申请已驳回，审核备注已记录。");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "订阅申请审核失败"); }
+    finally { setBusyCheckout(null); }
+  }
+
   if (loading) return <div className="platform-admin-state"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
   return <div className="platform-admin-shell">
     <header className="platform-admin-header">
@@ -77,8 +100,8 @@ export default function PlatformAdmin() {
       <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.admin.displayName ?? "未认证"}</span><button className="secondary-button small" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}>退出</button></div>
     </header>
     <main className="platform-admin-content">
-      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN · LIMITED SCOPE</div><h2>平台管理基础视图</h2><p>当前仅提供全局基础指标、用户/工作空间搜索、平台审计和用户停用/恢复；不包含完整订阅/付款审核、系统错误/API 日志或系统运维控制。服务端仅依据 Telegram initData 与独立管理员白名单签发短期会话；本认证不创建或依赖任何工作空间成员身份。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
-      <div className="platform-limit-note" role="note"><strong>尚未完整交付：</strong>平台管理员 API/UI 已做本地 SQLite/Hono 验证，但 Worker API 尚未发布；线上平台管理接口当前不可用。迁移基线和兼容 staging 验证完成前不会部署相关 SaaS migration。</div>
+      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN · LIMITED SCOPE</div><h2>平台管理基础视图</h2><p>当前提供全局基础指标、用户/工作空间搜索、操作审计、用户停用/恢复及 SaaS 订阅人工审核队列。后台仍未覆盖完整订阅生命周期管理、付款凭证查看、系统错误/API 日志和系统运维状态。服务端仅依据 Telegram initData 与独立管理员白名单签发短期会话；本认证不创建或依赖任何工作空间成员身份。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
+      <div className="platform-limit-note" role="note"><strong>人工核账边界：</strong>用户提交的是订阅申请，不是系统已收款证明。批准前必须通过系统外方式核实到账；批准会激活订阅并写入 SaaS 收入账本。目前尚无付款凭证上传/预览流程，也不处理真实支付。系统错误/API 日志、队列/Cron/R2 监控与完整订阅生命周期管理仍未交付。</div>
       {error && <div className="error-banner" role="alert">{error}</div>}
       {notice && <div className="platform-notice" role="status">{notice}</div>}
       {overview && <section className="platform-metrics">
@@ -87,6 +110,14 @@ export default function PlatformAdmin() {
         <Metric icon={Layers3} label="工作空间" value={overview.totalWorkspaces} hint={`${overview.activeWorkspaces} 个活跃`} />
         <Metric icon={Activity} label="有效订阅" value={overview.activeSubscriptionsByPlan.reduce((sum, item) => sum + item.count, 0)} hint={overview.activeSubscriptionsByPlan.map((item) => `${item.planCode.toUpperCase()} ${item.count}`).join(" · ") || "暂无有效订阅"} />
       </section>}
+      <section className="panel platform-panel platform-checkout-panel">
+        <PanelHeading icon={CreditCard} title="订阅付款申请审核" detail={`${checkoutRequests.length} 条结果`} />
+        <div className="platform-checkout-toolbar"><label>申请状态<select aria-label="筛选订阅申请状态" value={checkoutFilter} onChange={(event) => { const status = event.target.value as "pending" | "all"; setCheckoutFilter(status); void loadData(userQuery, workspaceQuery, status).catch((reason) => setError(reason instanceof Error ? reason.message : "申请队列加载失败")); }}><option value="pending">待审核</option><option value="all">全部申请</option></select></label><span>仅通过系统外核账后批准</span></div>
+        {checkoutRequests.length ? <div className="platform-checkout-list">{checkoutRequests.map((request) => <article className="platform-checkout-item" key={request.requestId}>
+          <div className="platform-checkout-head"><div className="platform-row-copy"><strong>{request.planName} · {formatMinor(request.amountMinor, request.currency)}</strong><span>{request.workspaceName ?? request.workspaceId} · {request.tenantName ?? request.tenantId}</span><small>{request.billingPeriod === "yearly" ? "年付" : request.billingPeriod === "lifetime" ? "终身" : "月付"} · 申请人：{request.requesterDisplayName ?? "未知用户"}{request.requesterTelegramUserId ? `（Telegram ID ${request.requesterTelegramUserId}）` : ""} · {formatDate(request.createdAt)}</small><small>付款参考：{request.paymentReference ?? "未提交"} · 凭证记录：{request.hasProof ? "有（当前不可预览）" : "无"}</small>{request.reviewNote && <small>审核备注：{request.reviewNote}</small>}</div><span className={`platform-status ${request.status === "pending" ? "pending" : request.status}`}>{checkoutStatusLabel(request.status)}</span></div>
+          {request.status === "pending" && <><textarea className="platform-checkout-note" aria-label={`审核备注 ${request.requestId}`} value={checkoutNotes[request.requestId] ?? ""} onChange={(event) => setCheckoutNotes((current) => ({ ...current, [request.requestId]: event.target.value }))} maxLength={500} placeholder="必填：记录系统外到账核验依据，或驳回原因（最多 500 字）" /><div className="platform-review-actions"><button className="secondary-button small platform-reject-button" disabled={busyCheckout !== null} onClick={() => void reviewCheckout(request, "rejected")}><XCircle size={14} />驳回</button><button className="secondary-button small platform-approve-button" disabled={busyCheckout !== null} onClick={() => void reviewCheckout(request, "approved")}><CheckCircle2 size={14} />核实到账并开通</button></div></>}
+        </article>)}</div> : <Empty text={checkoutFilter === "pending" ? "当前没有待审核的订阅申请。" : "没有订阅申请记录。"} />}
+      </section>
       <section className="platform-admin-grid">
         <article className="panel platform-panel">
           <PanelHeading icon={Users} title="SaaS 用户" detail={`${users.length} 条结果`} />
@@ -116,3 +147,5 @@ function PanelHeading({ icon: Icon, title, detail }: { icon: typeof Users; title
 }
 function Empty({ text }: { text: string }) { return <div className="platform-empty">{text}</div>; }
 function formatDate(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN"); }
+function formatMinor(amountMinor: number, currency: string) { return `${(amountMinor / 100).toFixed(2)} ${currency}`; }
+function checkoutStatusLabel(status: string) { return status === "pending" ? "待人工核账" : status === "paid" ? "已批准 / 已入账" : status === "rejected" ? "已驳回" : status === "cancelled" ? "已取消" : status; }

@@ -115,6 +115,23 @@ export class ProductionSubscriptionRepository {
       WHERE request.tenant_id = ? AND request.workspace_id = ? ORDER BY request.created_at DESC LIMIT ${boundedLimit}`, scope.tenantId, scope.workspaceId);
   }
 
+  async platformCheckoutRequests(status: "pending" | "all" = "pending", limit = 50): Promise<Array<{ requestId: string; tenantId: string; tenantName: string | null; workspaceId: string; workspaceName: string | null; planCode: string; planName: string; billingPeriod: BillingPeriod; amountMinor: number; currency: string; status: string; requesterTelegramUserId: string | null; requesterDisplayName: string | null; paymentReference: string | null; hasProof: number; createdAt: string; reviewedAt: string | null; reviewNote: string | null }>> {
+    const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+    const statusFilter = status === "pending" ? "WHERE request.status = 'pending'" : "";
+    return all(this.db, `SELECT request.id AS requestId, request.tenant_id AS tenantId, tenant.name AS tenantName,
+        request.workspace_id AS workspaceId, workspace.name AS workspaceName, plan.code AS planCode, plan.name AS planName,
+        request.billing_period AS billingPeriod, request.amount_minor AS amountMinor, request.currency, request.status,
+        user.telegram_user_id AS requesterTelegramUserId, user.display_name AS requesterDisplayName,
+        request.payment_reference AS paymentReference, CASE WHEN request.proof_object_key IS NULL THEN 0 ELSE 1 END AS hasProof,
+        request.created_at AS createdAt, request.reviewed_at AS reviewedAt, request.review_note AS reviewNote
+      FROM saas_checkout_requests request
+      JOIN saas_subscription_plans plan ON plan.id = request.plan_id
+      LEFT JOIN tenants tenant ON tenant.id = request.tenant_id
+      LEFT JOIN workspaces workspace ON workspace.id = request.workspace_id AND workspace.tenant_id = request.tenant_id
+      LEFT JOIN users user ON user.id = request.requested_by
+      ${statusFilter} ORDER BY request.created_at DESC LIMIT ${boundedLimit}`);
+  }
+
   async history(scope: Scope, limit = 50): Promise<Array<{ id: string; event_type: string; before_json: string | null; after_json: string | null; actor_user_id: string | null; actor_admin_id: string | null; created_at: string }>> {
     const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
     const [events, cancellations] = await Promise.all([

@@ -141,6 +141,15 @@ async function testProductionSubscriptionRoutes() {
   const memberCheckout = await app.request("/api/v1/subscription/checkout", { method: "POST", headers: memberHeaders, body: JSON.stringify({ planCode: "pro", billingPeriod: "monthly", idempotencyKey: "api-checkout-pro-0001" }) }, f.env);
   assert.equal(memberCheckout.status, 202);
   const memberCheckoutId = (await responseData(memberCheckout)).data?.requestId as string;
+  const adminQueue = await app.request("/api/v1/admin/subscriptions/checkouts?status=pending&limit=10", { headers: adminHeaders }, f.env);
+  assert.equal(adminQueue.status, 200);
+  const pendingRequests = (await responseData(adminQueue)).data?.requests as Array<{ requestId: string; tenantId: string; workspaceId: string; planCode: string; requesterTelegramUserId: string; hasProof: number }>;
+  assert.equal(pendingRequests.length, 2);
+  const memberRequest = pendingRequests.find((request) => request.requestId === memberCheckoutId);
+  assert.deepEqual({ tenantId: memberRequest?.tenantId, workspaceId: memberRequest?.workspaceId, planCode: memberRequest?.planCode, requesterTelegramUserId: memberRequest?.requesterTelegramUserId, hasProof: memberRequest?.hasProof }, { tenantId: MEMBER.tenantId, workspaceId: MEMBER.workspaceId, planCode: "pro", requesterTelegramUserId: MEMBER.telegramUserId, hasProof: 0 });
+  const invalidQueueStatus = await app.request("/api/v1/admin/subscriptions/checkouts?status=paid", { headers: adminHeaders }, f.env);
+  assert.equal(invalidQueueStatus.status, 400);
+  assert.equal((await responseData(invalidQueueStatus)).error?.code, "INVALID_CHECKOUT_QUEUE_STATUS");
   const ownerRequestsAfterMemberCheckout = (await responseData(await app.request("/api/v1/subscription/checkouts", { headers: ownerHeaders }, f.env))).data?.requests as Array<{ requestId: string }>;
   assert.ok(!ownerRequestsAfterMemberCheckout.some((request) => request.requestId === memberCheckoutId));
   const nonAdminReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: memberHeaders, body: JSON.stringify({ decision: "rejected", note: "not admin" }) }, f.env);
@@ -178,6 +187,12 @@ async function testProductionSubscriptionRoutes() {
   const rejectedReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: adminHeaders, body: JSON.stringify({ decision: "rejected", note: "proof missing" }) }, f.env);
   assert.equal(rejectedReview.status, 200);
   assert.equal((await responseData(rejectedReview)).data?.status, "rejected");
+  const noPendingAfterReview = await app.request("/api/v1/admin/subscriptions/checkouts?status=pending", { headers: adminHeaders }, f.env);
+  assert.equal((await responseData(noPendingAfterReview)).data?.requests.length, 0);
+  const allReviewed = await app.request("/api/v1/admin/subscriptions/checkouts?status=all", { headers: adminHeaders }, f.env);
+  const allReviewedRequests = (await responseData(allReviewed)).data?.requests as Array<{ requestId: string; status: string; reviewNote: string | null }>;
+  assert.deepEqual(allReviewedRequests.map((request) => request.status).sort(), ["paid", "rejected"]);
+  assert.equal(allReviewedRequests.find((request) => request.requestId === memberCheckoutId)?.reviewNote, "proof missing");
   const historyAfterRejection = await app.request("/api/v1/subscription/history?limit=10", { headers: memberHeaders }, f.env);
   const historyEventsAfterRejection = (await responseData(historyAfterRejection)).data?.events as Array<{ event_type: string }>;
   assert.ok(historyEventsAfterRejection.some((event) => event.event_type === "subscription.checkout_rejected"));
@@ -247,6 +262,7 @@ async function testPlatformAdminApi() {
 
   const protectedEndpoints: Array<{ path: string; method: "GET" | "PATCH"; body?: string }> = [
     { path: "/api/v1/admin/platform/overview", method: "GET" },
+    { path: "/api/v1/admin/subscriptions/checkouts", method: "GET" },
     { path: "/api/v1/admin/platform/users", method: "GET" },
     { path: "/api/v1/admin/platform/workspaces", method: "GET" },
     { path: "/api/v1/admin/platform/audit", method: "GET" },

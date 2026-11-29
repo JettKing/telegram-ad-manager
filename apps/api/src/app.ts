@@ -470,6 +470,18 @@ app.get("/api/v1/subscription/history", requireAuth("workspace:read"), async (co
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
+app.get("/api/v1/admin/subscriptions/checkouts", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
+  try {
+    const status = context.req.query("status") ?? "pending";
+    if (status !== "pending" && status !== "all") throw new BusinessValidationError("INVALID_CHECKOUT_QUEUE_STATUS", "status 必须是 pending 或 all");
+    const requested = Number(context.req.query("limit") ?? 50);
+    const requests = await new ProductionSubscriptionRepository(env.DB).platformCheckoutRequests(status, Number.isFinite(requested) ? requested : 50);
+    return context.json(success({ requests }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
 app.post("/api/v1/admin/subscriptions/:requestId/review", requirePlatformAdmin(), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
