@@ -155,9 +155,26 @@ async function testPlatformAdminApi() {
   const headers = { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" };
   const memberHeaders = { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" };
 
-  const denied = await app.request("/api/v1/admin/platform/users", { headers: memberHeaders }, f.env);
-  assert.equal(denied.status, 403);
-  assert.equal((await responseData(denied)).error?.code, "PLATFORM_ADMIN_REQUIRED");
+  const protectedEndpoints: Array<{ path: string; method: "GET" | "PATCH"; body?: string }> = [
+    { path: "/api/v1/admin/platform/overview", method: "GET" },
+    { path: "/api/v1/admin/platform/users", method: "GET" },
+    { path: "/api/v1/admin/platform/workspaces", method: "GET" },
+    { path: "/api/v1/admin/platform/audit", method: "GET" },
+    { path: `/api/v1/admin/platform/users/${MEMBER.userId}/status`, method: "PATCH", body: JSON.stringify({ status: "suspended" }) },
+  ];
+  for (const endpoint of protectedEndpoints) {
+    const unauthenticated = await app.request(endpoint.path, { method: endpoint.method, headers: { "Content-Type": "application/json" }, ...(endpoint.body ? { body: endpoint.body } : {}) }, f.env);
+    assert.equal(unauthenticated.status, 401, `unauthenticated ${endpoint.method} ${endpoint.path}`);
+    const denied = await app.request(endpoint.path, { method: endpoint.method, headers: memberHeaders, ...(endpoint.body ? { body: endpoint.body } : {}) }, f.env);
+    assert.equal(denied.status, 403, `non-platform admin ${endpoint.method} ${endpoint.path}`);
+    assert.equal((await responseData(denied)).error?.code, "PLATFORM_ADMIN_REQUIRED");
+  }
+  const noAllowlist = await app.request("/api/v1/admin/platform/overview", { headers }, { ...f.env, PLATFORM_ADMIN_TELEGRAM_IDS: "" });
+  assert.equal(noAllowlist.status, 503);
+  assert.equal((await responseData(noAllowlist)).error?.code, "PLATFORM_ADMIN_NOT_CONFIGURED");
+  const noSchemaContract = await app.request("/api/v1/admin/platform/overview", { headers }, { ...f.env, D1_SCHEMA_CONTRACT: undefined });
+  assert.equal(noSchemaContract.status, 401);
+  assert.equal((await responseData(noSchemaContract)).error?.code, "SESSION_UNAUTHORIZED");
 
   const overviewResponse = await app.request("/api/v1/admin/platform/overview", { headers }, f.env);
   assert.equal(overviewResponse.status, 200);
@@ -179,6 +196,9 @@ async function testPlatformAdminApi() {
   const selfSuspend = await app.request(`/api/v1/admin/platform/users/${OWNER.userId}/status`, { method: "PATCH", headers, body: JSON.stringify({ status: "suspended" }) }, f.env);
   assert.equal(selfSuspend.status, 400);
   assert.equal((await responseData(selfSuspend)).error?.code, "PLATFORM_ADMIN_SELF_SUSPEND_FORBIDDEN");
+  const invalidStatus = await app.request(`/api/v1/admin/platform/users/${MEMBER.userId}/status`, { method: "PATCH", headers, body: JSON.stringify({ status: "disabled" }) }, f.env);
+  assert.equal(invalidStatus.status, 400);
+  assert.equal((await responseData(invalidStatus)).error?.code, "INVALID_PLATFORM_USER_STATUS");
 
   const suspend = await app.request(`/api/v1/admin/platform/users/${MEMBER.userId}/status`, { method: "PATCH", headers, body: JSON.stringify({ status: "suspended" }) }, f.env);
   assert.equal(suspend.status, 200);

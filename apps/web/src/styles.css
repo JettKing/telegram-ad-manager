@@ -394,6 +394,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .platform-audit-panel .platform-row > .platform-row-copy:last-child { max-width: 43%; text-align: right; }
 .platform-empty { padding: 26px 10px; color: #8994a7; text-align: center; font-size: 11px; }
 .platform-notice { margin-bottom: 14px; padding: 11px 14px; border: 1px solid #c8eddf; border-radius: 12px; color: #197558; background: #f1fbf7; font-size: 12px; }
+.platform-limit-note { margin-bottom: 14px; padding: 12px 14px; border: 1px solid #f0dfb9; border-radius: 12px; color: #805b1b; background: #fff9eb; font-size: 11px; line-height: 1.6; }
 .platform-admin-footer { margin-top: 22px; color: #8994a7; font-size: 10px; line-height: 1.6; }
 .platform-admin-state { min-height: 100vh; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; color: #59667d; background: #f4f6fa; font-size: 12px; }
 .platform-admin-state .loader { width: 27px; height: 27px; border: 3px solid #dfe5f1; border-top-color: #5c78d5; border-radius: 50%; animation: spin 1s linear infinite; }

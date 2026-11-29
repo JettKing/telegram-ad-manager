@@ -73,11 +73,12 @@ export default function PlatformAdmin() {
   return <div className="platform-admin-shell">
     <header className="platform-admin-header">
       <a className="platform-back-link" href="/"><ArrowLeft size={16} />返回 TG Ad Manager</a>
-      <div className="platform-brand"><div className="brand-mark">TG</div><div><div className="platform-kicker">RESTRICTED CONTROL PLANE</div><h1>平台管理后台</h1></div></div>
+      <div className="platform-brand"><div className="brand-mark">TG</div><div><div className="platform-kicker">LIMITED CONTROL PLANE · V1</div><h1>平台管理（基础版）</h1></div></div>
       <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.user.displayName ?? "未认证"}</span><button className="secondary-button small" onClick={() => { void logout().finally(() => window.location.reload()); }}>退出</button></div>
     </header>
     <main className="platform-admin-content">
-      <section className="platform-admin-intro"><div><div className="platform-kicker">SAAS OPERATIONS</div><h2>全平台运营与治理</h2><p>跨租户只读视图及账户状态管理。所有管理 API 在服务端独立核验平台管理员 Telegram ID；工作空间角色不授予平台管理员权限。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
+      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN · LIMITED SCOPE</div><h2>平台管理基础视图</h2><p>当前仅提供全局基础指标、用户/工作空间搜索、平台审计和用户停用/恢复；不包含完整订阅/付款审核、系统错误/API 日志或系统运维控制。服务端会独立核验 Telegram ID 白名单；本页面目前仍依赖现有 Mini App/workspace session，独立管理员认证尚未实现。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
+      <div className="platform-limit-note" role="note"><strong>尚未完整交付：</strong>平台管理员 API/UI 已做本地 SQLite/Hono 验证，但 Worker API 尚未发布；线上平台管理接口当前不可用。迁移基线和兼容 staging 验证完成前不会部署相关 SaaS migration。</div>
       {error && <div className="error-banner" role="alert">{error}</div>}
       {notice && <div className="platform-notice" role="status">{notice}</div>}
       {overview && <section className="platform-metrics">
