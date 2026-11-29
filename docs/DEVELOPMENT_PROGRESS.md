@@ -57,4 +57,4 @@
 
 ## 最近 Git Commit
 
-审计基线：`e982926`。阶段二 commit `2a59393`（`feat: add workspace-scoped sessions and switching`）已推送至 `main`；CI run `46314185703`、Pages run `46314185626`、Worker run `46314278773` 均 success。Pages 与 `/api/v1/health` 只读检查均为 HTTP 200。订阅阶段改动包含 migration 0020、production repository/API、生命周期 fixture、migration validator 和本进度/审计更新；是否已推送以本文件最近更新时间和远端 commit 状态为准。本阶段未部署 Worker/production migration。
+审计基线：`e982926`。阶段二 commit `2a59393` 已推送 `main`，CI run `46314185703`、Pages run `46314185626`、Worker run `46314278773` 均 success；Pages/API `/health` 曾只读返回 HTTP 200。订阅阶段提交 `ea2a02d`（workspace 订阅 schema/repository/API）与 `873fcad`（频道/月订单权益门禁）已推送 `main`，对应 CI runs `46315256452` 和 `46315470084` 均 success。Pages workflow 因本次未改动 `apps/web/**` 或其依赖路径未触发；未手动运行 Worker deploy，因此 0020 尚未应用到生产。生产 D1 pre-0009 baseline 和 staging schema 均未独立验证。
