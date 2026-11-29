@@ -78,12 +78,19 @@ jobs:
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           TELEGRAM_BOT_IDENTITY_ID: ${{ secrets.TELEGRAM_BOT_IDENTITY_ID }}
+          PLATFORM_ADMIN_TELEGRAM_IDS: ${{ secrets.PLATFORM_ADMIN_TELEGRAM_IDS }}
         run: |
           set -euo pipefail
+          admin_ids="$(printf '%s' "$PLATFORM_ADMIN_TELEGRAM_IDS" | tr -d '[:space:]')"
+          if [[ ! "$admin_ids" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+            echo "PLATFORM_ADMIN_TELEGRAM_IDS must contain one or more comma-separated numeric Telegram user IDs." >&2
+            exit 1
+          fi
           printf '%s' "$TELEGRAM_BOT_TOKEN" | npx wrangler secret put TELEGRAM_BOT_TOKEN --config wrangler.production.jsonc
           printf '%s' "$SESSION_SECRET" | npx wrangler secret put SESSION_SECRET --config wrangler.production.jsonc
           printf '%s' "$TELEGRAM_WEBHOOK_SECRET" | npx wrangler secret put TELEGRAM_WEBHOOK_SECRET --config wrangler.production.jsonc
           printf '%s' "$TELEGRAM_BOT_IDENTITY_ID" | npx wrangler secret put TELEGRAM_BOT_IDENTITY_ID --config wrangler.production.jsonc
+          printf '%s' "$admin_ids" | npx wrangler secret put PLATFORM_ADMIN_TELEGRAM_IDS --config wrangler.production.jsonc
 
       - name: Verify Telegram Bot identity without exposing token
         env:
