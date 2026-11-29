@@ -32,7 +32,7 @@
 - 新生产会话已将 tenant/workspace 纳入签名 payload；服务端授权查询按该 workspace 的活跃成员关系约束。新增 `/api/v1/workspaces`、`POST /api/v1/workspaces/select` 与 Mini App 下拉选择器，切换时签发新会话并撤销旧会话。首次登录仍以默认空间进入后可切换。
 - 当前已部署 Worker 尚未包含这些改动，生产订阅路由仍不可用。0020/0021 尚未部署；在缺少 Cloudflare staging D1/schema 验证时不会触发生产 migration。production API 尚未用完整 Hono+真实 SQLite schema 覆盖 plans/overview/checkout 等端到端路由。
 - `monthly_orders` 已在 production API 建单事务内完成余额检查/用量记录/订单写入；`max_channels` 已在生产频道 upsert 的 D1 batch 中执行限额；SQLite 验证上限和失败回滚。规则：成功建单计一次，退款/取消不返还，建单失败不计用量。成员新增入口尚未实现，`max_members` 目前只有 repository 限额测试。
-- Checkout 审核的申请状态、订阅替换、唯一 checkout event、SaaS 收入 ledger 与审计已放在 D1 batch；重复审核和唯一收入分录测试通过。ledger 当前只覆盖人工审核确认的 subscription charge；退款/调整入账、独立管理 API/UI 仍未实现。订阅取消状态与审计事件、到期状态变更与事件仍非单一事务，需继续加固。
+- Checkout 审核的申请状态、订阅替换、唯一 checkout event、SaaS 收入 ledger 与审计已放在 D1 batch；重复审核和唯一收入分录测试通过。取消状态+审计、到期状态+生命周期事件+FREE 回落也按 workspace 分批原子处理；SQLite trigger 注入失败时验证整批回滚。ledger 当前只覆盖人工审核确认的 subscription charge；退款/调整入账、独立管理 API/UI 仍未实现。
 - 独立超级管理员后台及生产授权闭环未完成。
 - 生产 D1 的早期 schema baseline 不在仓库；本次未核实真实 D1 migration ledger/结构。
 - Bot 命令、媒体类型/相册处理、广告编辑器、日历、经营报表、Queue consumer、隔离环境集成测试等与 V2.0 尚有差距。
@@ -45,7 +45,7 @@
 
 ## 下一步
 
-1. 补订阅取消/到期流程的 D1 原子性和并发幂等测试，并为 plans/overview/checkout/admin review 增加完整 production contract SQLite 路由 fixture。
+1. 为 plans/overview/checkout/admin review/cancel 增加完整 production contract SQLite 路由 fixture，并继续验证 D1 并发幂等语义。
 2. 补上可审计的成员邀请/新增入口并原子接入 `max_members`；扩展 SaaS ledger 的退款/调整分录和收入统计 API。
 3. 完成独立平台管理员后台（服务端白名单已在本地审核路由启用，但无独立管理 UI）及全量审计体验。
 4. 取得隔离 Cloudflare staging D1/Worker，验证实际 schema、应用 migration、部署及 smoke test；缺少 staging 时不应用 0020/0021 到 production。
@@ -58,4 +58,4 @@
 
 ## 最近 Git Commit
 
-审计基线：`e982926`。workspace 会话阶段 commit `2a59393` 的 CI/Pages/Worker runs `46314185703`、`46314185626`、`46314278773` 均 success。订阅阶段 commit `ea2a02d`、`873fcad` 的 CI runs `46315256452`、`46315470084` 均 success，文档 commit `720b790` 的 CI run `46315561118` success。原子权益提交 `ec855a8` 已推送，CI run `46316580523` success；未触发 Pages/Worker deploy。当前本地正在开发 migration 0021 和 ledger 原子入账，尚未提交；0020/0021 均未应用到生产。生产 D1 pre-0009 baseline 和 staging schema 尚未独立验证。
+审计基线：`e982926`。workspace 会话阶段 commit `2a59393` 的 CI/Pages/Worker runs `46314185703`、`46314185626`、`46314278773` 均 success。订阅阶段 commit `ea2a02d`、`873fcad` 的 CI runs `46315256452`、`46315470084` 均 success，文档 commit `720b790` 的 CI run `46315561118` success。原子权益提交 `ec855a8` 的 CI run `46316580523` success；SaaS ledger 提交 `140e9bf` 的 CI run `46316862269` success；这两次 push 均未触发 Pages/Worker deploy。当前本地未提交增量为取消/到期订阅事务加固。0020/0021 均未应用到生产。生产 D1 pre-0009 baseline 和 staging schema 尚未独立验证。

@@ -101,8 +101,17 @@ async function testProductionSubscriptionLifecycle() {
   const rejectedRequest = await repo.requestCheckout(otherScope, "user-a", { planCode: "business", billingPeriod: "monthly", idempotencyKey: "checkout-rejected-1" }, now);
   assert.equal((await repo.reviewCheckout(undefined, rejectedRequest.requestId, "admin-telegram-1", "rejected", "needs clarification", now)).status, "rejected");
   assert.equal((await repo.current(otherScope, now))?.code, "free");
+  database.exec("CREATE TRIGGER reject_cancel_audit BEFORE INSERT ON saas_platform_audit_events WHEN NEW.action = 'subscription.cancel_scheduled' BEGIN SELECT RAISE(ABORT, 'simulated cancel audit failure'); END;");
+  await assert.rejects(() => repo.cancelAtPeriodEnd(scope, "user-a", now));
+  assert.equal((database.prepare("SELECT cancel_at_period_end FROM workspace_subscriptions WHERE id = ?").get(approved.subscriptionId) as { cancel_at_period_end: number }).cancel_at_period_end, 0);
+  database.exec("DROP TRIGGER reject_cancel_audit;");
   await repo.cancelAtPeriodEnd(scope, "user-a", now);
   const expiredAt = new Date("2026-12-31T00:00:00.000Z");
+  database.exec("CREATE TRIGGER reject_expiry_event BEFORE INSERT ON saas_subscription_events WHEN NEW.event_type = 'cancelled' BEGIN SELECT RAISE(ABORT, 'simulated expiry event failure'); END;");
+  await assert.rejects(() => repo.processDueSubscriptions(expiredAt));
+  assert.equal((database.prepare("SELECT status FROM workspace_subscriptions WHERE id = ?").get(approved.subscriptionId) as { status: string }).status, "active");
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM workspace_subscriptions WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-a' AND plan_id = 'saas-free-v1' AND status = 'active'").get() as { count: number }).count, 0);
+  database.exec("DROP TRIGGER reject_expiry_event;");
   assert.equal((await repo.processDueSubscriptions(expiredAt)).expired, 1);
   assert.equal((await repo.ensureFreeSubscription(scope, expiredAt)).code, "free");
   const limitedScope = { tenantId: "tenant-b", workspaceId: "workspace-limits" };

@@ -93,10 +93,17 @@ export class ProductionSubscriptionRepository {
     if (!current) throw new BusinessValidationError("SUBSCRIPTION_NOT_FOUND", "当前工作空间没有有效订阅");
     if (current.code === "free") throw new BusinessValidationError("FREE_SUBSCRIPTION_CANNOT_CANCEL", "免费计划无需取消");
     if (current.cancel_at_period_end) return { cancelled: true, currentPeriodEnd: current.current_period_end };
-    const result = await this.db.prepare("UPDATE workspace_subscriptions SET cancel_at_period_end = 1, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND cancel_at_period_end = 0 AND status IN ('trialing', 'active', 'past_due')").bind(now.toISOString(), current.id, scope.tenantId, scope.workspaceId).run();
-    if ((result.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("SUBSCRIPTION_UPDATE_CONFLICT", "订阅状态已变化，请刷新后重试");
-    await this.db.prepare("INSERT INTO saas_platform_audit_events (id, actor_admin_id, actor_user_id, action, entity_type, entity_id, tenant_id, workspace_id, before_json, after_json, created_at) VALUES (?, NULL, ?, 'subscription.cancel_scheduled', 'workspace_subscription', ?, ?, ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), userId, current.id, scope.tenantId, scope.workspaceId, JSON.stringify({ cancelAtPeriodEnd: false }), JSON.stringify({ cancelAtPeriodEnd: true }), now.toISOString()).run();
+    if (!this.db.batch) throw new Error("ATOMIC_SUBSCRIPTION_CANCEL_BATCH_UNAVAILABLE");
+    const timestamp = now.toISOString();
+    const results = await this.db.batch([
+      this.db.prepare("UPDATE workspace_subscriptions SET cancel_at_period_end = 1, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND cancel_at_period_end = 0 AND status IN ('trialing', 'active', 'past_due')").bind(timestamp, current.id, scope.tenantId, scope.workspaceId),
+      this.db.prepare(`INSERT INTO saas_platform_audit_events (id, actor_admin_id, actor_user_id, action, entity_type, entity_id, tenant_id, workspace_id, before_json, after_json, created_at)
+        SELECT ?, NULL, ?, 'subscription.cancel_scheduled', 'workspace_subscription', ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND cancel_at_period_end = 1 AND updated_at = ?)
+          AND NOT EXISTS (SELECT 1 FROM saas_platform_audit_events WHERE action = 'subscription.cancel_scheduled' AND entity_type = 'workspace_subscription' AND entity_id = ? AND actor_user_id = ? AND created_at = ?)`)
+        .bind(crypto.randomUUID(), userId, current.id, scope.tenantId, scope.workspaceId, JSON.stringify({ cancelAtPeriodEnd: false }), JSON.stringify({ cancelAtPeriodEnd: true }), timestamp, current.id, scope.tenantId, scope.workspaceId, timestamp, current.id, userId, timestamp),
+    ]);
+    if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("SUBSCRIPTION_UPDATE_CONFLICT", "订阅状态已变化，请刷新后重试");
     return { cancelled: true, currentPeriodEnd: current.current_period_end };
   }
 
@@ -164,15 +171,33 @@ export class ProductionSubscriptionRepository {
     for (const row of due) {
       if (row.code === "free" && row.cancel_at_period_end === 0) {
         const nextEnd = endOfPeriod("monthly", now);
-        await this.db.prepare("UPDATE workspace_subscriptions SET current_period_start = ?, current_period_end = ?, updated_at = ? WHERE id = ? AND status IN ('trialing', 'active', 'past_due')").bind(now.toISOString(), nextEnd, now.toISOString(), row.id).run();
-        await this.db.prepare("INSERT INTO saas_subscription_events (id, subscription_id, tenant_id, workspace_id, event_type, before_json, after_json, created_at) VALUES (?, ?, ?, ?, 'free_renewed', ?, ?, ?)").bind(crypto.randomUUID(), row.id, row.tenant_id, row.workspace_id, JSON.stringify(row), JSON.stringify({ currentPeriodEnd: nextEnd }), now.toISOString()).run();
-        result.renewed += 1;
+        if (!this.db.batch) throw new Error("ATOMIC_SUBSCRIPTION_RENEWAL_BATCH_UNAVAILABLE");
+        const renewed = await this.db.batch([
+          this.db.prepare("UPDATE workspace_subscriptions SET current_period_start = ?, current_period_end = ?, updated_at = ? WHERE id = ? AND status IN ('trialing', 'active', 'past_due') AND current_period_end <= ?").bind(now.toISOString(), nextEnd, now.toISOString(), row.id, now.toISOString()),
+          this.db.prepare(`INSERT INTO saas_subscription_events (id, subscription_id, tenant_id, workspace_id, event_type, before_json, after_json, created_at)
+            SELECT ?, ?, ?, ?, 'free_renewed', ?, ?, ? WHERE EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ? AND current_period_start = ? AND current_period_end = ? AND updated_at = ?)
+              AND NOT EXISTS (SELECT 1 FROM saas_subscription_events WHERE subscription_id = ? AND event_type = 'free_renewed' AND created_at = ?)`)
+            .bind(crypto.randomUUID(), row.id, row.tenant_id, row.workspace_id, JSON.stringify(row), JSON.stringify({ currentPeriodEnd: nextEnd }), now.toISOString(), row.id, now.toISOString(), nextEnd, now.toISOString(), row.id, now.toISOString()),
+        ]);
+        if ((renewed[0]?.meta?.changes ?? 0) === 1 && (renewed[1]?.meta?.changes ?? 0) === 1) result.renewed += 1;
       } else {
         const status = row.cancel_at_period_end ? "cancelled" : "expired";
-        await this.db.prepare("UPDATE workspace_subscriptions SET status = ?, updated_at = ? WHERE id = ? AND status IN ('trialing', 'active', 'past_due')").bind(status, now.toISOString(), row.id).run();
-        await this.db.prepare("INSERT INTO saas_subscription_events (id, subscription_id, tenant_id, workspace_id, event_type, before_json, after_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), row.id, row.tenant_id, row.workspace_id, status, JSON.stringify(row), JSON.stringify({ status }), now.toISOString()).run();
-        await this.ensureFreeSubscription({ tenantId: row.tenant_id, workspaceId: row.workspace_id }, now);
-        result.expired += 1;
+        if (!this.db.batch) throw new Error("ATOMIC_SUBSCRIPTION_EXPIRY_BATCH_UNAVAILABLE");
+        const nextFreeEnd = endOfPeriod("monthly", now);
+        const expired = await this.db.batch([
+          this.db.prepare("UPDATE workspace_subscriptions SET status = ?, updated_at = ? WHERE id = ? AND status IN ('trialing', 'active', 'past_due') AND current_period_end <= ?").bind(status, now.toISOString(), row.id, now.toISOString()),
+          this.db.prepare(`INSERT INTO saas_subscription_events (id, subscription_id, tenant_id, workspace_id, event_type, before_json, after_json, created_at)
+            SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ? AND status = ? AND updated_at = ?)
+              AND NOT EXISTS (SELECT 1 FROM saas_subscription_events WHERE subscription_id = ? AND event_type = ? AND created_at = ?)`)
+            .bind(crypto.randomUUID(), row.id, row.tenant_id, row.workspace_id, status, JSON.stringify(row), JSON.stringify({ status }), now.toISOString(), row.id, status, now.toISOString(), row.id, status, now.toISOString()),
+          this.db.prepare(`INSERT OR IGNORE INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, cancel_at_period_end, read_only_after_expiry, created_at, updated_at)
+            SELECT ?, ?, ?, p.id, 'active', ?, ?, 0, 1, ?, ? FROM saas_subscription_plans p
+            WHERE p.code = 'free' AND p.is_active = 1
+              AND EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ? AND status = ? AND updated_at = ?)
+              AND NOT EXISTS (SELECT 1 FROM workspace_subscriptions WHERE tenant_id = ? AND workspace_id = ? AND status IN ('trialing', 'active', 'past_due', 'frozen'))`)
+            .bind(crypto.randomUUID(), row.tenant_id, row.workspace_id, now.toISOString(), nextFreeEnd, now.toISOString(), now.toISOString(), row.id, status, now.toISOString(), row.tenant_id, row.workspace_id),
+        ]);
+        if ((expired[0]?.meta?.changes ?? 0) === 1 && (expired[1]?.meta?.changes ?? 0) === 1) result.expired += 1;
       }
     }
     return result;
