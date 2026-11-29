@@ -36,7 +36,7 @@ class SqliteD1 {
 }
 
 function applyWorkspaceSaasMigrations(database: DatabaseSync) {
-  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql"]) {
+  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql"]) {
     database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
   }
 }
@@ -90,6 +90,17 @@ async function testProductionSubscriptionLifecycle() {
   assert.equal((await repo.history(scope)).length, 1);
   const ledger = database.prepare("SELECT entry_type, direction, amount_minor, currency, checkout_request_id FROM saas_financial_ledger_entries WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-a'").get() as { entry_type: string; direction: string; amount_minor: number; currency: string; checkout_request_id: string };
   assert.deepEqual({ ...ledger }, { entry_type: "subscription_charge", direction: "credit", amount_minor: 7900, currency: "CNY", checkout_request_id: first.requestId });
+  const refund = await repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "refund", direction: "debit", amountMinor: 2000, reason: "partial service refund", idempotencyKey: "refund-ledger-0001", adminTelegramId: "admin-telegram-1" }, now);
+  assert.equal(refund.duplicate, false);
+  assert.deepEqual(await repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "refund", direction: "debit", amountMinor: 2000, reason: "partial service refund", idempotencyKey: "refund-ledger-0001", adminTelegramId: "admin-telegram-1" }, now), { ...refund, duplicate: true });
+  await assert.rejects(() => repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "refund", direction: "debit", amountMinor: 6000, reason: "refund exceeds remaining balance", idempotencyKey: "refund-ledger-0002", adminTelegramId: "admin-telegram-1" }, now), { code: "SAAS_REFUND_EXCEEDS_CHARGES" });
+  await assert.rejects(() => repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "adjustment", direction: "credit", amountMinor: 300, reason: "goodwill adjustment", idempotencyKey: "short", adminTelegramId: "admin-telegram-1" }, now), { code: "INVALID_IDEMPOTENCY_KEY" });
+  const adjustment = await repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "adjustment", direction: "credit", amountMinor: 300, reason: "goodwill adjustment", idempotencyKey: "adjustment-ledger-0001", adminTelegramId: "admin-telegram-1" }, now);
+  assert.equal(adjustment.duplicate, false);
+  const revenue = await repo.saasRevenueSummary("2026-11-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
+  assert.deepEqual(revenue.currencies.map((row) => ({ ...row })), [{ currency: "CNY", grossCharges: 7900, refunds: 2000, adjustmentsCredit: 300, adjustmentsDebit: 0, netRevenue: 6200 }]);
+  assert.deepEqual(revenue.daily.map((row) => ({ ...row })), [{ day: "2026-11-30", currency: "CNY", netRevenue: 6200 }]);
+  await assert.rejects(() => repo.saasRevenueSummary("2025-11-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z"), { code: "INVALID_SAAS_REVENUE_RANGE" });
   await assert.rejects(() => repo.reviewCheckout(undefined, first.requestId, "admin-telegram-1", "approved", "duplicate", now), { code: "CHECKOUT_ALREADY_REVIEWED" });
   assert.equal((database.prepare("SELECT COUNT(*) AS count FROM workspace_subscriptions WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-a' AND status = 'active'").get() as { count: number }).count, 1);
   assert.equal((database.prepare("SELECT COUNT(*) AS count FROM saas_financial_ledger_entries WHERE checkout_request_id = ?").get(first.requestId) as { count: number }).count, 1);

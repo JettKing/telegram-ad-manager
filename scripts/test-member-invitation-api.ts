@@ -35,7 +35,7 @@ const now = "2026-11-30T00:00:00.000Z";
 function setup() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = OFF");
-  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql"]) {
+  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql"]) {
     database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
   }
   database.exec(`
@@ -53,9 +53,11 @@ function setup() {
     INSERT INTO workspace_members VALUES ('tenant-1', 'workspace-1', 'owner-1', 'owner', 'active', '${now}', '${now}'), ('tenant-personal', 'workspace-personal', 'invitee-1', 'owner', 'active', '${now}', '${now}');
     INSERT INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, created_at, updated_at)
       VALUES ('subscription-1', 'tenant-1', 'workspace-1', 'saas-pro-v1', 'active', '${now}', '2027-11-30T00:00:00.000Z', '${now}', '${now}');
+    INSERT INTO saas_financial_ledger_entries (id, tenant_id, workspace_id, subscription_id, entry_type, direction, amount_minor, currency, status, reason, occurred_at, created_at)
+      VALUES ('charge-1', 'tenant-1', 'workspace-1', 'subscription-1', 'subscription_charge', 'credit', 10000, 'CNY', 'posted', 'fixture_charge', '${now}', '${now}');
   `);
   const db = new SqliteD1Adapter(database);
-  return { database, db: db as unknown as D1Like, env: { DB: db as unknown as D1Like, SESSION_SECRET: SECRET, D1_SCHEMA_CONTRACT: "production-0009" } };
+  return { database, db: db as unknown as D1Like, env: { DB: db as unknown as D1Like, SESSION_SECRET: SECRET, D1_SCHEMA_CONTRACT: "production-0009", PLATFORM_ADMIN_TELEGRAM_IDS: "111" } };
 }
 
 async function session(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {
@@ -89,6 +91,17 @@ async function testMaxMembersAndInviteeAcceptance() {
   assert.equal(member.role, "viewer");
   assert.equal(member.status, "active");
   assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action IN ('member.invitation_created', 'member.invitation_accepted')").get() as { count: number }).count, 3);
+  const financeHeaders = { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json", "Idempotency-Key": "api-refund-ledger-001" };
+  const refundPayload = JSON.stringify({ tenantId: "tenant-1", workspaceId: "workspace-1", subscriptionId: "subscription-1", entryType: "refund", direction: "debit", amountMinor: 2500, reason: "verified partial refund" });
+  const refund = await app.request("/api/v1/admin/saas-finance/entries", { method: "POST", headers: financeHeaders, body: refundPayload }, f.env);
+  assert.equal(refund.status, 201);
+  assert.equal((await responseData(refund)).data?.duplicate, false);
+  const duplicateRefund = await app.request("/api/v1/admin/saas-finance/entries", { method: "POST", headers: financeHeaders, body: refundPayload }, f.env);
+  assert.equal(duplicateRefund.status, 200);
+  assert.equal((await responseData(duplicateRefund)).data?.duplicate, true);
+  const summary = await app.request("/api/v1/admin/saas-finance/summary?from=2026-11-01T00%3A00%3A00.000Z&to=2026-12-01T00%3A00%3A00.000Z", { headers: { Authorization: `Bearer ${ownerToken}` } }, f.env);
+  assert.equal(summary.status, 200);
+  assert.deepEqual((await responseData(summary)).data?.currencies, [{ currency: "CNY", grossCharges: 10000, refunds: 2500, adjustmentsCredit: 0, adjustmentsDebit: 0, netRevenue: 7500 }]);
   f.database.close();
 }
 
@@ -100,6 +113,9 @@ async function testViewerCannotManageInvitations() {
   const response = await app.request("/api/v1/workspace/member-invitations", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ telegramUserId: "555", role: "viewer" }) }, f.env);
   assert.equal(response.status, 403);
   assert.equal((await responseData(response)).error?.code, "RBAC_FORBIDDEN");
+  const financeResponse = await app.request("/api/v1/admin/saas-finance/summary?from=2026-11-01T00%3A00%3A00.000Z&to=2026-12-01T00%3A00%3A00.000Z", { headers: { Authorization: `Bearer ${token}` } }, f.env);
+  assert.equal(financeResponse.status, 403);
+  assert.equal((await responseData(financeResponse)).error?.code, "PLATFORM_ADMIN_REQUIRED");
   f.database.close();
 }
 

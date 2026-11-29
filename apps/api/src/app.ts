@@ -412,6 +412,40 @@ app.post("/api/v1/admin/subscriptions/:requestId/review", requireAuth(), async (
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
+app.get("/api/v1/admin/saas-finance/summary", requireAuth(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  const configuredAdmins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SAAS_LEDGER_NOT_CONFIGURED", "SaaS 财务账本尚未配置", requestId(context)), 503);
+  if (configuredAdmins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
+  if (!configuredAdmins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以查看 SaaS 收入统计", requestId(context)), 403);
+  try {
+    const from = context.req.query("from"); const to = context.req.query("to");
+    if (!from || !to) throw new BusinessValidationError("INVALID_SAAS_REVENUE_RANGE", "请提供 UTC ISO 日期范围 from 和 to");
+    return context.json(success(await new ProductionSubscriptionRepository(env.DB).saasRevenueSummary(from, to), requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.post("/api/v1/admin/saas-finance/entries", requireAuth(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  const configuredAdmins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SAAS_LEDGER_NOT_CONFIGURED", "SaaS 财务账本尚未配置", requestId(context)), 503);
+  if (configuredAdmins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
+  if (!configuredAdmins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以登记 SaaS 财务分录", requestId(context)), 403);
+  try {
+    const body = await context.req.json() as Record<string, unknown>;
+    if (typeof body.tenantId !== "string" || typeof body.workspaceId !== "string" || typeof body.subscriptionId !== "string" || (body.entryType !== "refund" && body.entryType !== "adjustment") || (body.direction !== "credit" && body.direction !== "debit") || typeof body.amountMinor !== "number" || typeof body.reason !== "string") {
+      throw new BusinessValidationError("INVALID_SAAS_LEDGER_ENTRY", "请提供租户、工作空间、订阅、分录类型、方向、金额及原因");
+    }
+    const idempotencyKey = context.req.header("Idempotency-Key") ?? (typeof body.idempotencyKey === "string" ? body.idempotencyKey : "");
+    const result = await new ProductionSubscriptionRepository(env.DB).postFinancialEntry({
+      tenantId: body.tenantId, workspaceId: body.workspaceId, subscriptionId: body.subscriptionId,
+      entryType: body.entryType, direction: body.direction, amountMinor: body.amountMinor,
+      reason: body.reason, idempotencyKey, adminTelegramId: auth.telegramUserId,
+    });
+    return context.json(success(result, requestId(context)), result.duplicate ? 200 : 201);
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
 app.get("/api/v1/finance/access", requireAuth("finance:read"), (context) => {
   const auth = context.get("auth");
   return context.json(success({ authorized: true, tenantId: auth?.tenantId, role: auth?.role }, requestId(context)));

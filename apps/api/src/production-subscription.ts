@@ -113,6 +113,62 @@ export class ProductionSubscriptionRepository {
       FROM saas_subscription_events WHERE tenant_id = ? AND workspace_id = ? ORDER BY created_at DESC LIMIT ${boundedLimit}`, scope.tenantId, scope.workspaceId);
   }
 
+  async postFinancialEntry(input: { tenantId: string; workspaceId: string; subscriptionId: string; entryType: "refund" | "adjustment"; direction: "credit" | "debit"; amountMinor: number; reason: string; idempotencyKey: string; adminTelegramId: string }, now = new Date()): Promise<{ entryId: string; status: "posted"; duplicate: boolean }> {
+    const reason = input.reason.trim();
+    if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) throw new BusinessValidationError("INVALID_SAAS_LEDGER_AMOUNT", "金额必须是正整数最小货币单位");
+    if (!reason || reason.length > 500) throw new BusinessValidationError("INVALID_SAAS_LEDGER_REASON", "请填写不超过 500 字的调整原因");
+    if (!/^[A-Za-z0-9:_-]{8,128}$/.test(input.idempotencyKey)) throw new BusinessValidationError("INVALID_IDEMPOTENCY_KEY", "幂等键长度须为 8 至 128 个安全字符");
+    if (input.entryType === "refund" && input.direction !== "debit") throw new BusinessValidationError("INVALID_SAAS_REFUND_DIRECTION", "退款必须记为 debit");
+
+    const duplicate = await this.db.prepare("SELECT id, tenant_id, workspace_id, subscription_id, entry_type, direction, amount_minor, reason FROM saas_financial_ledger_entries WHERE idempotency_key = ? LIMIT 1").bind(input.idempotencyKey).first<{ id: string; tenant_id: string; workspace_id: string; subscription_id: string; entry_type: string; direction: string; amount_minor: number; reason: string }>();
+    if (duplicate) {
+      if (duplicate.tenant_id !== input.tenantId || duplicate.workspace_id !== input.workspaceId || duplicate.subscription_id !== input.subscriptionId || duplicate.entry_type !== input.entryType || duplicate.direction !== input.direction || duplicate.amount_minor !== input.amountMinor || duplicate.reason !== reason) throw new BusinessValidationError("IDEMPOTENCY_KEY_CONFLICT", "该幂等键已用于不同的 SaaS 财务分录");
+      return { entryId: duplicate.id, status: "posted", duplicate: true };
+    }
+
+    const source = await this.db.prepare(`SELECT s.id, charge.currency FROM workspace_subscriptions s
+      JOIN saas_financial_ledger_entries charge ON charge.subscription_id = s.id AND charge.tenant_id = s.tenant_id AND charge.workspace_id = s.workspace_id
+      WHERE s.id = ? AND s.tenant_id = ? AND s.workspace_id = ? AND charge.entry_type = 'subscription_charge' AND charge.direction = 'credit' AND charge.status = 'posted'
+      ORDER BY charge.occurred_at DESC LIMIT 1`).bind(input.subscriptionId, input.tenantId, input.workspaceId).first<{ id: string; currency: string }>();
+    if (!source) throw new BusinessValidationError("SAAS_SUBSCRIPTION_CHARGE_NOT_FOUND", "找不到该订阅的已入账收费记录");
+    if (!this.db.batch) throw new Error("ATOMIC_SAAS_LEDGER_BATCH_UNAVAILABLE");
+
+    const entryId = crypto.randomUUID(); const timestamp = now.toISOString();
+    const refundableBalance = `(SELECT COALESCE(SUM(CASE WHEN entry_type = 'subscription_charge' AND direction = 'credit' THEN amount_minor WHEN entry_type = 'refund' AND direction = 'debit' THEN -amount_minor ELSE 0 END), 0) FROM saas_financial_ledger_entries WHERE subscription_id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'posted')`;
+    const inserted = await this.db.batch([
+      this.db.prepare(`INSERT INTO saas_financial_ledger_entries (id, tenant_id, workspace_id, subscription_id, checkout_request_id, entry_type, direction, amount_minor, currency, status, reason, actor_admin_id, occurred_at, created_at, idempotency_key)
+        SELECT ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'posted', ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ? AND tenant_id = ? AND workspace_id = ?)
+          AND (? <> 'refund' OR ? <= ${refundableBalance})
+          AND NOT EXISTS (SELECT 1 FROM saas_financial_ledger_entries WHERE idempotency_key = ?)`)
+        .bind(entryId, input.tenantId, input.workspaceId, input.subscriptionId, input.entryType, input.direction, input.amountMinor, source.currency, reason, input.adminTelegramId, timestamp, timestamp, input.idempotencyKey, input.subscriptionId, input.tenantId, input.workspaceId, input.entryType, input.amountMinor, input.subscriptionId, input.tenantId, input.workspaceId, input.idempotencyKey),
+      this.db.prepare(`INSERT INTO saas_platform_audit_events (id, actor_admin_id, actor_user_id, action, entity_type, entity_id, tenant_id, workspace_id, before_json, after_json, created_at)
+        SELECT ?, ?, NULL, ?, 'saas_financial_ledger_entry', ?, ?, ?, NULL, ?, ? WHERE EXISTS (SELECT 1 FROM saas_financial_ledger_entries WHERE id = ? AND idempotency_key = ?)`)
+        .bind(crypto.randomUUID(), input.adminTelegramId, `saas_ledger.${input.entryType}_posted`, entryId, input.tenantId, input.workspaceId, JSON.stringify({ subscriptionId: input.subscriptionId, direction: input.direction, amountMinor: input.amountMinor, currency: source.currency, reason }), timestamp, entryId, input.idempotencyKey),
+    ]);
+    if ((inserted[0]?.meta?.changes ?? 0) !== 1) {
+      if (input.entryType === "refund") throw new BusinessValidationError("SAAS_REFUND_EXCEEDS_CHARGES", "退款金额超过该订阅的剩余已收款余额");
+      throw new BusinessValidationError("SAAS_LEDGER_WRITE_CONFLICT", "财务分录未能写入，请刷新后重试");
+    }
+    if ((inserted[1]?.meta?.changes ?? 0) !== 1) throw new Error("SAAS_LEDGER_AUDIT_WRITE_FAILED");
+    return { entryId, status: "posted", duplicate: false };
+  }
+
+  async saasRevenueSummary(from: string, to: string): Promise<{ currencies: Array<{ currency: string; grossCharges: number; refunds: number; adjustmentsCredit: number; adjustmentsDebit: number; netRevenue: number }>; daily: Array<{ day: string; currency: string; netRevenue: number }> }> {
+    const start = Date.parse(from); const end = Date.parse(to);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end || end - start > 366 * 24 * 60 * 60 * 1000) throw new BusinessValidationError("INVALID_SAAS_REVENUE_RANGE", "统计日期范围无效或超过 366 天");
+    const currencies = await all<{ currency: string; grossCharges: number; refunds: number; adjustmentsCredit: number; adjustmentsDebit: number; netRevenue: number }>(this.db, `SELECT currency,
+      COALESCE(SUM(CASE WHEN entry_type = 'subscription_charge' AND direction = 'credit' THEN amount_minor ELSE 0 END), 0) AS grossCharges,
+      COALESCE(SUM(CASE WHEN entry_type = 'refund' AND direction = 'debit' THEN amount_minor ELSE 0 END), 0) AS refunds,
+      COALESCE(SUM(CASE WHEN entry_type = 'adjustment' AND direction = 'credit' THEN amount_minor ELSE 0 END), 0) AS adjustmentsCredit,
+      COALESCE(SUM(CASE WHEN entry_type = 'adjustment' AND direction = 'debit' THEN amount_minor ELSE 0 END), 0) AS adjustmentsDebit,
+      COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount_minor ELSE -amount_minor END), 0) AS netRevenue
+      FROM saas_financial_ledger_entries WHERE status = 'posted' AND occurred_at >= ? AND occurred_at < ? GROUP BY currency ORDER BY currency`, from, to);
+    const daily = await all<{ day: string; currency: string; netRevenue: number }>(this.db, `SELECT substr(occurred_at, 1, 10) AS day, currency,
+      COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount_minor ELSE -amount_minor END), 0) AS netRevenue
+      FROM saas_financial_ledger_entries WHERE status = 'posted' AND occurred_at >= ? AND occurred_at < ? GROUP BY day, currency ORDER BY day, currency`, from, to);
+    return { currencies, daily };
+  }
+
   async reviewCheckout(scope: Scope | undefined, requestId: string, adminTelegramId: string, decision: CheckoutDecision, note?: string, now = new Date()): Promise<{ requestId: string; status: CheckoutDecision; subscriptionId?: string }> {
     const statement = scope
       ? this.db.prepare(`SELECT r.id, r.tenant_id, r.workspace_id, r.plan_id, r.billing_period, r.amount_minor, r.currency, r.status, p.code, p.name FROM saas_checkout_requests r JOIN saas_subscription_plans p ON p.id = r.plan_id WHERE r.id = ? AND r.tenant_id = ? AND r.workspace_id = ? LIMIT 1`).bind(requestId, scope.tenantId, scope.workspaceId)

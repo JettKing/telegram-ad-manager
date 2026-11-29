@@ -11,7 +11,7 @@ const PRODUCTION_DECLARED_START = 9;
 const PRODUCTION_ARCHIVE_END = 17;
 const PRODUCTION_ACTIVE_START = PRODUCTION_ARCHIVE_END + 1;
 const DEVELOPMENT_END = 12;
-const PRODUCTION_ACTIVE_END = 22;
+const PRODUCTION_ACTIVE_END = 23;
 
 async function readMigrations(directory: string, label: string) {
   const files = (await readdir(directory)).filter((file) => file.endsWith(".sql")).sort();
