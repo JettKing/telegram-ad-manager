@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hasPermission, issuePlatformSession, provisionTelegramIdentity, readPlatformSession, revokePlatformSession, type ProvisionedIdentity } from "../apps/api/src/identity";
-import { issueProductionPlatformSession, provisionProductionTelegramIdentity, readProductionPlatformSession } from "../apps/api/src/production-identity";
+import { findProductionWorkspaceMembership, issueProductionPlatformSession, listProductionWorkspaces, provisionProductionTelegramIdentity, readProductionPlatformSession } from "../apps/api/src/production-identity";
 import type { D1Like } from "@tg-ad-manager/telegram";
 
 type SessionRecord = { id: string; userId: string; tenantId: string; expiresAt: string; revokedAt?: string };
@@ -127,18 +127,24 @@ describe("platform sessions", () => {
 
   it("requires active tenant status when reading a production session", async () => {
     const queries: string[] = [];
+    const bindings: unknown[][] = [];
     const db = {
       prepare(query: string) {
         queries.push(query);
-        return { bind() { return {
+        return { bind(...values: unknown[]) { bindings.push(values); return {
           async first<T>() { return query.includes("SELECT us.id AS sessionId") ? { sessionId: "session-1", expiresAt: "2026-01-01T01:00:00.000Z", userId: "user-1", telegramUserId: "123", tenantId: "tenant-1", workspaceId: "workspace-1", role: "owner" } as T : null; },
           async run() { return { meta: { changes: 1 } }; },
         }; } };
       },
     } as unknown as D1Like;
     const issued = await issueProductionPlatformSession(db, identity, "production-secret", 3600, new Date("2026-01-01T00:00:00.000Z"));
+    const encoded = issued.token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
+    const claims = JSON.parse(atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "="))) as { version: number; sessionId: string; tenantId: string; workspaceId: string };
+    expect(claims).toMatchObject({ version: 2, sessionId: issued.sessionId, tenantId: identity.tenantId, workspaceId: identity.workspaceId });
     expect(await readProductionPlatformSession(db, issued.token, "production-secret", new Date("2026-01-01T00:10:00.000Z"))).not.toBeNull();
     expect(queries.some((query) => query.includes("JOIN tenants t ON t.id = tm.tenant_id AND t.status = 'active'"))).toBe(true);
+    expect(queries.some((query) => query.includes("wm.workspace_id = ?"))).toBe(true);
+    expect(bindings.some((values) => values.includes(identity.tenantId) && values.includes(identity.workspaceId))).toBe(true);
   });
 });
 
@@ -166,5 +172,38 @@ describe("Telegram identity provisioning safeguards", () => {
   it("also refuses to reactivate an inactive account in the legacy schema path", async () => {
     const { db } = provisionDb({ userActive: 0 });
     await expect(provisionTelegramIdentity(db, telegramUser)).rejects.toMatchObject({ code: "USER_SUSPENDED" });
+  });
+});
+
+describe("production workspace selection", () => {
+  it("lists only active workspaces belonging to the authenticated user", async () => {
+    const sql: string[] = [];
+    const option = { tenantId: "tenant-1", tenantName: "Tenant", workspaceId: "workspace-1", workspaceName: "Workspace", role: "owner" };
+    const db = {
+      prepare(query: string) {
+        sql.push(query);
+        return { bind(...values: unknown[]) { return {
+          async all<T>() { expect(values).toEqual(["user-1"]); return { results: [option as T] }; },
+          async first<T>() { return null as T | null; },
+          async run() { return { meta: { changes: 0 } }; },
+        }; } };
+      },
+    } as unknown as D1Like;
+    await expect(listProductionWorkspaces(db, "user-1")).resolves.toEqual([option]);
+    expect(sql[0]).toContain("wm.status = 'active'");
+    expect(sql[0]).toContain("tm.status = 'active'");
+    expect(sql[0]).toContain("u.is_active = 1");
+  });
+
+  it("does not authorize switching to a workspace without an active membership", async () => {
+    const db = {
+      prepare(query: string) {
+        return { bind(...values: unknown[]) { return {
+          async first<T>() { expect(query).toContain("wm.workspace_id = ?"); expect(values).toEqual(["user-1", "workspace-other"]); return null as T | null; },
+          async run() { return { meta: { changes: 0 } }; },
+        }; } };
+      },
+    } as unknown as D1Like;
+    await expect(findProductionWorkspaceMembership(db, "user-1", "workspace-other")).resolves.toBeNull();
   });
 });

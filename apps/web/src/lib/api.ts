@@ -22,6 +22,7 @@ export type ExpirationFailure = { id: string; orderId: string; taskId: string; c
 export type MediaAsset = { id: string; media_type: string; file_id?: string; file_name?: string; mime_type?: string; file_size?: number; width?: number; height?: number; duration_seconds?: number; caption?: string; media_group_id?: string; review_status?: string; review_note?: string; reviewed_at?: string; created_at: string };
 export type OperationsSummary = { taskCounts: Record<string, number>; staleProcessing: number; openAlerts: number; latestCron?: { status: string; checkedAt: string; details: Record<string, unknown> } };
 export type WorkspaceMember = { userId: string; telegramUserId: string; username?: string; displayName: string; role: string; status: string; joinedAt: string; lastSeenAt?: string };
+export type WorkspaceOption = { tenantId: string; tenantName: string; workspaceId: string; workspaceName: string; role: string };
 export type AuditLog = { id: string; actorUserId?: string; actorDisplayName?: string; action: string; entityType: string; entityId: string; beforeSummary?: string; afterSummary?: string; source: string; result: string; createdAt: string };
 export type HealthReadiness = HealthPayload & { ready: boolean; blocking: string[] };
 
@@ -35,6 +36,17 @@ export async function getReadiness(signal?: AbortSignal): Promise<HealthReadines
 export async function authenticate(): Promise<AuthData> { const token = sessionToken(); if (token) { try { const current = await request<AuthMeData>("/api/v1/auth/me"); if (current.authenticated === false || typeof current.role !== "string" || !current.role) { clearSession(); throw new ApiError("INVALID_AUTH_CONTEXT", "服务端未返回有效的当前角色", 401); } const saved = localStorage.getItem(CONTEXT_KEY); if (saved) { try { const cached = JSON.parse(saved) as AuthData; const identityMatches = (!current.userId || cached.user?.id === current.userId) && (!current.tenantId || cached.tenant?.id === current.tenantId) && (!current.workspaceId || cached.workspace?.id === current.workspaceId); if (identityMatches && cached.user && cached.tenant && cached.workspace && cached.session) { const updated: AuthData = { ...cached, role: current.role, session: { ...cached.session, token, expiresAt: current.expiresAt ?? cached.session.expiresAt } }; if (Array.isArray(current.permissions)) updated.permissions = current.permissions; else delete updated.permissions; localStorage.setItem(CONTEXT_KEY, JSON.stringify(updated)); return updated; } } catch { localStorage.removeItem(CONTEXT_KEY); } } } catch (error) { if (!(error instanceof ApiError && error.status === 401)) throw error; } } const initData = getTelegramInitData(); if (!initData) throw new ApiError("INIT_DATA_REQUIRED", "请从 Telegram Bot 的“进入广告管理”入口打开 Mini App", 400); const data = await request<AuthData>("/api/v1/auth/telegram", { method: "POST", body: JSON.stringify({ initData }), headers: { "X-Telegram-Init-Data": initData } }); localStorage.setItem(SESSION_KEY, data.session.token); localStorage.setItem(CONTEXT_KEY, JSON.stringify(data)); return data; }
 export async function logout(): Promise<void> { try { if (sessionToken()) await request<{ loggedOut: boolean }>("/api/v1/auth/logout", { method: "POST" }); } finally { clearSession(); } }
 export const getWorkspace = () => request<{ tenantId: string; workspaceId: string; role: string; permissions: string[] }>("/api/v1/workspace/context");
+export const getWorkspaces = () => request<{ workspaces: WorkspaceOption[]; currentWorkspaceId: string }>("/api/v1/workspaces");
+export async function selectWorkspace(workspaceId: string): Promise<AuthData> {
+  const selected = await request<{ tenant: AuthData["tenant"]; workspace: AuthData["workspace"]; role: string; session: AuthData["session"] }>("/api/v1/workspaces/select", { method: "POST", body: JSON.stringify({ workspaceId }) });
+  const raw = localStorage.getItem(CONTEXT_KEY);
+  if (!raw) throw new ApiError("AUTH_CONTEXT_MISSING", "登录上下文已失效，请重新登录", 401);
+  const current = JSON.parse(raw) as AuthData;
+  const updated: AuthData = { ...current, tenant: selected.tenant, workspace: selected.workspace, role: selected.role, session: selected.session };
+  localStorage.setItem(SESSION_KEY, selected.session.token);
+  localStorage.setItem(CONTEXT_KEY, JSON.stringify(updated));
+  return updated;
+}
 export const getWorkspaceMembers = () => request<{ members: WorkspaceMember[] }>("/api/v1/workspace/members");
 export const updateWorkspaceMember = (userId: string, input: { role?: string; status?: string }) => request<{ updated: boolean }>(`/api/v1/workspace/members/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(input) });
 export const removeWorkspaceMember = (userId: string) => request<{ removed: boolean }>(`/api/v1/workspace/members/${encodeURIComponent(userId)}`, { method: "DELETE" });

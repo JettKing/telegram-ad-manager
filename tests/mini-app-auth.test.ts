@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { authenticate } from "../apps/web/src/lib/api";
+import { authenticate, selectWorkspace } from "../apps/web/src/lib/api";
 import { initializeTelegramWebApp } from "../apps/web/src/telegram";
 
 const session = {
@@ -63,5 +63,22 @@ describe("Telegram Mini App local auth integration", () => {
   it("rejects local browser access without Telegram initData", async () => {
     installBrowser("");
     await expect(authenticate()).rejects.toMatchObject({ code: "INIT_DATA_REQUIRED" });
+  });
+
+  it("replaces the local session and workspace context after an authorized workspace switch", async () => {
+    installBrowser();
+    const nextSession = { token: "new-workspace-session", expiresAt: "2026-11-21T00:00:00.000Z" };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: authData }), { status: 200, headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, data: { tenant: { id: "tenant-2", name: "团队租户" }, workspace: { id: "workspace-2", name: "工作空间二" }, role: "manager", session: nextSession } }), { status: 200, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    await authenticate();
+    const switched = await selectWorkspace("workspace-2");
+    expect(switched.workspace).toEqual({ id: "workspace-2", name: "工作空间二" });
+    expect(switched.role).toBe("manager");
+    expect(localStorage.getItem("tg_ad_manager_session")).toBe("new-workspace-session");
+    expect(JSON.parse(localStorage.getItem("tg_ad_manager_context") ?? "{}").workspace.id).toBe("workspace-2");
+    const requestHeaders = new Headers(fetchMock.mock.calls[1]?.[1]?.headers);
+    expect(requestHeaders.get("Authorization")).toBe("Bearer signed-session-token");
   });
 });

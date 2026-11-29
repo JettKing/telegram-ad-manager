@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Activity, Bell, CalendarDays, ChevronRight, CircleDollarSign, ClipboardList, FileImage, LayoutDashboard, LogOut, Menu, Megaphone, PackageOpen, Radio, RefreshCw, Send, ShieldCheck, Users, X } from "lucide-react";
 import type { HealthPayload } from "@tg-ad-manager/contracts";
-import { ApiError, authenticate, bindChannel, recheckChannel, unbindChannel, cancelPublishTask, createCustomer, updateCustomer, setCustomerStatus, createOrder, createPackage, updatePackage, setPackageEnabled, createPayment, createSchedule, getChannels, getCustomers, getHealth, getReadiness, getMedia, getOperationsSummary, getExpirationFailures, configureTelegramAlerts, downloadPaymentProof, getOrders, getPackages, getPendingPayments, getPendingRefunds, uploadPaymentProof, getPublishTasks, getReconciliation, getOrderTimeline, getSchedules, logout, retryPublishTask, openMediaPreview, replaceMediaAsset, reviewMediaAsset, retryExpirationFailure, acknowledgeExpirationFailure, reviewPayment, reviewRefund, disburseRefund, submitOrder, createRefund, transitionOrder, getWorkspaceMembers, updateWorkspaceMember, removeWorkspaceMember, getAuditLogs } from "./lib/api";
-import type { AuthData, Channel, Customer, MediaAsset, OperationsSummary, ExpirationFailure, Package, Order, Payment, PublishTask, Schedule, Refund, ReconciliationRow, TimelineEvent, WorkspaceMember, AuditLog, HealthReadiness } from "./lib/api";
+import { ApiError, authenticate, bindChannel, recheckChannel, unbindChannel, cancelPublishTask, createCustomer, updateCustomer, setCustomerStatus, createOrder, createPackage, updatePackage, setPackageEnabled, createPayment, createSchedule, getChannels, getCustomers, getHealth, getReadiness, getMedia, getOperationsSummary, getExpirationFailures, configureTelegramAlerts, downloadPaymentProof, getOrders, getPackages, getPendingPayments, getPendingRefunds, uploadPaymentProof, getPublishTasks, getReconciliation, getOrderTimeline, getSchedules, logout, retryPublishTask, openMediaPreview, replaceMediaAsset, reviewMediaAsset, retryExpirationFailure, acknowledgeExpirationFailure, reviewPayment, reviewRefund, disburseRefund, submitOrder, createRefund, transitionOrder, getWorkspaceMembers, updateWorkspaceMember, removeWorkspaceMember, getAuditLogs, getWorkspaces, selectWorkspace } from "./lib/api";
+import type { AuthData, Channel, Customer, MediaAsset, OperationsSummary, ExpirationFailure, Package, Order, Payment, PublishTask, Schedule, Refund, ReconciliationRow, TimelineEvent, WorkspaceMember, WorkspaceOption, AuditLog, HealthReadiness } from "./lib/api";
 import { ASSETS, assetScale, formatMoney, parseAtomicAmount } from "./lib/money";
 
 type Page = "overview" | "channels" | "customers" | "packages" | "orders" | "finance" | "settings" | "schedules" | "media" | "publishes" | "members" | "audit";
@@ -31,6 +31,8 @@ function App() {
   const [error, setError] = useState("");
   const [loadDiagnostics, setLoadDiagnostics] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [workspaces, setWorkspaces] = useState<WorkspaceOption[]>([]);
+  const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
 
   const loadData = async () => {
     setRefreshing(true); setError("");
@@ -63,6 +65,10 @@ function App() {
   useEffect(() => { const controller = new AbortController(); getHealth(controller.signal).then((r) => r.ok && setHealth(r.data)).catch(() => undefined); getReadiness(controller.signal).then(setReadiness).catch(() => setReadiness(null)); authenticate().then(setAuth).catch((e) => setError(e instanceof ApiError ? `[${e.code}] ${e.message}` : e instanceof Error ? e.message : "Telegram 登录失败")).finally(() => setLoading(false)); return () => controller.abort(); }, []);
   useEffect(() => { if (auth) void loadData(); }, [auth]);
   useEffect(() => {
+    if (!auth) return;
+    getWorkspaces().then((result) => setWorkspaces(result.workspaces)).catch(() => setWorkspaces([]));
+  }, [auth?.workspace.id]);
+  useEffect(() => {
     document.documentElement.classList.toggle("mobile-drawer-open", mobileOpen);
     document.body.classList.toggle("mobile-drawer-open", mobileOpen);
     return () => {
@@ -76,9 +82,16 @@ function App() {
 
   const current = nav.find((item) => item.id === page) ?? nav[0];
   const choose = (id: Page) => { setPage(id); setMobileOpen(false); window.history.replaceState({}, "", id === "overview" ? "/" : `/${id}`); };
+  const changeWorkspace = async (workspaceId: string) => {
+    if (!auth || workspaceId === auth.workspace.id || switchingWorkspace) return;
+    setSwitchingWorkspace(true); setError("");
+    try { const updated = await selectWorkspace(workspaceId); setAuth(updated); setPage("overview"); setMobileOpen(false); setData(emptyData); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "切换工作空间失败"); }
+    finally { setSwitchingWorkspace(false); }
+  };
   return <div className="app-shell">
     <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}><div className="brand-block"><div className="brand-mark">TG</div><div><div className="brand-name">TG Ad Manager</div><div className="brand-caption">商业广告运营平台</div></div><button className="icon-button mobile-close" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
-      <div className="workspace-switcher"><div className="workspace-avatar">{auth.workspace.name.slice(0, 1)}</div><div className="workspace-copy"><strong>{auth.workspace.name}</strong><span>{auth.role === "owner" ? "工作空间所有者" : auth.role}</span></div></div>
+      <div className="workspace-switcher"><div className="workspace-avatar">{auth.workspace.name.slice(0, 1)}</div><div className="workspace-copy"><strong>{auth.workspace.name}</strong><span>{auth.role === "owner" ? "工作空间所有者" : auth.role}</span></div>{workspaces.length > 1 && <select aria-label="切换工作空间" className="workspace-select" value={auth.workspace.id} disabled={switchingWorkspace} onChange={(event) => void changeWorkspace(event.target.value)}>{workspaces.map((workspace) => <option key={workspace.workspaceId} value={workspace.workspaceId}>{workspace.workspaceName}</option>)}</select>}</div>
       <nav className="main-nav">{nav.filter((item) => !["finance", "settings", "members", "audit"].includes(item.id) || (item.id === "finance" ? ["owner", "admin", "finance"].includes(auth.role) : ["owner", "admin"].includes(auth.role))).map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${page === id ? "active" : ""}`} onClick={() => choose(id)}><Icon size={17} /><span>{label}</span>{page === id && <span className="active-pip" />}</button>)}</nav>
       <div className="sidebar-footer"><div className="operator-card"><div className="operator-avatar">{auth.user.displayName.slice(0, 1)}</div><div><strong>{auth.user.displayName}</strong><span>已认证 · {auth.role}</span></div></div><button className="nav-item muted" onClick={() => { void logout().finally(() => window.location.reload()); }}><LogOut size={17} /><span>退出登录</span></button></div>
     </aside>

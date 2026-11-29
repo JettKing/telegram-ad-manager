@@ -11,7 +11,7 @@ import { BusinessValidationError, D1BusinessRepository, canTransitionOrder, pars
 import { D1PaymentRepository, parsePaymentInput, parsePaymentReviewInput, parseRefundInput, parseRefundReviewInput } from "./payments.js";
 import { D1PublishRepository, parseScheduleInput } from "./publishing.js";
 import { ProductionPublishRepository, parseProductionScheduleInput } from "./production-publishing.js";
-import { provisionProductionTelegramIdentity, issueProductionPlatformSession, readProductionPlatformSession, revokeProductionPlatformSession } from "./production-identity.js";
+import { provisionProductionTelegramIdentity, issueProductionPlatformSession, readProductionPlatformSession, revokeProductionPlatformSession, listProductionWorkspaces, findProductionWorkspaceMembership } from "./production-identity.js";
 import { ProductionChannelRepository } from "./production-channels.js";
 import { ProductionMediaRepository } from "./production-media.js";
 import { ProductionBusinessRepository } from "./production-business.js";
@@ -258,6 +258,30 @@ app.post("/api/v1/auth/logout", requireAuth(), async (context) => {
   const auth = context.get("auth");
   if (auth && env.DB) await revokeSession(env.DB, auth.sessionId, env);
   return context.json(success({ loggedOut: true }, requestId(context)));
+});
+
+app.get("/api/v1/workspaces", requireAuth("workspace:read"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("WORKSPACES_NOT_CONFIGURED", "生产工作空间查询尚未配置", requestId(context)), 503);
+  try { return context.json(success({ workspaces: await listProductionWorkspaces(env.DB, auth.userId), currentWorkspaceId: auth.workspaceId }, requestId(context))); }
+  catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.post("/api/v1/workspaces/select", requireAuth("workspace:read"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !env.SESSION_SECRET || !auth || !productionContract(env)) return context.json(failure("WORKSPACES_NOT_CONFIGURED", "生产工作空间切换尚未配置", requestId(context)), 503);
+  let body: unknown;
+  try { body = await context.req.json(); } catch { return context.json(failure("INVALID_JSON", "请求体必须是有效 JSON", requestId(context)), 400); }
+  const workspaceId = typeof body === "object" && body !== null && "workspaceId" in body && typeof body.workspaceId === "string" ? body.workspaceId.trim() : "";
+  if (!workspaceId) return context.json(failure("WORKSPACE_REQUIRED", "请选择有效工作空间", requestId(context)), 400);
+  try {
+    const selected = await findProductionWorkspaceMembership(env.DB, auth.userId, workspaceId);
+    if (!selected) return context.json(failure("WORKSPACE_FORBIDDEN", "当前用户不是该工作空间的有效成员", requestId(context)), 403);
+    const identity = { userId: auth.userId, telegramUserId: auth.telegramUserId, displayName: "", tenantId: selected.tenantId, tenantName: selected.tenantName, workspaceId: selected.workspaceId, workspaceName: selected.workspaceName, role: selected.role };
+    const session = await issueProductionPlatformSession(env.DB, identity, env.SESSION_SECRET, sessionTtlSeconds(env.SESSION_TTL_SECONDS));
+    await revokeProductionPlatformSession(env.DB, auth.sessionId);
+    return context.json(success({ tenant: { id: selected.tenantId, name: selected.tenantName }, workspace: { id: selected.workspaceId, name: selected.workspaceName }, role: selected.role, session: { token: session.token, expiresAt: session.expiresAt } }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
 });
 
 app.get("/api/v1/workspace/context", requireAuth("workspace:read"), (context) => {
