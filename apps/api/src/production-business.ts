@@ -44,7 +44,7 @@ export class ProductionBusinessRepository {
 
   private async order(scope: { tenantId: string; workspaceId: string }, orderId: string): Promise<OrderRow | null> { return this.getOrder(scope, orderId); }
 
-  async createOrder(scope: { tenantId: string; workspaceId: string }, actorUserId: string, input: CreateOrderInput, now: string): Promise<{ orderId: string; orderNo: string; receivableMinor: number }> {
+  async createOrder(scope: { tenantId: string; workspaceId: string }, actorUserId: string, input: CreateOrderInput, now: string, quota?: { periodKey: string; limit: number }): Promise<{ orderId: string; orderNo: string; receivableMinor: number }> {
     const content = parseOrderContent(input.content);
     const refs = await this.assertOrderReferences(scope, input, content);
     const discount = input.discountMinor ?? 0;
@@ -54,13 +54,40 @@ export class ProductionBusinessRepository {
     const creativeId = crypto.randomUUID();
     const total = refs.amountMinor - discount;
     const mediaType = refs.mediaItems.length > 1 ? "media_group" : refs.mediaItems.length === 1 ? refs.mediaItems[0].mediaType : "text";
-    await this.db.prepare(`INSERT INTO ad_creatives (id, tenant_id, workspace_id, name, title, content_text, content_format, media_type, status, version, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'plain', ?, 'ready', 1, ?, ?, ?)`).bind(creativeId, scope.tenantId, scope.workspaceId, orderNo, orderNo, content.text, mediaType, actorUserId, now, now).run();
+    const creativeSql = `INSERT INTO ad_creatives (id, tenant_id, workspace_id, name, title, content_text, content_format, media_type, status, version, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'plain', ?, 'ready', 1, ?, ?, ?)`;
+    const mediaSql = `INSERT INTO creative_media (id, tenant_id, workspace_id, creative_id, media_type, file_id, file_unique_id, file_name, mime_type, file_size, width, height, duration_seconds, caption, review_status, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    const orderSql = `INSERT INTO ad_orders (id, order_no, tenant_id, workspace_id, channel_id, customer_id, package_id, customer_name, package_name, content_text, content_format, amount_minor, currency, currency_scale, network, status, idempotency_key, created_at, updated_at, media_type, media_items_json, list_price_minor, discount_minor, total_due_minor, payment_status, creative_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'plain', ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ?)`;
+    const creativeValues = [creativeId, scope.tenantId, scope.workspaceId, orderNo, orderNo, content.text, mediaType, actorUserId, now, now];
+    const mediaValues: unknown[][] = [];
     for (const [index, item] of refs.mediaItems.entries()) {
       const source = await this.db.prepare("SELECT file_unique_id, file_name, mime_type, file_size, width, height, duration_seconds, caption, review_status FROM creative_media WHERE tenant_id = ? AND workspace_id = ? AND file_id = ? LIMIT 1").bind(scope.tenantId, scope.workspaceId, item.fileId).first<Record<string, unknown>>();
-      await this.db.prepare(`INSERT INTO creative_media (id, tenant_id, workspace_id, creative_id, media_type, file_id, file_unique_id, file_name, mime_type, file_size, width, height, duration_seconds, caption, review_status, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), scope.tenantId, scope.workspaceId, creativeId, item.mediaType, item.fileId, source?.file_unique_id ?? null, source?.file_name ?? null, source?.mime_type ?? null, source?.file_size ?? null, source?.width ?? null, source?.height ?? null, source?.duration_seconds ?? null, source?.caption ?? null, "approved", index, now, now).run();
+      mediaValues.push([crypto.randomUUID(), scope.tenantId, scope.workspaceId, creativeId, item.mediaType, item.fileId, source?.file_unique_id ?? null, source?.file_name ?? null, source?.mime_type ?? null, source?.file_size ?? null, source?.width ?? null, source?.height ?? null, source?.duration_seconds ?? null, source?.caption ?? null, "approved", index, now, now]);
     }
-    await this.db.prepare(`INSERT INTO ad_orders (id, order_no, tenant_id, workspace_id, channel_id, customer_id, package_id, customer_name, package_name, content_text, content_format, amount_minor, currency, currency_scale, network, status, idempotency_key, created_at, updated_at, media_type, media_items_json, list_price_minor, discount_minor, total_due_minor, payment_status, creative_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'plain', ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ?)`)
-      .bind(orderId, orderNo, scope.tenantId, scope.workspaceId, input.channelId, input.customerId, input.packageId, refs.customerName, refs.packageName, content.text, refs.amountMinor, refs.currency, refs.currencyScale, refs.network, orderNo, now, now, mediaType, JSON.stringify(refs.mediaItems), refs.amountMinor, discount, total, creativeId).run();
+    const orderValues = [orderId, orderNo, scope.tenantId, scope.workspaceId, input.channelId, input.customerId, input.packageId, refs.customerName, refs.packageName, content.text, refs.amountMinor, refs.currency, refs.currencyScale, refs.network, orderNo, now, now, mediaType, JSON.stringify(refs.mediaItems), refs.amountMinor, discount, total, creativeId];
+    if (quota) {
+      if (!this.db.batch) throw new Error("ATOMIC_ORDER_QUOTA_BATCH_UNAVAILABLE");
+      const eventKey = `order:${orderId}`;
+      const eventExists = "EXISTS (SELECT 1 FROM workspace_subscription_usage_events WHERE tenant_id = ? AND workspace_id = ? AND event_key = ?)";
+      const gateValues = [scope.tenantId, scope.workspaceId, eventKey];
+      const statements = [
+        this.db.prepare("INSERT OR IGNORE INTO workspace_subscription_usage (tenant_id, workspace_id, period_key, entitlement_key, used_value, updated_at) VALUES (?, ?, ?, 'monthly_orders', 0, ?)").bind(scope.tenantId, scope.workspaceId, quota.periodKey, now),
+        this.db.prepare(`INSERT INTO workspace_subscription_usage_events (id, tenant_id, workspace_id, event_key, period_key, entitlement_key, amount, created_at) SELECT ?, ?, ?, ?, ?, 'monthly_orders', 1, ? WHERE EXISTS (SELECT 1 FROM workspace_subscription_usage u WHERE u.tenant_id = ? AND u.workspace_id = ? AND u.period_key = ? AND u.entitlement_key = 'monthly_orders' AND u.used_value < ?)`)
+          .bind(crypto.randomUUID(), scope.tenantId, scope.workspaceId, eventKey, quota.periodKey, now, scope.tenantId, scope.workspaceId, quota.periodKey, quota.limit),
+        this.db.prepare(`UPDATE workspace_subscription_usage SET used_value = used_value + 1, updated_at = ? WHERE tenant_id = ? AND workspace_id = ? AND period_key = ? AND entitlement_key = 'monthly_orders' AND used_value < ? AND ${eventExists}`)
+          .bind(now, scope.tenantId, scope.workspaceId, quota.periodKey, quota.limit, ...gateValues),
+        this.db.prepare(`INSERT INTO ad_creatives (id, tenant_id, workspace_id, name, title, content_text, content_format, media_type, status, version, created_by, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, 'plain', ?, 'ready', 1, ?, ?, ? WHERE ${eventExists}`)
+          .bind(...creativeValues, ...gateValues),
+        ...mediaValues.map((values) => this.db.prepare(`${mediaSql.replace(" VALUES (", " SELECT ")} WHERE ${eventExists}`).bind(...values, ...gateValues)),
+        this.db.prepare(`INSERT INTO ad_orders (id, order_no, tenant_id, workspace_id, channel_id, customer_id, package_id, customer_name, package_name, content_text, content_format, amount_minor, currency, currency_scale, network, status, idempotency_key, created_at, updated_at, media_type, media_items_json, list_price_minor, discount_minor, total_due_minor, payment_status, creative_id) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'plain', ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ? WHERE ${eventExists}`)
+          .bind(...orderValues, ...gateValues),
+      ];
+      const results = await this.db.batch(statements);
+      if ((results[1]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("ENTITLEMENT_LIMIT_REACHED", "已达到 monthly_orders 的订阅额度");
+    } else {
+      await this.db.prepare(creativeSql).bind(...creativeValues).run();
+      for (const values of mediaValues) await this.db.prepare(mediaSql).bind(...values).run();
+      await this.db.prepare(orderSql).bind(...orderValues).run();
+    }
     return { orderId, orderNo, receivableMinor: total };
   }
 

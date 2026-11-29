@@ -53,7 +53,7 @@ export class ProductionSubscriptionRepository {
     const plan = await this.db.prepare("SELECT id FROM saas_subscription_plans WHERE code = 'free' AND is_active = 1 LIMIT 1").bind().first<{ id: string }>();
     if (!plan) throw new BusinessValidationError("FREE_PLAN_NOT_CONFIGURED", "免费版计划尚未配置");
     const start = now.toISOString(); const end = endOfPeriod("monthly", now);
-    await this.db.prepare(`INSERT INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, cancel_at_period_end, read_only_after_expiry, created_at, updated_at)
+    await this.db.prepare(`INSERT OR IGNORE INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, cancel_at_period_end, read_only_after_expiry, created_at, updated_at)
       SELECT ?, ?, ?, ?, 'active', ?, ?, 0, 1, ?, ?
       WHERE NOT EXISTS (SELECT 1 FROM workspace_subscriptions WHERE tenant_id = ? AND workspace_id = ? AND status IN ('trialing', 'active', 'past_due', 'frozen'))`)
       .bind(crypto.randomUUID(), scope.tenantId, scope.workspaceId, plan.id, start, end, start, start, scope.tenantId, scope.workspaceId).run();
@@ -114,22 +114,40 @@ export class ProductionSubscriptionRepository {
     if (!request) throw new BusinessValidationError("CHECKOUT_REQUEST_NOT_FOUND", "订阅申请不存在");
     if (request.status !== "pending") throw new BusinessValidationError("CHECKOUT_ALREADY_REVIEWED", "订阅申请已处理");
     const timestamp = now.toISOString();
-    const changed = await this.db.prepare("UPDATE saas_checkout_requests SET status = ?, reviewed_by = ?, reviewed_at = ?, review_note = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
-      .bind(decision === "approved" ? "paid" : "rejected", adminTelegramId, timestamp, note ?? null, timestamp, requestId).run();
-    if ((changed.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_ALREADY_REVIEWED", "订阅申请已由其他管理员处理");
-    let subscriptionId: string | undefined;
-    if (decision === "approved") {
-      const current = await this.db.prepare("SELECT id, plan_id, status, current_period_end FROM workspace_subscriptions WHERE tenant_id = ? AND workspace_id = ? AND status IN ('trialing', 'active', 'past_due', 'frozen') ORDER BY current_period_end DESC LIMIT 1").bind(request.tenant_id, request.workspace_id).first<{ id: string; plan_id: string; status: string; current_period_end: string }>();
-      if (current) await this.db.prepare("UPDATE workspace_subscriptions SET status = 'cancelled', updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status IN ('trialing', 'active', 'past_due', 'frozen')").bind(timestamp, current.id, request.tenant_id, request.workspace_id).run();
-      subscriptionId = crypto.randomUUID();
-      await this.db.prepare("INSERT INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, cancel_at_period_end, read_only_after_expiry, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?, 0, 1, ?, ?)")
-        .bind(subscriptionId, request.tenant_id, request.workspace_id, request.plan_id, timestamp, endOfPeriod(request.billing_period, now), timestamp, timestamp).run();
-      await this.db.prepare("INSERT INTO saas_subscription_events (id, subscription_id, tenant_id, workspace_id, event_type, before_json, after_json, actor_admin_id, created_at) VALUES (?, ?, ?, ?, 'checkout_approved', ?, ?, ?, ?)")
-        .bind(crypto.randomUUID(), subscriptionId, request.tenant_id, request.workspace_id, current ? JSON.stringify(current) : null, JSON.stringify({ planCode: request.code, billingPeriod: request.billing_period, amountMinor: request.amount_minor, currency: request.currency }), adminTelegramId, timestamp).run();
+    if (!this.db.batch) throw new Error("ATOMIC_CHECKOUT_REVIEW_BATCH_UNAVAILABLE");
+    if (decision === "rejected") {
+      const results = await this.db.batch([
+        this.db.prepare("UPDATE saas_checkout_requests SET status = 'rejected', reviewed_by = ?, reviewed_at = ?, review_note = ?, updated_at = ? WHERE id = ? AND status = 'pending'").bind(adminTelegramId, timestamp, note ?? null, timestamp, requestId),
+        this.db.prepare(`INSERT INTO saas_platform_audit_events (id, actor_admin_id, actor_user_id, action, entity_type, entity_id, tenant_id, workspace_id, before_json, after_json, created_at)
+          SELECT ?, ?, NULL, 'subscription.checkout_rejected', 'saas_checkout_request', ?, ?, ?, ?, ?, ?
+          WHERE EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND status = 'rejected' AND reviewed_by = ? AND reviewed_at = ?)
+          AND NOT EXISTS (SELECT 1 FROM saas_platform_audit_events WHERE entity_type = 'saas_checkout_request' AND entity_id = ? AND action = 'subscription.checkout_rejected')`)
+          .bind(crypto.randomUUID(), adminTelegramId, requestId, request.tenant_id, request.workspace_id, JSON.stringify({ status: "pending" }), JSON.stringify({ status: "rejected", note: note ?? null }), timestamp, requestId, adminTelegramId, timestamp, requestId),
+      ]);
+      if ((results[0]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_ALREADY_REVIEWED", "订阅申请已由其他管理员处理");
+      return { requestId, status: "rejected" };
     }
-    await this.db.prepare("INSERT INTO saas_platform_audit_events (id, actor_admin_id, actor_user_id, action, entity_type, entity_id, tenant_id, workspace_id, before_json, after_json, created_at) VALUES (?, ?, NULL, ?, 'saas_checkout_request', ?, ?, ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), adminTelegramId, decision === "approved" ? "subscription.checkout_approved" : "subscription.checkout_rejected", requestId, request.tenant_id, request.workspace_id, JSON.stringify({ status: "pending" }), JSON.stringify({ status: decision, note: note ?? null, subscriptionId: subscriptionId ?? null }), timestamp).run();
-    return { requestId, status: decision, ...(subscriptionId ? { subscriptionId } : {}) };
+
+    const current = await this.db.prepare("SELECT id, plan_id, status, current_period_end FROM workspace_subscriptions WHERE tenant_id = ? AND workspace_id = ? AND status IN ('trialing', 'active', 'past_due', 'frozen') ORDER BY current_period_end DESC LIMIT 1").bind(request.tenant_id, request.workspace_id).first<{ id: string; plan_id: string; status: string; current_period_end: string }>();
+    const subscriptionId = crypto.randomUUID();
+    const eventId = crypto.randomUUID();
+    const eventExists = "EXISTS (SELECT 1 FROM saas_subscription_events WHERE checkout_request_id = ?)";
+    const results = await this.db.batch([
+      this.db.prepare("UPDATE saas_checkout_requests SET status = 'paid', reviewed_by = ?, reviewed_at = ?, review_note = ?, updated_at = ? WHERE id = ? AND status = 'pending'").bind(adminTelegramId, timestamp, note ?? null, timestamp, requestId),
+      this.db.prepare(`UPDATE workspace_subscriptions SET status = 'cancelled', updated_at = ? WHERE tenant_id = ? AND workspace_id = ? AND status IN ('trialing', 'active', 'past_due', 'frozen') AND EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND status = 'paid' AND reviewed_by = ? AND reviewed_at = ?) AND NOT ${eventExists}`)
+        .bind(timestamp, request.tenant_id, request.workspace_id, requestId, adminTelegramId, timestamp, requestId),
+      this.db.prepare(`INSERT INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, cancel_at_period_end, read_only_after_expiry, created_at, updated_at)
+        SELECT ?, ?, ?, ?, 'active', ?, ?, 0, 1, ?, ? WHERE EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND status = 'paid' AND reviewed_by = ? AND reviewed_at = ?) AND NOT ${eventExists}`)
+        .bind(subscriptionId, request.tenant_id, request.workspace_id, request.plan_id, timestamp, endOfPeriod(request.billing_period, now), timestamp, timestamp, requestId, adminTelegramId, timestamp, requestId),
+      this.db.prepare(`INSERT INTO saas_subscription_events (id, subscription_id, checkout_request_id, tenant_id, workspace_id, event_type, before_json, after_json, actor_admin_id, created_at)
+        SELECT ?, ?, ?, ?, ?, 'checkout_approved', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ?) AND NOT ${eventExists}`)
+        .bind(eventId, subscriptionId, requestId, request.tenant_id, request.workspace_id, current ? JSON.stringify(current) : null, JSON.stringify({ planCode: request.code, billingPeriod: request.billing_period, amountMinor: request.amount_minor, currency: request.currency }), adminTelegramId, timestamp, subscriptionId, requestId),
+      this.db.prepare(`INSERT INTO saas_platform_audit_events (id, actor_admin_id, actor_user_id, action, entity_type, entity_id, tenant_id, workspace_id, before_json, after_json, created_at)
+        SELECT ?, ?, NULL, 'subscription.checkout_approved', 'saas_checkout_request', ?, ?, ?, ?, ?, ? WHERE ${eventExists}`)
+        .bind(crypto.randomUUID(), adminTelegramId, requestId, request.tenant_id, request.workspace_id, JSON.stringify({ status: "pending" }), JSON.stringify({ status: "approved", note: note ?? null, subscriptionId }), timestamp, requestId),
+    ]);
+    if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[3]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_ALREADY_REVIEWED", "订阅申请已由其他管理员处理");
+    return { requestId, status: "approved", subscriptionId };
   }
 
   async processDueSubscriptions(now = new Date()): Promise<{ renewed: number; expired: number }> {
@@ -195,5 +213,12 @@ export class ProductionSubscriptionRepository {
     const entitlement = await this.db.prepare("SELECT limit_value, enabled FROM saas_plan_entitlements WHERE plan_id = ? AND entitlement_key = ? LIMIT 1").bind(subscription.plan_id, key).first<{ limit_value: number | null; enabled: number }>();
     if (!entitlement?.enabled) throw new BusinessValidationError("ENTITLEMENT_DISABLED", "当前订阅未启用该功能");
     if (entitlement.limit_value !== null && currentCount >= entitlement.limit_value) throw new BusinessValidationError("ENTITLEMENT_LIMIT_REACHED", `已达到 ${key} 的订阅额度`);
+  }
+
+  async resourceLimit(scope: Scope, key: EntitlementKey, now = new Date()): Promise<number | null> {
+    const subscription = await this.ensureFreeSubscription(scope, now);
+    const entitlement = await this.db.prepare("SELECT limit_value, enabled FROM saas_plan_entitlements WHERE plan_id = ? AND entitlement_key = ? LIMIT 1").bind(subscription.plan_id, key).first<{ limit_value: number | null; enabled: number }>();
+    if (!entitlement?.enabled) throw new BusinessValidationError("ENTITLEMENT_DISABLED", "当前订阅未启用该功能");
+    return entitlement.limit_value;
   }
 }

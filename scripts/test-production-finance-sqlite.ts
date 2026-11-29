@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ProductionPaymentRepository } from "../apps/api/src/production-payments.js";
 import { ProductionSubscriptionRepository } from "../apps/api/src/production-subscription.js";
+import { ProductionBusinessRepository } from "../apps/api/src/production-business.js";
+import { ProductionChannelRepository } from "../apps/api/src/production-channels.js";
 import type { D1Like } from "@tg-ad-manager/telegram";
 
 type SqliteStatement = ReturnType<DatabaseSync["prepare"]>;
@@ -79,6 +81,8 @@ async function testProductionSubscriptionLifecycle() {
   assert.equal(approved.status, "approved");
   assert.equal((await repo.current(scope, now))?.code, "pro");
   assert.equal((await repo.history(scope)).length, 1);
+  await assert.rejects(() => repo.reviewCheckout(undefined, first.requestId, "admin-telegram-1", "approved", "duplicate", now), { code: "CHECKOUT_ALREADY_REVIEWED" });
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM workspace_subscriptions WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-a' AND status = 'active'").get() as { count: number }).count, 1);
   const otherScope = { tenantId: "tenant-a", workspaceId: "workspace-b" };
   const rejectedRequest = await repo.requestCheckout(otherScope, "user-a", { planCode: "business", billingPeriod: "monthly", idempotencyKey: "checkout-rejected-1" }, now);
   assert.equal((await repo.reviewCheckout(undefined, rejectedRequest.requestId, "admin-telegram-1", "rejected", "needs clarification", now)).status, "rejected");
@@ -92,6 +96,58 @@ async function testProductionSubscriptionLifecycle() {
   assert.equal((await repo.recordEntitlementUsage(limitedScope, "monthly_orders", "order-4", 1, now)).used, 5);
   await assert.rejects(() => repo.recordEntitlementUsage(limitedScope, "monthly_orders", "order-over-limit", 1, now), { code: "ENTITLEMENT_LIMIT_REACHED" });
   assert.equal((database.prepare("SELECT used_value FROM workspace_subscription_usage WHERE tenant_id = 'tenant-b' AND workspace_id = 'workspace-limits' AND entitlement_key = 'monthly_orders'").get() as { used_value: number }).used_value, 5);
+  database.close();
+}
+
+async function testAtomicProductionOrderQuota() {
+  const database = new DatabaseSync(":memory:");
+  database.exec("PRAGMA foreign_keys = ON");
+  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0020_workspace_subscriptions.sql"), "utf8"));
+  database.exec(`
+    CREATE TABLE ad_customers (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, status TEXT, display_name TEXT);
+    CREATE TABLE ad_packages (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, name TEXT, price_minor INTEGER, currency TEXT, currency_scale INTEGER, network TEXT, status TEXT);
+    CREATE TABLE telegram_channels (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, status TEXT);
+    CREATE TABLE telegram_channel_permissions (channel_id TEXT, tenant_id TEXT, can_post_messages INTEGER);
+    CREATE TABLE ad_creatives (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, name TEXT, title TEXT, content_text TEXT, content_format TEXT, media_type TEXT, status TEXT, version INTEGER, created_by TEXT, created_at TEXT, updated_at TEXT);
+    CREATE TABLE creative_media (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, creative_id TEXT, media_type TEXT, file_id TEXT, file_unique_id TEXT, file_name TEXT, mime_type TEXT, file_size INTEGER, width INTEGER, height INTEGER, duration_seconds INTEGER, caption TEXT, review_status TEXT, sort_order INTEGER, created_at TEXT, updated_at TEXT);
+    CREATE TABLE ad_orders (id TEXT PRIMARY KEY, order_no TEXT, tenant_id TEXT, workspace_id TEXT, channel_id TEXT, customer_id TEXT, package_id TEXT, customer_name TEXT, package_name TEXT, content_text TEXT, content_format TEXT, amount_minor INTEGER, currency TEXT, currency_scale INTEGER, network TEXT, status TEXT, idempotency_key TEXT, created_at TEXT, updated_at TEXT, media_type TEXT, media_items_json TEXT, list_price_minor INTEGER, discount_minor INTEGER, total_due_minor INTEGER, payment_status TEXT, creative_id TEXT);
+    INSERT INTO ad_customers VALUES ('customer-1', 'tenant-q', 'workspace-q', 'active', 'Customer');
+    INSERT INTO ad_packages VALUES ('package-1', 'tenant-q', 'workspace-q', 'Package', 1200, 'CNY', 2, NULL, 'active');
+    INSERT INTO telegram_channels VALUES ('channel-1', 'tenant-q', 'workspace-q', 'active');
+    INSERT INTO telegram_channel_permissions VALUES ('channel-1', 'tenant-q', 1);
+  `);
+  const d1 = new SqliteD1(database);
+  const repo = new ProductionBusinessRepository(d1 as unknown as D1Like);
+  const scope = { tenantId: "tenant-q", workspaceId: "workspace-q" };
+  const input = { customerId: "customer-1", channelId: "channel-1", packageId: "package-1", content: { text: "atomic order" } };
+  const created = await repo.createOrder(scope, "user-q", input, "2026-11-30T00:00:00.000Z", { periodKey: "2026-11", limit: 1 });
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM ad_orders").get() as { count: number }).count, 1);
+  assert.equal((database.prepare("SELECT used_value FROM workspace_subscription_usage WHERE tenant_id = 'tenant-q' AND workspace_id = 'workspace-q' AND period_key = '2026-11' AND entitlement_key = 'monthly_orders'").get() as { used_value: number }).used_value, 1);
+  await assert.rejects(() => repo.createOrder(scope, "user-q", input, "2026-11-30T00:00:01.000Z", { periodKey: "2026-11", limit: 1 }), { code: "ENTITLEMENT_LIMIT_REACHED" });
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM ad_orders").get() as { count: number }).count, 1);
+  database.exec("CREATE TRIGGER reject_order BEFORE INSERT ON ad_orders BEGIN SELECT RAISE(ABORT, 'simulated order write failure'); END;");
+  await assert.rejects(() => repo.createOrder(scope, "user-q", input, "2026-12-01T00:00:00.000Z", { periodKey: "2026-12", limit: 1 }));
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM workspace_subscription_usage WHERE period_key = '2026-12' AND used_value > 0").get() as { count: number }).count, 0);
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM ad_creatives").get() as { count: number }).count, 1);
+  void created;
+  database.close();
+}
+
+async function testAtomicChannelQuota() {
+  const database = new DatabaseSync(":memory:");
+  database.exec(`
+    CREATE TABLE telegram_channels (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, bot_identity_id TEXT NOT NULL, telegram_chat_id TEXT NOT NULL, username TEXT, title TEXT NOT NULL, status TEXT NOT NULL, last_verified_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(bot_identity_id, telegram_chat_id));
+    CREATE TABLE telegram_channel_permissions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, channel_id TEXT NOT NULL, can_post_messages INTEGER NOT NULL, can_pin_messages INTEGER NOT NULL, can_delete_messages INTEGER NOT NULL, checked_at TEXT NOT NULL, error_code TEXT, error_message TEXT);
+  `);
+  const repo = new ProductionChannelRepository(new SqliteD1(database) as unknown as D1Like);
+  const base = { tenantId: "tenant-c", workspaceId: "workspace-c", botIdentityId: "bot-1", now: "2026-11-30T00:00:00.000Z", maxChannels: 1 };
+  const verified = (telegramChatId: string, title: string) => ({ telegramChatId, title, permissions: { canPost: true, canPin: true, canDelete: true, botStatus: "administrator" as const, checkedAt: "2026-11-30T00:00:00.000Z" } });
+  await repo.upsertVerified({ ...base, verified: verified("-1001", "one") });
+  await assert.rejects(() => repo.upsertVerified({ ...base, verified: verified("-1002", "two") }), { code: "ENTITLEMENT_LIMIT_REACHED" });
+  const refreshed = await repo.upsertVerified({ ...base, verified: verified("-1001", "updated") });
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM telegram_channels WHERE tenant_id = 'tenant-c' AND workspace_id = 'workspace-c' AND status = 'active'").get() as { count: number }).count, 1);
+  assert.equal((database.prepare("SELECT title FROM telegram_channels WHERE id = ?").get(refreshed.channelId) as { title: string }).title, "updated");
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM telegram_channel_permissions").get() as { count: number }).count, 1);
   database.close();
 }
 
@@ -154,6 +210,8 @@ const now = "2026-11-27T00:00:00.000Z";
 async function main() {
   testWorkspaceSubscriptionSchema();
   await testProductionSubscriptionLifecycle();
+  await testAtomicProductionOrderQuota();
+  await testAtomicChannelQuota();
   {
     const { database } = sqliteFixture();
     const legacy = database.prepare("SELECT disbursed_by, disbursed_at, disbursement_legacy_inferred FROM ad_order_refunds WHERE id = 'legacy-refund'").get() as Record<string, unknown>;

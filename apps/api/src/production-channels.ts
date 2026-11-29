@@ -1,5 +1,6 @@
 import type { D1Like } from "@tg-ad-manager/telegram";
 import type { ChannelPermissionSnapshot, VerifiedChannel } from "./channels.js";
+import { BusinessValidationError } from "./errors.js";
 
 interface ChannelRow { id: string; tenant_id: string; workspace_id: string; telegram_chat_id: string; username?: string; title: string; status: string; can_post: number; can_pin: number; can_delete: number; last_verified_at?: string }
 
@@ -18,10 +19,28 @@ export class ProductionChannelRepository {
     return prepared.all ? (await prepared.all<ChannelRow>()).results : [];
   }
 
-  async upsertVerified(input: { tenantId: string; workspaceId: string; botIdentityId: string; verified: VerifiedChannel; now: string }): Promise<{ channelId: string; status: string }> {
+  async upsertVerified(input: { tenantId: string; workspaceId: string; botIdentityId: string; verified: VerifiedChannel; now: string; maxChannels?: number | null }): Promise<{ channelId: string; status: string }> {
     const existing = await this.db.prepare("SELECT id, tenant_id, workspace_id FROM telegram_channels WHERE bot_identity_id = ? AND telegram_chat_id = ? LIMIT 1").bind(input.botIdentityId, input.verified.telegramChatId).first<{ id: string; tenant_id: string; workspace_id: string }>();
     if (existing && (existing.tenant_id !== input.tenantId || existing.workspace_id !== input.workspaceId)) throw new Error("CHANNEL_ALREADY_BOUND_TO_ANOTHER_WORKSPACE");
     const channelId = existing?.id ?? crypto.randomUUID(); const status = input.verified.permissions.canPost ? "active" : "permission_error";
+    if (input.maxChannels !== undefined && input.maxChannels !== null) {
+      if (!this.db.batch) throw new Error("ATOMIC_CHANNEL_QUOTA_BATCH_UNAVAILABLE");
+      const current = await this.db.prepare("SELECT id FROM telegram_channel_permissions WHERE channel_id = ? AND tenant_id = ? ORDER BY checked_at DESC LIMIT 1").bind(channelId, input.tenantId).first<{ id: string }>();
+      const channelInsert = this.db.prepare(`INSERT INTO telegram_channels (id, tenant_id, workspace_id, bot_identity_id, telegram_chat_id, username, title, status, last_verified_at, created_at, updated_at)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 1 OR (SELECT COUNT(*) FROM telegram_channels WHERE tenant_id = ? AND workspace_id = ? AND status IN ('active', 'pending_verification', 'permission_error')) < ?
+        ON CONFLICT (bot_identity_id, telegram_chat_id) DO UPDATE SET tenant_id = excluded.tenant_id, workspace_id = excluded.workspace_id, username = excluded.username, title = excluded.title, status = excluded.status, last_verified_at = excluded.last_verified_at, updated_at = excluded.updated_at
+        WHERE telegram_channels.tenant_id = excluded.tenant_id AND telegram_channels.workspace_id = excluded.workspace_id`)
+        .bind(channelId, input.tenantId, input.workspaceId, input.botIdentityId, input.verified.telegramChatId, input.verified.username ?? null, input.verified.title, status, input.verified.permissions.checkedAt, input.now, input.now, existing ? 1 : 0, input.tenantId, input.workspaceId, input.maxChannels);
+      const permissionWrite = current
+        ? this.db.prepare("UPDATE telegram_channel_permissions SET can_post_messages = ?, can_pin_messages = ?, can_delete_messages = ?, checked_at = ?, error_code = NULL, error_message = NULL WHERE id = ? AND tenant_id = ?")
+          .bind(input.verified.permissions.canPost ? 1 : 0, input.verified.permissions.canPin ? 1 : 0, input.verified.permissions.canDelete ? 1 : 0, input.verified.permissions.checkedAt, current.id, input.tenantId)
+        : this.db.prepare(`INSERT INTO telegram_channel_permissions (id, tenant_id, channel_id, can_post_messages, can_pin_messages, can_delete_messages, checked_at, error_code, error_message)
+          SELECT ?, ?, ?, ?, ?, ?, ?, NULL, NULL WHERE EXISTS (SELECT 1 FROM telegram_channels WHERE id = ? AND tenant_id = ? AND workspace_id = ?)`)
+          .bind(crypto.randomUUID(), input.tenantId, channelId, input.verified.permissions.canPost ? 1 : 0, input.verified.permissions.canPin ? 1 : 0, input.verified.permissions.canDelete ? 1 : 0, input.verified.permissions.checkedAt, channelId, input.tenantId, input.workspaceId);
+      const writes = await this.db.batch([channelInsert, permissionWrite]);
+      if ((writes[0]?.meta?.changes ?? 0) === 0) throw new BusinessValidationError("ENTITLEMENT_LIMIT_REACHED", "已达到 max_channels 的订阅额度");
+      return { channelId, status };
+    }
     const write = await this.db.prepare(`INSERT INTO telegram_channels (id, tenant_id, workspace_id, bot_identity_id, telegram_chat_id, username, title, status, last_verified_at, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (bot_identity_id, telegram_chat_id) DO UPDATE SET tenant_id = excluded.tenant_id, workspace_id = excluded.workspace_id, username = excluded.username, title = excluded.title, status = excluded.status, last_verified_at = excluded.last_verified_at, updated_at = excluded.updated_at
       WHERE telegram_channels.tenant_id = excluded.tenant_id AND telegram_channels.workspace_id = excluded.workspace_id`).bind(channelId, input.tenantId, input.workspaceId, input.botIdentityId, input.verified.telegramChatId, input.verified.username ?? null, input.verified.title, status, input.verified.permissions.checkedAt, input.now, input.now).run();

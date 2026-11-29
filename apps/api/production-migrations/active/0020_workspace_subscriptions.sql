@@ -75,6 +75,7 @@ CREATE INDEX IF NOT EXISTS idx_saas_checkout_workspace_status
 CREATE TABLE IF NOT EXISTS saas_subscription_events (
   id TEXT PRIMARY KEY,
   subscription_id TEXT NOT NULL REFERENCES workspace_subscriptions(id) ON DELETE RESTRICT,
+  checkout_request_id TEXT UNIQUE REFERENCES saas_checkout_requests(id) ON DELETE RESTRICT,
   tenant_id TEXT NOT NULL,
   workspace_id TEXT NOT NULL,
   event_type TEXT NOT NULL,

@@ -24,14 +24,15 @@
 - workspace 变更后本地门禁实跑通过：`pnpm typecheck`、`pnpm lint`、`pnpm db:check`、`pnpm test`（23 个测试文件、136 项）、`pnpm build`、`pnpm cf:config:check` 和 `git diff --check`。SQLite finance/subscription integration fixture 通过；新增 `tests/workspace-api.test.ts` 的 4 项 Hono 路由/D1 fixture 集成测试通过。实际 lint 命令当前为 TypeScript no-emit 检查。
 - 为 SaaS 会员单独建立 `saas_*` / `workspace_subscription_*` schema，支持 FREE/PRO/BUSINESS 月年价格、计划权益、workspace 订阅唯一约束、checkout 幂等范围、审计事件和 usage 计量表；迁移不依赖不确定的 pre-0009 表结构。
 - 新增 `ProductionSubscriptionRepository`：workspace-scoped plans/overview、免费版兜底、checkout 幂等/冲突、取消订阅、历史查询、白名单审核、到期扫描及 usage 额度记录。`app.ts` 本地连接 production contract 路由，并以 `PLATFORM_ADMIN_TELEGRAM_IDS` 独立校验平台审核员 Telegram ID（不依赖 workspace 管理角色）；取消/审核动作写入平台审计事件。
-- SQLite 生命周期 fixture 实际应用 0020 并验证 FREE 初始化与 workspace 隔离、checkout 幂等和冲突、审核激活 PRO、取消到期后恢复 FREE、月订单用量事件幂等及超限拒绝；migration 新增平台管理审计表。全量测试、typecheck、lint、migration check、build、Cloudflare config check、diff check 均通过。
+- SQLite 生命周期 fixture 实际应用 0020 并验证 FREE 初始化与 workspace 隔离、checkout 幂等和冲突、审核激活 PRO、重复审核幂等、取消到期后恢复 FREE、月订单用量事件幂等及超限拒绝；也实测生产订单与额度同批提交（超限不落单、写订单失败时额度/creative 回滚）及频道数上限原子 upsert。migration 新增平台管理审计表和 checkout event 唯一关联。
+- `workspace-api.test.ts` 扩展到 6 项：验证独立 platform Telegram-ID 白名单 gate 不依赖 workspace 管理角色，workspace owner 不在白名单会被拒绝；审计路由闭环仍有 SQLite fixture 覆盖缺口。专项 SQLite/typecheck/migration 检查通过；全量回归/build 在本增量之后仍需重跑。
 
 ## 部分完成 / 发现的阻断
 
 - 新生产会话已将 tenant/workspace 纳入签名 payload；服务端授权查询按该 workspace 的活跃成员关系约束。新增 `/api/v1/workspaces`、`POST /api/v1/workspaces/select` 与 Mini App 下拉选择器，切换时签发新会话并撤销旧会话。首次登录仍以默认空间进入后可切换。
-- 当前已部署 Worker 尚未包含这些本地改动，生产订阅路由仍不可用。0020 尚未部署；在缺少 Cloudflare staging D1/schema 验证时不会触发生产 migration。生产路由新增逻辑尚无 Hono+D1 production fixture 集成测试。
-- 已将 `monthly_orders` 前置检查及成功建单后的 usage 记录接入 production/legacy API，将 `max_channels` 接入频道绑定，并在 SQLite 验证 `max_channels`、`max_members` 上限。计量规则：仅成功创建订单计一次，取消/退款不返还；建单失败不计用量。由于实体创建和订阅用量写入尚非同一事务，并发订单仍可能越额；成员创建入口尚未实现，成员数权益暂仅在 repository 可验证。
-- Checkout 审核和订阅切换仍需针对 D1 原子性/并发竞态加固及专项测试；当前审核流程多次写入并非原子事务，禁止据此直接启用生产收费闭环。SaaS 订阅收入独立账务 ledger 尚未实现。
+- 当前已部署 Worker 尚未包含这些改动，生产订阅路由仍不可用。0020 尚未部署；在缺少 Cloudflare staging D1/schema 验证时不会触发生产 migration。production API 尚未用完整 Hono+真实 SQLite schema 覆盖 plans/overview/checkout 等端到端路由。
+- `monthly_orders` 已在 production API 建单事务内完成余额检查/用量记录/订单写入；`max_channels` 已在生产频道 upsert 的 D1 batch 中执行限额；SQLite 验证上限和失败回滚。规则：成功建单计一次，退款/取消不返还，建单失败不计用量。成员新增入口尚未实现，`max_members` 目前只有 repository 限额测试。
+- Checkout 审核的申请状态、订阅替换、唯一 checkout event 与审计已放在 D1 batch；重复审核测试通过。订阅取消状态与审计事件、到期状态变更与事件仍非单一事务，需继续加固。SaaS 订阅独立账务 ledger 尚未实现。
 - 独立超级管理员后台及生产授权闭环未完成。
 - 生产 D1 的早期 schema baseline 不在仓库；本次未核实真实 D1 migration ledger/结构。
 - Bot 命令、媒体类型/相册处理、广告编辑器、日历、经营报表、Queue consumer、隔离环境集成测试等与 V2.0 尚有差距。
@@ -44,8 +45,8 @@
 
 ## 下一步
 
-1. 为订阅审核激活/降级、usage 计量及订单/频道权益门禁补齐 D1 原子性和并发幂等测试，增加 production contract 路由集成 fixture。
-2. 进一步原子化订单创建+月额度消费、频道绑定+频道额度校验；补上可审计的成员邀请/新增入口并接入 `max_members`，单独记录 SaaS 订阅收入。
+1. 补订阅取消/到期流程的 D1 原子性和并发幂等测试，并为 plans/overview/checkout/admin review 增加完整 production contract SQLite 路由 fixture。
+2. 补上可审计的成员邀请/新增入口并原子接入 `max_members`，定义独立 SaaS 收入账务类型及审计。
 3. 完成独立平台管理员后台（服务端白名单已在本地审核路由启用，但无独立管理 UI）及全量审计体验。
 4. 取得隔离 Cloudflare staging D1/Worker，验证实际 schema、应用 migration、部署及 smoke test；缺少 staging 时不应用 0020 到 production。
 5. 并行补齐 workspace schema/staging 测试、token 过期/旧 token 单 workspace 兼容及首次登录选择体验。
@@ -57,4 +58,4 @@
 
 ## 最近 Git Commit
 
-审计基线：`e982926`。阶段二 commit `2a59393` 已推送 `main`，CI run `46314185703`、Pages run `46314185626`、Worker run `46314278773` 均 success；Pages/API `/health` 曾只读返回 HTTP 200。订阅阶段提交 `ea2a02d`（workspace 订阅 schema/repository/API）与 `873fcad`（频道/月订单权益门禁）已推送 `main`，对应 CI runs `46315256452` 和 `46315470084` 均 success。Pages workflow 因本次未改动 `apps/web/**` 或其依赖路径未触发；未手动运行 Worker deploy，因此 0020 尚未应用到生产。生产 D1 pre-0009 baseline 和 staging schema 均未独立验证。
+审计基线：`e982926`。阶段二 commit `2a59393` 已推送 `main`，CI/Pages/Worker runs `46314185703`、`46314185626`、`46314278773` 均 success。订阅提交 `ea2a02d` 与 `873fcad` 的 CI runs `46315256452`、`46315470084` 均 success；文档 commit `720b790` 的 CI run `46315561118` success。后续原子审计/权益工作尚未提交；Pages workflow 因未改动前端路径未触发；未运行 Worker deploy，0020 尚未应用到生产。生产 D1 pre-0009 baseline 和 staging schema 尚未独立验证。
