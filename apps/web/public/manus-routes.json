@@ -9,6 +9,7 @@
     { "path": "/schedules", "title": "排期日历" },
     { "path": "/media", "title": "素材中心" },
     { "path": "/publishes", "title": "发布任务" },
-    { "path": "/subscription", "title": "会员订阅" }
+    { "path": "/subscription", "title": "会员订阅" },
+    { "path": "/platform-admin", "title": "平台管理后台" }
   ]
 }

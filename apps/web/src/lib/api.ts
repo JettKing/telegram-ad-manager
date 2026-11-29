@@ -24,6 +24,10 @@ export type OperationsSummary = { taskCounts: Record<string, number>; staleProce
 export type WorkspaceMember = { userId: string; telegramUserId: string; username?: string; displayName: string; role: string; status: string; joinedAt: string; lastSeenAt?: string };
 export type WorkspaceOption = { tenantId: string; tenantName: string; workspaceId: string; workspaceName: string; role: string };
 export type AuditLog = { id: string; actorUserId?: string; actorDisplayName?: string; action: string; entityType: string; entityId: string; beforeSummary?: string; afterSummary?: string; source: string; result: string; createdAt: string };
+export type PlatformAdminOverview = { totalUsers: number; activeUsers: number; totalTenants: number; totalWorkspaces: number; activeWorkspaces: number; activeSubscriptionsByPlan: Array<{ planCode: string; count: number }> };
+export type PlatformUser = { id: string; telegramUserId: string; username: string | null; displayName: string; status: "active" | "suspended"; createdAt: string; lastSeenAt: string | null };
+export type PlatformWorkspace = { workspaceId: string; workspaceName: string; workspaceStatus: string; tenantId: string; tenantName: string; tenantStatus: string; memberCount: number; planCode: string | null; subscriptionStatus: string | null; subscriptionPeriodEnd: string | null };
+export type PlatformAuditEvent = { id: string; actorAdminId: string | null; actorUserId: string | null; action: string; entityType: string; entityId: string; tenantId: string | null; workspaceId: string | null; before: string | null; after: string | null; createdAt: string };
 export type HealthReadiness = HealthPayload & { ready: boolean; blocking: string[] };
 
 export class ApiError extends Error { constructor(public readonly code: string, message: string, public readonly status: number) { super(message); } }
@@ -51,6 +55,11 @@ export const getWorkspaceMembers = () => request<{ members: WorkspaceMember[] }>
 export const updateWorkspaceMember = (userId: string, input: { role?: string; status?: string }) => request<{ updated: boolean }>(`/api/v1/workspace/members/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(input) });
 export const removeWorkspaceMember = (userId: string) => request<{ removed: boolean }>(`/api/v1/workspace/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
 export const getAuditLogs = (limit = 100) => request<{ logs: AuditLog[] }>(`/api/v1/audit-logs?limit=${limit}`);
+export const getPlatformAdminOverview = () => request<PlatformAdminOverview>("/api/v1/admin/platform/overview");
+export const getPlatformAdminUsers = (query = "", limit = 100) => request<{ users: PlatformUser[] }>(`/api/v1/admin/platform/users?q=${encodeURIComponent(query)}&limit=${limit}`);
+export const getPlatformAdminWorkspaces = (query = "", limit = 100) => request<{ workspaces: PlatformWorkspace[] }>(`/api/v1/admin/platform/workspaces?q=${encodeURIComponent(query)}&limit=${limit}`);
+export const getPlatformAdminAudit = (limit = 100) => request<{ events: PlatformAuditEvent[] }>(`/api/v1/admin/platform/audit?limit=${limit}`);
+export const setPlatformAdminUserStatus = (userId: string, status: "active" | "suspended") => request<{ updated: boolean; before: string; after: string }>(`/api/v1/admin/platform/users/${encodeURIComponent(userId)}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
 export const getChannels = () => request<{ channels: Channel[] }>("/api/v1/channels");
 export const bindChannel = (chatId: string) => request<{ channelId: string; status: string; title: string; telegramChatId: string }>("/api/v1/channels/bind", { method: "POST", body: JSON.stringify({ chatId }) });
 export const recheckChannel = (channelId: string) => request<{ channelId: string; status: string; permissions: Record<string, boolean> }>(`/api/v1/channels/${encodeURIComponent(channelId)}/recheck`, { method: "POST" });

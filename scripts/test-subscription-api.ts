@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { D1Like } from "@tg-ad-manager/telegram";
+import { app } from "../apps/api/src/app.js";
+import { issueProductionPlatformSession } from "../apps/api/src/production-identity.js";
+import type { ProvisionedIdentity } from "../apps/api/src/identity.js";
+
+type SqliteStatement = ReturnType<DatabaseSync["prepare"]>;
+class SqliteStatementAdapter {
+  private values: unknown[] = [];
+  private readonly statement: SqliteStatement;
+  constructor(private readonly database: DatabaseSync, sql: string) { this.statement = database.prepare(sql); }
+  bind(...values: unknown[]) { this.values = values; return this; }
+  first<T>() { return (this.statement.get as (...args: unknown[]) => T | undefined).apply(this.statement, this.values) ?? null; }
+  all<T>() { return { results: (this.statement.all as (...args: unknown[]) => T[]).apply(this.statement, this.values) }; }
+  run() { return { meta: { changes: Number((this.statement.run as (...args: unknown[]) => { changes: number }).apply(this.statement, this.values).changes) } }; }
+}
+class SqliteD1Adapter {
+  constructor(readonly database: DatabaseSync) {}
+  prepare(sql: string) { return new SqliteStatementAdapter(this.database, sql); }
+  async batch(statements: SqliteStatementAdapter[]) {
+    this.database.exec("BEGIN IMMEDIATE");
+    try { const results = statements.map((statement) => statement.run()); this.database.exec("COMMIT"); return results; }
+    catch (error) { this.database.exec("ROLLBACK"); throw error; }
+  }
+}
+
+const SECRET = "subscription-api-integration-secret";
+const NOW = "2026-11-30T00:00:00.000Z";
+const OWNER: ProvisionedIdentity = { userId: "owner-1", telegramUserId: "111", displayName: "Owner", tenantId: "tenant-1", tenantName: "Tenant", workspaceId: "workspace-1", workspaceName: "Workspace", role: "owner" };
+const MEMBER: ProvisionedIdentity = { userId: "member-1", telegramUserId: "222", displayName: "Member", tenantId: "tenant-2", tenantName: "Tenant Two", workspaceId: "workspace-2", workspaceName: "Workspace Two", role: "owner" };
+
+function setup() {
+  const database = new DatabaseSync(":memory:");
+  database.exec("PRAGMA foreign_keys = OFF");
+  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql"]) {
+    database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
+  }
+  database.exec(`
+    CREATE TABLE users (id TEXT PRIMARY KEY, telegram_user_id TEXT UNIQUE NOT NULL, telegram_username TEXT, display_name TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE tenants (id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE workspaces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, slug TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE tenant_members (tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, user_id));
+    CREATE TABLE workspace_members (tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, workspace_id, user_id));
+    CREATE TABLE user_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL);
+    INSERT INTO users VALUES ('owner-1', '111', NULL, 'Owner', 1, '${NOW}', '${NOW}'), ('member-1', '222', NULL, 'Member', 1, '${NOW}', '${NOW}');
+    INSERT INTO tenants VALUES ('tenant-1', 'Tenant', 'tenant-one', 'active', '${NOW}', '${NOW}'), ('tenant-2', 'Tenant Two', 'tenant-two', 'active', '${NOW}', '${NOW}');
+    INSERT INTO workspaces VALUES ('workspace-1', 'tenant-1', 'Workspace', 'workspace-one', 'active', '${NOW}', '${NOW}'), ('workspace-2', 'tenant-2', 'Workspace Two', 'workspace-two', 'active', '${NOW}', '${NOW}');
+    INSERT INTO tenant_members VALUES ('tenant-1', 'owner-1', 'owner', 'active', '${NOW}', '${NOW}'), ('tenant-2', 'member-1', 'owner', 'active', '${NOW}', '${NOW}');
+    INSERT INTO workspace_members VALUES ('tenant-1', 'workspace-1', 'owner-1', 'owner', 'active', '${NOW}', '${NOW}'), ('tenant-2', 'workspace-2', 'member-1', 'owner', 'active', '${NOW}', '${NOW}');
+    INSERT INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, created_at, updated_at)
+      VALUES ('subscription-1', 'tenant-1', 'workspace-1', 'saas-pro-v1', 'active', '${NOW}', '2027-11-30T00:00:00.000Z', '${NOW}', '${NOW}'),
+             ('subscription-2', 'tenant-2', 'workspace-2', 'saas-free-v1', 'active', '${NOW}', '2026-12-30T00:00:00.000Z', '${NOW}', '${NOW}');
+    INSERT INTO saas_financial_ledger_entries (id, tenant_id, workspace_id, subscription_id, entry_type, direction, amount_minor, currency, status, reason, occurred_at, created_at)
+      VALUES ('charge-1', 'tenant-1', 'workspace-1', 'subscription-1', 'subscription_charge', 'credit', 7900, 'CNY', 'posted', 'fixture_charge', '${NOW}', '${NOW}');
+  `);
+  const d1 = new SqliteD1Adapter(database);
+  return {
+    database,
+    db: d1 as unknown as D1Like,
+    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, D1_SCHEMA_CONTRACT: "production-0009", PLATFORM_ADMIN_TELEGRAM_IDS: "111" },
+  };
+}
+async function token(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {
+  return (await issueProductionPlatformSession(fixture.db, identity, SECRET, 3600, new Date(NOW))).token;
+}
+async function responseData(response: Response) {
+  return await response.json() as { ok: boolean; data?: any; error?: { code: string } };
+}
+
+async function testProductionSubscriptionRoutes() {
+  const f = setup();
+  const ownerToken = await token(f, OWNER);
+  const memberToken = await token(f, MEMBER);
+  const ownerHeaders = { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" };
+  const memberHeaders = { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" };
+
+  const unauthenticated = await app.request("/api/v1/subscription/plans", {}, f.env);
+  assert.equal(unauthenticated.status, 401);
+
+  const plansResponse = await app.request("/api/v1/subscription/plans", { headers: ownerHeaders }, f.env);
+  assert.equal(plansResponse.status, 200);
+  const plans = (await responseData(plansResponse)).data?.plans as Array<{ code: string; prices: unknown[]; entitlements: unknown[] }>;
+  assert.deepEqual(plans.map((plan) => plan.code), ["free", "pro", "business"]);
+  assert.ok(plans.every((plan) => plan.prices.length > 0 && plan.entitlements.length > 0));
+
+  const overviewResponse = await app.request("/api/v1/subscription", { headers: ownerHeaders }, f.env);
+  assert.equal(overviewResponse.status, 200);
+  const overview = (await responseData(overviewResponse)).data;
+  assert.equal(overview.subscription.workspace_id, OWNER.workspaceId);
+  assert.equal(overview.subscription.code, "pro");
+  assert.equal(overview.entitlements.find((item: { entitlement_key: string }) => item.entitlement_key === "max_channels")?.limit_value, 10);
+
+  const checkoutBody = JSON.stringify({ planCode: "business", billingPeriod: "monthly", idempotencyKey: "api-checkout-business-01" });
+  const checkout = await app.request("/api/v1/subscription/checkout", { method: "POST", headers: ownerHeaders, body: checkoutBody }, f.env);
+  assert.equal(checkout.status, 202);
+  const checkoutData = (await responseData(checkout)).data;
+  assert.equal(checkoutData.status, "pending");
+  assert.equal(checkoutData.amountMinor, 19900);
+  const duplicate = await app.request("/api/v1/subscription/checkout", { method: "POST", headers: ownerHeaders, body: checkoutBody }, f.env);
+  assert.equal(duplicate.status, 202);
+  assert.equal((await responseData(duplicate)).data?.requestId, checkoutData.requestId);
+  const invalidCheckout = await app.request("/api/v1/subscription/checkout", { method: "POST", headers: ownerHeaders, body: JSON.stringify({ planCode: "business", billingPeriod: "weekly", idempotencyKey: "bad" }) }, f.env);
+  assert.equal(invalidCheckout.status, 400);
+  assert.equal((await responseData(invalidCheckout)).error?.code, "INVALID_BILLING_PERIOD");
+
+  const memberCheckout = await app.request("/api/v1/subscription/checkout", { method: "POST", headers: memberHeaders, body: JSON.stringify({ planCode: "pro", billingPeriod: "monthly", idempotencyKey: "api-checkout-pro-0001" }) }, f.env);
+  assert.equal(memberCheckout.status, 202);
+  const memberCheckoutId = (await responseData(memberCheckout)).data?.requestId as string;
+  const nonAdminReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: memberHeaders, body: JSON.stringify({ decision: "rejected", note: "not admin" }) }, f.env);
+  assert.equal(nonAdminReview.status, 403);
+  assert.equal((await responseData(nonAdminReview)).error?.code, "PLATFORM_ADMIN_REQUIRED");
+
+  const review = await app.request(`/api/v1/admin/subscriptions/${checkoutData.requestId}/review`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ decision: "approved", note: "payment verified" }) }, f.env);
+  assert.equal(review.status, 200);
+  const reviewData = (await responseData(review)).data;
+  assert.equal(reviewData.status, "approved");
+  assert.ok(reviewData.subscriptionId);
+  const secondReview = await app.request(`/api/v1/admin/subscriptions/${checkoutData.requestId}/review`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ decision: "approved" }) }, f.env);
+  assert.equal(secondReview.status, 409);
+
+  const afterApproval = await app.request("/api/v1/subscription", { headers: ownerHeaders }, f.env);
+  assert.equal((await responseData(afterApproval)).data?.subscription.code, "business");
+  const cancel = await app.request("/api/v1/subscription/cancel", { method: "POST", headers: ownerHeaders }, f.env);
+  assert.equal(cancel.status, 200);
+  assert.equal((await responseData(cancel)).data?.cancelled, true);
+  const duplicateCancel = await app.request("/api/v1/subscription/cancel", { method: "POST", headers: ownerHeaders }, f.env);
+  assert.equal(duplicateCancel.status, 200);
+
+  const history = await app.request("/api/v1/subscription/history?limit=1", { headers: ownerHeaders }, f.env);
+  assert.equal(history.status, 200);
+  const events = (await responseData(history)).data?.events as Array<{ event_type: string }>;
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.event_type, "checkout_approved");
+  assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE tenant_id = ? AND workspace_id = ?").get(OWNER.tenantId, OWNER.workspaceId) as { count: number }).count, 1);
+  assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE tenant_id = ? AND workspace_id = ?").get(MEMBER.tenantId, MEMBER.workspaceId) as { count: number }).count, 0);
+
+  const rejectedReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ decision: "rejected", note: "proof missing" }) }, f.env);
+  assert.equal(rejectedReview.status, 200);
+  assert.equal((await responseData(rejectedReview)).data?.status, "rejected");
+  const badReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ decision: "maybe" }) }, f.env);
+  assert.equal(badReview.status, 400);
+
+  const auditCount = (f.database.prepare("SELECT COUNT(*) AS count FROM saas_platform_audit_events").get() as { count: number }).count;
+  assert.equal(auditCount, 3);
+  f.database.close();
+}
+
+async function testPlatformAdminApi() {
+  const f = setup();
+  const ownerToken = await token(f, OWNER);
+  const memberToken = await token(f, MEMBER);
+  const headers = { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" };
+  const memberHeaders = { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" };
+
+  const denied = await app.request("/api/v1/admin/platform/users", { headers: memberHeaders }, f.env);
+  assert.equal(denied.status, 403);
+  assert.equal((await responseData(denied)).error?.code, "PLATFORM_ADMIN_REQUIRED");
+
+  const overviewResponse = await app.request("/api/v1/admin/platform/overview", { headers }, f.env);
+  assert.equal(overviewResponse.status, 200);
+  const overview = (await responseData(overviewResponse)).data;
+  assert.deepEqual({ totalUsers: overview.totalUsers, activeUsers: overview.activeUsers, totalTenants: overview.totalTenants, totalWorkspaces: overview.totalWorkspaces, activeWorkspaces: overview.activeWorkspaces }, { totalUsers: 2, activeUsers: 2, totalTenants: 2, totalWorkspaces: 2, activeWorkspaces: 2 });
+  assert.deepEqual(overview.activeSubscriptionsByPlan.map((row: { planCode: string }) => row.planCode), ["free", "pro"]);
+
+  const usersResponse = await app.request("/api/v1/admin/platform/users?q=Owner&limit=10", { headers }, f.env);
+  assert.equal(usersResponse.status, 200);
+  const users = (await responseData(usersResponse)).data?.users as Array<{ id: string; displayName: string; status: string }>;
+  assert.deepEqual(users.map((user) => ({ id: user.id, displayName: user.displayName, status: user.status })), [{ id: OWNER.userId, displayName: "Owner", status: "active" }]);
+
+  const workspacesResponse = await app.request("/api/v1/admin/platform/workspaces?q=Workspace%20Two", { headers }, f.env);
+  assert.equal(workspacesResponse.status, 200);
+  const workspaces = (await responseData(workspacesResponse)).data?.workspaces as Array<{ workspaceId: string; tenantId: string; planCode: string | null; memberCount: number }>;
+  assert.equal(workspaces.length, 1);
+  assert.deepEqual({ workspaceId: workspaces[0]?.workspaceId, tenantId: workspaces[0]?.tenantId, planCode: workspaces[0]?.planCode, memberCount: workspaces[0]?.memberCount }, { workspaceId: MEMBER.workspaceId, tenantId: MEMBER.tenantId, planCode: "free", memberCount: 1 });
+
+  const selfSuspend = await app.request(`/api/v1/admin/platform/users/${OWNER.userId}/status`, { method: "PATCH", headers, body: JSON.stringify({ status: "suspended" }) }, f.env);
+  assert.equal(selfSuspend.status, 400);
+  assert.equal((await responseData(selfSuspend)).error?.code, "PLATFORM_ADMIN_SELF_SUSPEND_FORBIDDEN");
+
+  const suspend = await app.request(`/api/v1/admin/platform/users/${MEMBER.userId}/status`, { method: "PATCH", headers, body: JSON.stringify({ status: "suspended" }) }, f.env);
+  assert.equal(suspend.status, 200);
+  assert.deepEqual((await responseData(suspend)).data, { updated: true, before: "active", after: "suspended" });
+  const revokedAt = (f.database.prepare("SELECT revoked_at FROM user_sessions WHERE user_id = ?").get(MEMBER.userId) as { revoked_at: string }).revoked_at;
+  assert.ok(revokedAt);
+  const inactiveSession = await app.request("/api/v1/auth/me", { headers: memberHeaders }, f.env);
+  assert.equal(inactiveSession.status, 401);
+  const duplicateSuspend = await app.request(`/api/v1/admin/platform/users/${MEMBER.userId}/status`, { method: "PATCH", headers, body: JSON.stringify({ status: "suspended" }) }, f.env);
+  assert.equal((await responseData(duplicateSuspend)).data?.updated, false);
+
+  const restore = await app.request(`/api/v1/admin/platform/users/${MEMBER.userId}/status`, { method: "PATCH", headers, body: JSON.stringify({ status: "active" }) }, f.env);
+  assert.equal(restore.status, 200);
+  assert.deepEqual((await responseData(restore)).data, { updated: true, before: "suspended", after: "active" });
+  const freshMemberToken = await token(f, MEMBER);
+  const restoredSession = await app.request("/api/v1/auth/me", { headers: { Authorization: `Bearer ${freshMemberToken}` } }, f.env);
+  assert.equal(restoredSession.status, 200);
+
+  const auditResponse = await app.request("/api/v1/admin/platform/audit?limit=20", { headers }, f.env);
+  assert.equal(auditResponse.status, 200);
+  const audit = (await responseData(auditResponse)).data?.events as Array<{ action: string; entityType: string; entityId: string }>;
+  assert.deepEqual(audit.map((event) => event.action).sort(), ["platform_user.restored", "platform_user.suspended"]);
+  assert.ok(audit.every((event) => event.entityType === "platform_user" && event.entityId === MEMBER.userId));
+  f.database.close();
+}
+
+async function main() {
+  await testProductionSubscriptionRoutes();
+  await testPlatformAdminApi();
+  console.log("Subscription/API integration passed: production subscription routes and platform-admin APIs, idempotency, workspace scoping, allowlist isolation, user status audit, and session revocation.");
+}
+main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });

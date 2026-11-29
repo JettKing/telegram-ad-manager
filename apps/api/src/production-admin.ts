@@ -184,4 +184,68 @@ export class ProductionAdminRepository {
     const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
     return all<AuditLog>(this.db, `SELECT al.id, al.actor_user_id AS actorUserId, u.display_name AS actorDisplayName, al.action, al.object_type AS entityType, al.object_id AS entityId, al.before_summary AS beforeSummary, al.after_summary AS afterSummary, al.source, al.result, al.created_at AS createdAt FROM audit_logs al LEFT JOIN users u ON u.id = al.actor_user_id WHERE al.tenant_id = ? AND al.workspace_id = ? ORDER BY al.created_at DESC LIMIT ${safeLimit}`, scope.tenantId, scope.workspaceId);
   }
+
+  async platformOverview(now = new Date().toISOString()): Promise<{ totalUsers: number; activeUsers: number; totalTenants: number; totalWorkspaces: number; activeWorkspaces: number; activeSubscriptionsByPlan: Array<{ planCode: string; count: number }> }> {
+    const [users, tenants, workspaces, subscriptions] = await Promise.all([
+      this.db.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS active FROM users").bind().first<{ total: number; active: number }>(),
+      this.db.prepare("SELECT COUNT(*) AS total FROM tenants").bind().first<{ total: number }>(),
+      this.db.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0) AS active FROM workspaces").bind().first<{ total: number; active: number }>(),
+      all<{ planCode: string; count: number }>(this.db, `SELECT sp.code AS planCode, COUNT(*) AS count FROM workspace_subscriptions ws
+        JOIN saas_subscription_plans sp ON sp.id = ws.plan_id
+        WHERE ws.status IN ('trialing', 'active', 'past_due', 'frozen') AND ws.current_period_end > ?
+        GROUP BY sp.code ORDER BY sp.code`, now),
+    ]);
+    return { totalUsers: users?.total ?? 0, activeUsers: users?.active ?? 0, totalTenants: tenants?.total ?? 0, totalWorkspaces: workspaces?.total ?? 0, activeWorkspaces: workspaces?.active ?? 0, activeSubscriptionsByPlan: subscriptions };
+  }
+
+  async listPlatformUsers(search = "", limit = 50): Promise<Array<{ id: string; telegramUserId: string; username: string | null; displayName: string; status: "active" | "suspended"; createdAt: string; lastSeenAt: string | null }>> {
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
+    const term = `%${search.trim()}%`;
+    return all(this.db, `SELECT u.id, u.telegram_user_id AS telegramUserId, u.telegram_username AS username, u.display_name AS displayName,
+      CASE WHEN u.is_active = 1 THEN 'active' ELSE 'suspended' END AS status, u.created_at AS createdAt,
+      (SELECT MAX(last_seen_at) FROM user_sessions us WHERE us.user_id = u.id) AS lastSeenAt
+      FROM users u WHERE (? = '' OR u.telegram_user_id LIKE ? OR u.telegram_username LIKE ? OR u.display_name LIKE ?)
+      ORDER BY u.created_at DESC LIMIT ${safeLimit}`, search.trim(), term, term, term);
+  }
+
+  async listPlatformWorkspaces(search = "", limit = 50, now = new Date().toISOString()): Promise<Array<{ workspaceId: string; workspaceName: string; workspaceStatus: string; tenantId: string; tenantName: string; tenantStatus: string; memberCount: number; planCode: string | null; subscriptionStatus: string | null; subscriptionPeriodEnd: string | null }>> {
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
+    const term = `%${search.trim()}%`;
+    return all(this.db, `SELECT w.id AS workspaceId, w.name AS workspaceName, w.status AS workspaceStatus,
+      t.id AS tenantId, t.name AS tenantName, t.status AS tenantStatus,
+      (SELECT COUNT(*) FROM workspace_members wm WHERE wm.tenant_id = w.tenant_id AND wm.workspace_id = w.id AND wm.status = 'active') AS memberCount,
+      sp.code AS planCode, ws.status AS subscriptionStatus, ws.current_period_end AS subscriptionPeriodEnd
+      FROM workspaces w JOIN tenants t ON t.id = w.tenant_id
+      LEFT JOIN workspace_subscriptions ws ON ws.tenant_id = w.tenant_id AND ws.workspace_id = w.id
+        AND ws.status IN ('trialing', 'active', 'past_due', 'frozen') AND ws.current_period_end > ?
+      LEFT JOIN saas_subscription_plans sp ON sp.id = ws.plan_id
+      WHERE (? = '' OR w.id LIKE ? OR w.name LIKE ? OR t.name LIKE ?)
+      ORDER BY w.created_at DESC LIMIT ${safeLimit}`, now, search.trim(), term, term, term);
+  }
+
+  async listPlatformAudit(limit = 100): Promise<Array<{ id: string; actorAdminId: string | null; actorUserId: string | null; action: string; entityType: string; entityId: string; tenantId: string | null; workspaceId: string | null; before: string | null; after: string | null; createdAt: string }>> {
+    const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
+    return all(this.db, `SELECT id, actor_admin_id AS actorAdminId, actor_user_id AS actorUserId, action,
+      entity_type AS entityType, entity_id AS entityId, tenant_id AS tenantId, workspace_id AS workspaceId,
+      before_json AS before, after_json AS after, created_at AS createdAt
+      FROM saas_platform_audit_events ORDER BY created_at DESC LIMIT ${safeLimit}`);
+  }
+
+  async setPlatformUserStatus(userId: string, status: "active" | "suspended", actorUserId: string, actorAdminId: string, now: string): Promise<{ updated: boolean; before: "active" | "suspended"; after: "active" | "suspended" }> {
+    const user = await this.db.prepare("SELECT id, is_active FROM users WHERE id = ? LIMIT 1").bind(userId).first<{ id: string; is_active: number }>();
+    if (!user) throw new BusinessValidationError("PLATFORM_USER_NOT_FOUND", "平台用户不存在");
+    const before = user.is_active === 1 ? "active" : "suspended";
+    if (before === status) return { updated: false, before, after: status };
+    if (status === "suspended" && userId === actorUserId) throw new BusinessValidationError("PLATFORM_ADMIN_SELF_SUSPEND_FORBIDDEN", "平台管理员不能停用当前登录账号");
+    if (!this.db.batch) throw new Error("ATOMIC_PLATFORM_USER_STATUS_BATCH_UNAVAILABLE");
+    const results = await this.db.batch([
+      this.db.prepare("UPDATE users SET is_active = ?, updated_at = ? WHERE id = ? AND is_active = ?").bind(status === "active" ? 1 : 0, now, userId, user.is_active),
+      this.db.prepare("UPDATE user_sessions SET revoked_at = ?, last_seen_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ? = 0 AND EXISTS (SELECT 1 FROM users WHERE id = ? AND is_active = 0)").bind(now, now, userId, status === "active" ? 1 : 0, userId),
+      this.db.prepare(`INSERT INTO saas_platform_audit_events (id, actor_admin_id, actor_user_id, action, entity_type, entity_id, tenant_id, workspace_id, before_json, after_json, created_at)
+        SELECT ?, ?, ?, ?, 'platform_user', ?, NULL, NULL, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND is_active = ?)`).bind(crypto.randomUUID(), actorAdminId, actorUserId, `platform_user.${status === "active" ? "restored" : "suspended"}`, userId, JSON.stringify({ status: before }), JSON.stringify({ status }), now, userId, status === "active" ? 1 : 0),
+    ]);
+    if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[2]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("PLATFORM_USER_STATUS_CONFLICT", "用户状态已变化，请刷新后重试");
+    return { updated: true, before, after: status };
+  }
 }

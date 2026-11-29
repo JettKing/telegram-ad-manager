@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-**阶段三：SaaS 订阅/权益 — workspace 级 migration、订阅收入 ledger、生命周期原子处理、成员邀请/max_members 及 SaaS 财务退款/调整/统计 API 已实现；全量本地门禁通过。独立平台管理后台、完整订阅路由测试及隔离 staging 验证仍未完成；0020-0023 尚未部署。**
+**阶段三：SaaS 订阅/权益 — workspace 级 migration、订阅收入 ledger、生命周期原子处理、成员邀请/max_members、SaaS 财务退款/调整/统计 API 及完整订阅 Hono 路由 SQLite fixture 已实现；平台管理员 API 与基础 `/platform-admin` 管理页已本地实现；全量本地门禁通过。独立管理员认证/完整后台及隔离 staging 的迁移/部署验证仍未完成；0020-0023 尚未部署。**
 
 审计报告：[`PROJECT_AUDIT.md`](./PROJECT_AUDIT.md)
 
@@ -30,36 +30,40 @@
 - `scripts/test-member-invitation-api.ts` 使用 `node:sqlite` + `node:assert` 运行真实 Hono 路由并纳入 `pnpm test`；验证额度预留/超额拒绝、错误邀请身份拒绝、正确身份接受、成员角色关系、审计及 viewer 权限拒绝。finance SQLite fixture 另验证接受审计失败会回滚整批更新和额度上限。
 - SaaS ledger 退款/调整增量全量门禁通过：23 个 Vitest 文件/138 项；production finance/member SQLite/Hono integrations；typecheck、lint、migration check（active 0018-0023）、Cloudflare config check、build 及 `git diff --check`。这些是本地 SQLite/schema fixture 结果，不构成 Cloudflare staging/生产 schema 验证。
 - 新增 migration `0023_saas_ledger_adjustments.sql` 为 SaaS ledger 增加唯一幂等键；仅平台管理员 API 可登记退款/debit 或调整 credit/debit，分录与平台审计同批写入，退款总额不得超过该订阅已入账收费减已退款余额。支持按币种的收费、退款、调整和净收入汇总及每日趋势，最多查询 366 天。SQLite 验证超额退款拒绝、幂等重放、收入计算和无效范围；Hono route 验证白名单用户可登记退款、重放不重复入账并读取 summary，非白名单用户被拒绝。
+- 新增 `scripts/test-subscription-api.ts`，真实运行 Hono production-contract 路由与 SQLite：plans、workspace-scoped overview、checkout 幂等及输入校验、平台白名单审核通过/拒绝、重复审核冲突、付费订阅取消、历史范围及未授权平台管理员拒绝；已并入 `pnpm test`。本轮 `pnpm test` 通过（23 个 Vitest 文件/138 项，加 finance/member/subscription 三个 SQLite/Hono integration scripts）；typecheck、lint、db:check（active 0018–0023）、Cloudflare config check、build 和 `git diff --check` 全通过。
+- 新增平台管理员全局 API：总览、全租户用户/工作空间搜索、平台审计读取、用户停用/恢复。停用与会话撤销、平台审计同批写入，禁止停用操作者自身；服务端独立检查 `PLATFORM_ADMIN_TELEGRAM_IDS`。`scripts/test-subscription-api.ts` 已实测 allowlist 拒绝、用户状态审计及会话撤销/恢复。
+- 新增 `/platform-admin` 前端路由与独立组件：展示平台概览、用户及工作空间检索、平台审计，带二次确认的用户停用/恢复，路由已登记在 `manus-routes.json`。这是现有 Mini App SPA 的独立路径而非独立部署应用；它仍通过现有 `authenticate()` 登录，依赖可用的 workspace session/membership，因此尚未满足计划书“独立于普通用户业务系统”的管理员认证要求。订阅/付款审核、系统错误/API 日志和全套 SaaS 运维管理体验也未完全并入该页。
+- 平台管理员 API/UI 增量后重新执行全量门禁：`pnpm test`（23 文件/138 项及 finance/member/subscription 三套 SQLite/Hono integration）、`pnpm typecheck`、`pnpm lint`、`pnpm db:check`（active production migrations 0018–0023）、`pnpm cf:config:check`、`pnpm build`、`git diff --check` 与 route manifest JSON 校验均通过。所有结果仅为本地源码/SQLite fixture 验证。
 
 ## 部分完成 / 发现的阻断
 
 - 新生产会话已将 tenant/workspace 纳入签名 payload；服务端授权查询按该 workspace 的活跃成员关系约束。新增 `/api/v1/workspaces`、`POST /api/v1/workspaces/select` 与 Mini App 下拉选择器，切换时签发新会话并撤销旧会话。首次登录仍以默认空间进入后可切换。
-- 当前已部署 Worker 尚未包含这些改动，生产订阅路由仍不可用。0020-0023 尚未部署；在缺少 Cloudflare staging D1/schema 验证时不会触发生产 migration。production API 尚未用完整 Hono+真实 SQLite schema 覆盖 plans/overview/checkout 等端到端路由。
+- 当前已部署 Worker 尚未包含这些改动，生产订阅路由仍不可用。0020-0023 尚未部署；在缺少匹配 staging D1/schema 验证时不会触发生产 migration。plans/overview/checkout/review/cancel/history 已新增完整的本地 Hono+SQLite 路由 fixture，但不是线上端到端验证。
+- Cloudflare 只读核验：`tg-ad-manager-stage2-test` Worker (`GET /accounts/{account_id}/workers/scripts/{script_name}/settings`) 的 `DB` 绑定为 D1 `tg-ad-manager-stage1-test-20261119`（UUID `9c22f6da-a1dd-48cb-b455-46ccbdb84098`）；该 D1 有 43 张表、`schema_migrations` 仅有 `version/applied_at` 列且当前无迁移记录，未见 `saas_*` 或 `workspace_subscriptions` 表。另一 D1 `tg-ad-manager-isolated-migration-20261121`（UUID `6a2a9050-f959-4a93-becd-9e41e89120a7`）只有 `_cf_KV`、Telegram identity/replay/webhook 基础表，不是 stage2 Worker 的绑定数据库。以上通过 Cloudflare D1 `POST /accounts/{account_id}/d1/database/{database_id}/query` 的只读 `sqlite_schema`/`PRAGMA table_info`/ledger SELECT 获得；只读探测失败时未写入数据。本轮未执行 migration、Worker deployment 或业务数据查询。
 - `monthly_orders` 已在 production API 建单事务内完成余额检查/用量记录/订单写入；`max_channels` 已在生产频道 upsert 的 D1 batch 中执行限额；`max_members` 已覆盖活跃成员恢复和 pending 邀请预留/接受。SQLite 验证上限和失败回滚。订单规则：成功建单计一次，退款/取消不返还，建单失败不计用量。
 - Checkout 审核的申请状态、订阅替换、唯一 checkout event、SaaS 收入 ledger 与审计已放在 D1 batch；退款/调整分录+平台审计也按批处理并以唯一幂等键防重，退款有余额检查；管理 summary 返回按币种净收入及每日趋势。取消状态+审计、到期状态+生命周期事件+FREE 回落也按 workspace 分批原子处理；SQLite trigger 注入失败时验证整批回滚。独立管理 UI、SaaS 订阅相关 Hono 全路由集成覆盖仍未实现。
-- 独立超级管理员后台及生产授权闭环未完成。
-- 生产 D1 的早期 schema baseline 不在仓库；本次未核实真实 D1 migration ledger/结构。
+- 平台管理员 API 与基础 UI 已实现，但独立管理员认证/独立部署、计划要求的完整用户/订阅/付款审核/系统监控/API 日志范围仍未完成。现有 `/platform-admin` 通过普通 `authenticate()` 取得 session，管理员若无有效 workspace membership 仍无法进入；所有跨租户数据都只能在本地 fixture 验证。
+- 生产 D1 的早期 schema baseline 不在仓库；Cloudflare stage1-test 的实际迁移账本为空且无 SaaS schema，但没有确认该 staging 结构与生产 pre-0009 baseline 的兼容性。
 - Bot 命令、媒体类型/相册处理、广告编辑器、日历、经营报表、Queue consumer、隔离环境集成测试等与 V2.0 尚有差距。
 - 以上项目不可标记 COMPLETE；生产和真实 Telegram 项需 BLOCKED/NOT TESTED，直到获得外部运行证据。
 
 ## 正在处理的问题
 
 - workspace 切换 API 已有集成测试：覆盖多 tenant 列表、合法切换和 workspace 角色更新、越权拒绝、旧 session 撤销及未认证拒绝。隔离 schema、token 过期、旧 token 单 workspace 兼容和并发切换仍待验证。
-- 生产 D1 pre-0009 schema baseline 仍未知；最近部署 workflow 的备份校验通过，记录显示 0018/0019 完成且无待应用 migration。0020-0023 未部署；邀请及 SaaS 财务管理路由已有本地 SQLite 集成测试，完整订阅路由集成测试和 Cloudflare staging schema/migration 验证仍待完成，再评估部署。
+- 生产 D1 pre-0009 schema baseline 仍未知；最近部署 workflow 的备份校验通过，记录显示 0018/0019 完成且无待应用 migration。0020-0023 未部署；邀请、SaaS 财务及完整订阅路由已有本地 SQLite/Hono 集成测试，但 Cloudflare staging schema/migration 验证仍待完成，再评估部署。
 
 ## 下一步
 
-1. 为 plans/overview/checkout/admin review/cancel 增加完整 production contract SQLite 路由 fixture，并继续验证 D1 并发幂等语义。
-2. 补充独立平台管理员 API/UI 与全量审计体验。
-3. 完成独立平台管理员后台（服务端白名单已在本地审核路由启用，但无独立管理 UI）及全量审计体验。
-4. 取得隔离 Cloudflare staging D1/Worker，验证实际 schema、应用 migration、部署及 smoke test；缺少 staging 时不应用 0020-0023 到 production。
-5. 并行补齐 workspace schema/staging 测试、token 过期/旧 token 单 workspace 兼容及首次登录选择体验。
-6. 完成上述阶段后再运行回归、更新审计并按用户授权提交/推送；独立评估后才手动触发生产 Worker migration/deploy。
+1. 继续补齐 SaaS 路由错误/并发边界和 workspace/plan lifecycle 行为测试。
+2. 平台级 API 和 `/platform-admin` 基础 UI 已完成本地验证；继续建立不依赖 workspace membership 的独立管理员认证/独立部署选择，补齐订阅/付款审核、系统错误/API 日志、SaaS 运营管理面板与全面审计体验。
+3. 确认 staging Worker 部署版本、stage D1 对应的代码/迁移基线及与仓库 production contract 的差异；只在证明隔离且基线兼容后，才测试应用 0020-0023。当前未应用任何 Cloudflare migration。
+4. 补齐 workspace schema/staging 测试、token 过期/旧 token 单 workspace 兼容及首次登录选择体验。
+5. 后续每个增量执行全量本地门禁、更新审计/进度，并按用户既有授权提交推送；生产 Worker/migration 部署必须有明确的迁移前置验证和 workflow 证据。
 
 ## 外部配置需求（尚未获取/验证）
 
-真实 Bot Token、Telegram 测试账号/频道、Cloudflare staging D1/Worker/R2/Queues/Cron 环境、GitHub Actions 当前 workflow 状态及生产 schema 快照。本轮未查看或读取任何真实密钥。
+真实 Bot Token、Telegram 测试账号/频道、生产 schema 快照及可证明与仓库 migration baseline 匹配的隔离 staging。已发现名为 stage2-test 的 Worker 和 stage1-test D1，但未完成其发布版本/迁移基线核验；未读取任何 secret/变量值，也未访问业务数据。
 
 ## 最近 Git Commit
 
-审计基线：`e982926`。workspace 会话阶段 commit `2a59393` 的 CI/Pages/Worker runs `46314185703`、`46314185626`、`46314278773` 均 success。订阅阶段 commit `ea2a02d`、`873fcad` 的 CI runs `46315256452`、`46315470084` 均 success，文档 commit `720b790` 的 CI run `46315561118` success。原子权益提交 `ec855a8` 的 CI run `46316580523` success；SaaS ledger 提交 `140e9bf` 的 CI run `46316862269` success；订阅生命周期提交 `da72813` 的 CI run `46317053034` success；成员邀请提交 `6e907a6` 的 CI run `46318050406` success，相关 deploy-frontend `46318050490` 也 success，但未触发 Worker deploy。当前 SaaS ledger refund/adjustment/API 增量待提交和 CI。0020-0023 均未应用到生产。生产 D1 pre-0009 baseline 和 staging schema 尚未独立验证。
+审计基线：`e982926`。workspace 会话阶段 commit `2a59393` 的 CI/Pages/Worker runs `46314185703`、`46314185626`、`46314278773` 均 success。订阅阶段 commit `ea2a02d`、`873fcad` 的 CI runs `46315256452`、`46315470084` 均 success，文档 commit `720b790` 的 CI run `46315561118` success。原子权益提交 `ec855a8` 的 CI run `46316580523` success；SaaS ledger 提交 `140e9bf` 的 CI run `46316862269` success；订阅生命周期提交 `da72813` 的 CI run `46317053034` success；成员邀请提交 `6e907a6` 的 CI run `46318050406` success，相关 deploy-frontend `46318050490` 也 success，但未触发 Worker deploy。SaaS refund/adjustment/API 提交 `5b8a66a` 已推送 `main`，CI run `46318472970` success（https://github.com/JettKing/telegram-ad-manager/actions/runs/46318472970）。随后本地新增订阅 API SQLite/Hono 集成脚本和平台管理员 API/UI；本次全量门禁全部通过，尚待提交/推送及 CI。0020-0023 均未应用到生产或 staging；Cloudflare staging 绑定/schema 只读核验见上文。
