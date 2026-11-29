@@ -4,9 +4,11 @@ import { getTelegramInitData } from "../telegram";
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const SESSION_KEY = "tg_ad_manager_session";
 const CONTEXT_KEY = "tg_ad_manager_context";
+const PLATFORM_ADMIN_SESSION_KEY = "tg_ad_manager_platform_admin_session";
 
 export type SessionUser = { id: string; telegramUserId: string; displayName: string };
 export type AuthData = { authenticated: boolean; user: SessionUser; tenant: { id: string; name: string }; workspace: { id: string; name: string }; role: string; permissions?: string[]; session: { token: string; expiresAt: string } };
+export type PlatformAdminAuth = { authenticated: boolean; admin: { telegramUserId: string; displayName: string }; session?: { token: string; expiresAt: string }; expiresAt?: string };
 type AuthMeData = { authenticated?: boolean; userId?: string; tenantId?: string; workspaceId?: string; role?: string; permissions?: string[]; expiresAt?: string };
 export type Channel = { id: string; telegram_chat_id: string; username?: string; title: string; status: string; can_post: number; can_pin: number; can_delete: number };
 export type Customer = { id: string; name: string; contact?: string; telegram_user_id?: string; telegram_username?: string; source?: string; notes?: string; status: string; total_spend_minor: number; updated_at: string };
@@ -41,7 +43,10 @@ export class ApiError extends Error { constructor(public readonly code: string, 
 function sessionToken(): string | null { return localStorage.getItem(SESSION_KEY); }
 function clearSession(): void { localStorage.removeItem(SESSION_KEY); localStorage.removeItem(CONTEXT_KEY); }
 function clearSessionIfUnauthorized(response: Response): void { if (response.status === 401) clearSession(); }
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> { const headers = new Headers(init.headers); headers.set("Accept", "application/json"); if (init.body && !headers.has("Content-Type") && !(typeof FormData !== "undefined" && init.body instanceof FormData)) headers.set("Content-Type", "application/json"); const token = sessionToken(); if (token) headers.set("Authorization", `Bearer ${token}`); const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers }); clearSessionIfUnauthorized(response); let payload: ApiResponse<T>; try { payload = await response.json() as ApiResponse<T>; } catch { throw new ApiError("INVALID_API_RESPONSE", `API 返回了无法解析的响应（HTTP ${response.status}）`, response.status); } if (!response.ok || !payload.ok) { const error = payload.ok ? { code: "HTTP_ERROR", message: `服务返回 ${response.status}` } : payload.error; throw new ApiError(error.code, error.message, response.status); } return payload.data; }
+function platformAdminSessionToken(): string | null { return localStorage.getItem(PLATFORM_ADMIN_SESSION_KEY); }
+function clearPlatformAdminSession(): void { localStorage.removeItem(PLATFORM_ADMIN_SESSION_KEY); }
+export async function request<T>(path: string, init: RequestInit = {}, tokenOverride?: string | null): Promise<T> { const headers = new Headers(init.headers); headers.set("Accept", "application/json"); if (init.body && !headers.has("Content-Type") && !(typeof FormData !== "undefined" && init.body instanceof FormData)) headers.set("Content-Type", "application/json"); const token = tokenOverride === undefined ? sessionToken() : tokenOverride; if (token) headers.set("Authorization", `Bearer ${token}`); const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers }); if (response.status === 401 && tokenOverride === undefined) clearSession(); if (response.status === 401 && tokenOverride && path.startsWith("/api/v1/admin/")) clearPlatformAdminSession(); let payload: ApiResponse<T>; try { payload = await response.json() as ApiResponse<T>; } catch { throw new ApiError("INVALID_API_RESPONSE", `API 返回了无法解析的响应（HTTP ${response.status}）`, response.status); } if (!response.ok || !payload.ok) { const error = payload.ok ? { code: "HTTP_ERROR", message: `服务返回 ${response.status}` } : payload.error; throw new ApiError(error.code, error.message, response.status); } return payload.data; }
+function platformAdminRequest<T>(path: string, init: RequestInit = {}): Promise<T> { const token = platformAdminSessionToken(); if (!token) throw new ApiError("PLATFORM_ADMIN_AUTH_REQUIRED", "请从 Telegram 重新打开平台管理", 401); return request<T>(path, init, token); }
 export async function getHealth(signal?: AbortSignal): Promise<ApiResponse<HealthPayload>> { const response = await fetch(`${API_BASE_URL}/api/v1/health`, { signal, headers: { Accept: "application/json" } }); return await response.json() as ApiResponse<HealthPayload>; }
 export async function getReadiness(signal?: AbortSignal): Promise<HealthReadiness> { const response = await fetch(`${API_BASE_URL}/health/ready`, { signal, headers: { Accept: "application/json" } }); return await response.json() as HealthReadiness; }
 export async function authenticate(): Promise<AuthData> { const token = sessionToken(); if (token) { try { const current = await request<AuthMeData>("/api/v1/auth/me"); if (current.authenticated === false || typeof current.role !== "string" || !current.role) { clearSession(); throw new ApiError("INVALID_AUTH_CONTEXT", "服务端未返回有效的当前角色", 401); } const saved = localStorage.getItem(CONTEXT_KEY); if (saved) { try { const cached = JSON.parse(saved) as AuthData; const identityMatches = (!current.userId || cached.user?.id === current.userId) && (!current.tenantId || cached.tenant?.id === current.tenantId) && (!current.workspaceId || cached.workspace?.id === current.workspaceId); if (identityMatches && cached.user && cached.tenant && cached.workspace && cached.session) { const updated: AuthData = { ...cached, role: current.role, session: { ...cached.session, token, expiresAt: current.expiresAt ?? cached.session.expiresAt } }; if (Array.isArray(current.permissions)) updated.permissions = current.permissions; else delete updated.permissions; localStorage.setItem(CONTEXT_KEY, JSON.stringify(updated)); return updated; } } catch { localStorage.removeItem(CONTEXT_KEY); } } } catch (error) { if (!(error instanceof ApiError && error.status === 401)) throw error; } } const initData = getTelegramInitData(); if (!initData) throw new ApiError("INIT_DATA_REQUIRED", "请从 Telegram Bot 的“进入广告管理”入口打开 Mini App", 400); const data = await request<AuthData>("/api/v1/auth/telegram", { method: "POST", body: JSON.stringify({ initData }), headers: { "X-Telegram-Init-Data": initData } }); localStorage.setItem(SESSION_KEY, data.session.token); localStorage.setItem(CONTEXT_KEY, JSON.stringify(data)); return data; }
@@ -68,11 +73,29 @@ export const getSubscriptionHistory = (limit = 50) => request<{ events: Subscrip
 export const getSubscriptionCheckoutRequests = (limit = 20) => request<{ requests: SubscriptionCheckoutRequest[] }>(`/api/v1/subscription/checkouts?limit=${Math.max(1, Math.min(100, Math.floor(limit)))}`);
 export const requestSubscriptionCheckout = (planCode: string, billingPeriod: SubscriptionBillingPeriod, idempotencyKey = `checkout:${crypto.randomUUID()}`) => request<{ requestId: string; status: string; amountMinor: number; currency: string }>("/api/v1/subscription/checkout", { method: "POST", body: JSON.stringify({ planCode, billingPeriod, idempotencyKey }) });
 export const cancelSubscriptionAtPeriodEnd = () => request<{ cancelled: boolean; currentPeriodEnd: string }>("/api/v1/subscription/cancel", { method: "POST" });
-export const getPlatformAdminOverview = () => request<PlatformAdminOverview>("/api/v1/admin/platform/overview");
-export const getPlatformAdminUsers = (query = "", limit = 100) => request<{ users: PlatformUser[] }>(`/api/v1/admin/platform/users?q=${encodeURIComponent(query)}&limit=${limit}`);
-export const getPlatformAdminWorkspaces = (query = "", limit = 100) => request<{ workspaces: PlatformWorkspace[] }>(`/api/v1/admin/platform/workspaces?q=${encodeURIComponent(query)}&limit=${limit}`);
-export const getPlatformAdminAudit = (limit = 100) => request<{ events: PlatformAuditEvent[] }>(`/api/v1/admin/platform/audit?limit=${limit}`);
-export const setPlatformAdminUserStatus = (userId: string, status: "active" | "suspended") => request<{ updated: boolean; before: string; after: string }>(`/api/v1/admin/platform/users/${encodeURIComponent(userId)}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+export async function authenticatePlatformAdmin(): Promise<PlatformAdminAuth> {
+  const token = platformAdminSessionToken();
+  if (token) {
+    try {
+      const current = await request<{ authenticated: boolean; admin: PlatformAdminAuth["admin"]; expiresAt: string }>("/api/v1/admin/auth/me", {}, token);
+      return { authenticated: true, admin: current.admin, expiresAt: current.expiresAt };
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+      clearPlatformAdminSession();
+    }
+  }
+  const initData = getTelegramInitData();
+  if (!initData) throw new ApiError("INIT_DATA_REQUIRED", "请从 Telegram 重新打开平台管理员入口", 400);
+  const created = await request<{ authenticated: true; admin: PlatformAdminAuth["admin"]; session: { token: string; expiresAt: string } }>("/api/v1/admin/auth/telegram", { method: "POST", body: JSON.stringify({ initData }), headers: { "X-Telegram-Init-Data": initData } }, null);
+  localStorage.setItem(PLATFORM_ADMIN_SESSION_KEY, created.session.token);
+  return { authenticated: true, admin: created.admin, session: created.session };
+}
+export async function logoutPlatformAdmin(): Promise<void> { const token = platformAdminSessionToken(); try { if (token) await request<{ loggedOut: boolean }>("/api/v1/admin/auth/logout", { method: "POST" }, token); } finally { clearPlatformAdminSession(); } }
+export const getPlatformAdminOverview = () => platformAdminRequest<PlatformAdminOverview>("/api/v1/admin/platform/overview");
+export const getPlatformAdminUsers = (query = "", limit = 100) => platformAdminRequest<{ users: PlatformUser[] }>(`/api/v1/admin/platform/users?q=${encodeURIComponent(query)}&limit=${limit}`);
+export const getPlatformAdminWorkspaces = (query = "", limit = 100) => platformAdminRequest<{ workspaces: PlatformWorkspace[] }>(`/api/v1/admin/platform/workspaces?q=${encodeURIComponent(query)}&limit=${limit}`);
+export const getPlatformAdminAudit = (limit = 100) => platformAdminRequest<{ events: PlatformAuditEvent[] }>(`/api/v1/admin/platform/audit?limit=${limit}`);
+export const setPlatformAdminUserStatus = (userId: string, status: "active" | "suspended") => platformAdminRequest<{ updated: boolean; before: string; after: string }>(`/api/v1/admin/platform/users/${encodeURIComponent(userId)}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
 export const getChannels = () => request<{ channels: Channel[] }>("/api/v1/channels");
 export const bindChannel = (chatId: string) => request<{ channelId: string; status: string; title: string; telegramChatId: string }>("/api/v1/channels/bind", { method: "POST", body: JSON.stringify({ chatId }) });
 export const recheckChannel = (channelId: string) => request<{ channelId: string; status: string; permissions: Record<string, boolean> }>(`/api/v1/channels/${encodeURIComponent(channelId)}/recheck`, { method: "POST" });

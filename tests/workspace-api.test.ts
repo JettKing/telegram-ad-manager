@@ -119,7 +119,7 @@ describe("production workspace API", () => {
     expect(response.status).toBe(401);
   });
 
-  it("requires the separate platform Telegram-ID allowlist instead of workspace-admin permission", async () => {
+  it("does not inherit platform-admin access from workspace roles or a workspace session", async () => {
     const viewer = { ...IDENTITY, role: "viewer" as Role };
     const membership = [{ ...workspaces[0], role: "viewer" as Role }];
     const state = await loggedIn(fixture(membership), viewer, { PLATFORM_ADMIN_TELEGRAM_IDS: "123" });
@@ -127,17 +127,17 @@ describe("production workspace API", () => {
       method: "POST", headers: { Authorization: `Bearer ${state.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ decision: "approved", note: "verified" }),
     }, state.env);
-    expect(response.status).toBe(200);
-    expect((await json(response)).data).toMatchObject({ requestId: "checkout-1", status: "approved" });
+    expect(response.status).toBe(401);
+    expect((await json(response)).error?.code).toBe("PLATFORM_ADMIN_SESSION_UNAUTHORIZED");
   });
 
-  it("rejects a workspace owner who is not in the separate platform allowlist", async () => {
+  it("rejects a workspace owner who is not in the separate platform allowlist and has no admin token", async () => {
     const state = await loggedIn(fixture(), IDENTITY, { PLATFORM_ADMIN_TELEGRAM_IDS: "999" });
     const response = await app.request("/api/v1/admin/subscriptions/checkout-1/review", {
       method: "POST", headers: { Authorization: `Bearer ${state.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ decision: "approved" }),
     }, state.env);
-    expect(response.status).toBe(403);
-    expect((await json(response)).error?.code).toBe("PLATFORM_ADMIN_REQUIRED");
+    expect(response.status).toBe(401);
+    expect((await json(response)).error?.code).toBe("PLATFORM_ADMIN_SESSION_UNAUTHORIZED");
   });
 });

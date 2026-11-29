@@ -22,6 +22,7 @@ import { enqueueCustomerNotification } from "./production-customer-notifications
 import { parseCheckoutInput, parseCheckoutReviewInput, SubscriptionRepository } from "./subscription.js";
 import { ProductionAdminRepository, writeProductionAudit } from "./production-admin.js";
 import { ProductionSubscriptionRepository } from "./production-subscription.js";
+import { isPlatformAdminTelegramId, issuePlatformAdminSession, readPlatformAdminSession, revokePlatformAdminSession, type PlatformAdminIdentity } from "./platform-admin-auth.js";
 
 export interface R2BucketLike {
   put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | Blob | string, options?: { httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> }): Promise<unknown>;
@@ -40,12 +41,13 @@ export interface ApiBindings {
   R2_BUCKET?: R2BucketLike;
   SESSION_SECRET?: string;
   SESSION_TTL_SECONDS?: string;
+  PLATFORM_ADMIN_SESSION_TTL_SECONDS?: string;
   PLATFORM_ADMIN_TELEGRAM_IDS?: string;
   WEB_APP_ORIGIN?: string;
   ENVIRONMENT?: string;
 }
 
-type AppEnv = { Bindings: ApiBindings; Variables: { auth?: IdentityContext } };
+type AppEnv = { Bindings: ApiBindings; Variables: { auth?: IdentityContext; adminAuth?: PlatformAdminIdentity } };
 
 export const startedAt = Date.now();
 export const version = "1.1.0";
@@ -165,6 +167,28 @@ function requireAuth(permission?: Permission) {
   }) satisfies MiddlewareHandler<AppEnv>;
 }
 
+function platformAdminTtlSeconds(value: string | undefined): number {
+  const parsed = Number(value ?? 1_800);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, 3_600) : 1_800;
+}
+
+function requirePlatformAdmin() {
+  return (async (context, next) => {
+    const env = runtimeEnv(context.env);
+    if (!env.DB || !productionContract(env)) return context.json(failure("PLATFORM_ADMIN_SESSION_NOT_CONFIGURED", "独立平台管理员会话尚未配置", requestId(context)), 503);
+    if (!(env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").trim()) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
+    try {
+      const admin = await readPlatformAdminSession(env.DB, bearerToken(context.req.header("Authorization")), env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "");
+      if (!admin) return context.json(failure("PLATFORM_ADMIN_SESSION_UNAUTHORIZED", "管理员会话无效、已撤销或已过期", requestId(context)), 401);
+      context.set("adminAuth", admin);
+      await next();
+    } catch (error) {
+      console.error("platform_admin_session_read_error", { requestId: requestId(context), message: error instanceof Error ? error.message : "unknown" });
+      return context.json(failure("PLATFORM_ADMIN_SESSION_UNAVAILABLE", "管理员会话暂时不可用", requestId(context)), 503);
+    }
+  }) satisfies MiddlewareHandler<AppEnv>;
+}
+
 app.use("*", async (context, next) => {
   const id = context.req.header("x-request-id") ?? crypto.randomUUID();
   context.header("x-request-id", id);
@@ -258,6 +282,44 @@ app.post("/api/v1/auth/logout", requireAuth(), async (context) => {
   const env = runtimeEnv(context.env);
   const auth = context.get("auth");
   if (auth && env.DB) await revokeSession(env.DB, auth.sessionId, env);
+  return context.json(success({ loggedOut: true }, requestId(context)));
+});
+
+app.post("/api/v1/admin/auth/telegram", async (context) => {
+  const env = runtimeEnv(context.env);
+  if (!env.DB || !env.TELEGRAM_BOT_TOKEN || !productionContract(env)) return context.json(failure("PLATFORM_ADMIN_SESSION_NOT_CONFIGURED", "独立平台管理员会话尚未配置", requestId(context)), 503);
+  const configuredIds = env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "";
+  if (!configuredIds.trim()) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
+  let body: unknown;
+  try { body = await context.req.json(); } catch { return context.json(failure("INVALID_JSON", "请求体必须是有效 JSON", requestId(context)), 400); }
+  const rawInitData = typeof body === "object" && body !== null && "initData" in body && typeof body.initData === "string" ? body.initData : context.req.header("x-telegram-init-data");
+  if (!rawInitData) return context.json(failure("INIT_DATA_REQUIRED", "缺少 Telegram initData", requestId(context)), 400);
+  const validation = await validateTelegramInitData(rawInitData, env.TELEGRAM_BOT_TOKEN, { maxAgeSeconds: 300, maxFutureSkewSeconds: 30, replayStore: new D1ReplayStore(env.DB) });
+  if (!validation.valid || !validation.user) {
+    const status = validation.reason === "not_configured" || validation.reason === "replay_store_unavailable" ? 503 : 401;
+    return context.json(failure(`TELEGRAM_${validation.reason?.toUpperCase() ?? "INVALID"}`, telegramAuthMessage(validation.reason), requestId(context)), status);
+  }
+  const telegramUserId = String(validation.user.id);
+  if (!isPlatformAdminTelegramId(telegramUserId, configuredIds)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "此 Telegram 账号未获平台管理员授权", requestId(context)), 403);
+  const displayName = [validation.user.first_name, validation.user.last_name].filter(Boolean).join(" ").trim() || (validation.user.username ? `@${validation.user.username}` : `Telegram ${telegramUserId}`);
+  try {
+    const session = await issuePlatformAdminSession(env.DB, telegramUserId, displayName, platformAdminTtlSeconds(env.PLATFORM_ADMIN_SESSION_TTL_SECONDS));
+    return context.json(success({ authenticated: true, admin: { telegramUserId, displayName }, session: { token: session.token, expiresAt: session.expiresAt } }, requestId(context)));
+  } catch (error) {
+    console.error("platform_admin_session_issue_error", { requestId: requestId(context), message: error instanceof Error ? error.message : "unknown" });
+    return context.json(failure("PLATFORM_ADMIN_SESSION_UNAVAILABLE", "管理员会话暂时不可用", requestId(context)), 503);
+  }
+});
+
+app.get("/api/v1/admin/auth/me", requirePlatformAdmin(), (context) => {
+  const admin = context.get("adminAuth");
+  return context.json(success({ authenticated: true, admin: admin ? { telegramUserId: admin.telegramUserId, displayName: admin.displayName } : null, expiresAt: admin?.expiresAt }, requestId(context)));
+});
+
+app.post("/api/v1/admin/auth/logout", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const admin = context.get("adminAuth");
+  if (!env.DB || !admin) return context.json(failure("PLATFORM_ADMIN_SESSION_UNAVAILABLE", "管理员会话暂时不可用", requestId(context)), 503);
+  await revokePlatformAdminSession(env.DB, admin.sessionId);
   return context.json(success({ loggedOut: true }, requestId(context)));
 });
 
@@ -408,37 +470,27 @@ app.get("/api/v1/subscription/history", requireAuth("workspace:read"), async (co
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
-app.post("/api/v1/admin/subscriptions/:requestId/review", requireAuth(), async (context) => {
-  const env = runtimeEnv(context.env); const auth = context.get("auth"); const configuredAdmins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
-  if (!env.DB || !auth) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "订阅数据库上下文尚未配置", requestId(context)), 503);
-  if (configuredAdmins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
-  if (!configuredAdmins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以审核订阅升级", requestId(context)), 403);
+app.post("/api/v1/admin/subscriptions/:requestId/review", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
   try {
     const input = parseCheckoutReviewInput(await context.req.json());
-    const result = productionContract(env)
-      ? await new ProductionSubscriptionRepository(env.DB).reviewCheckout(undefined, context.req.param("requestId"), auth.telegramUserId, input.decision, input.note)
-      : await subscriptionRepository(env.DB).reviewCheckout(undefined, context.req.param("requestId"), auth.userId, input.decision, input.note);
+    const result = await new ProductionSubscriptionRepository(env.DB).reviewCheckout(undefined, context.req.param("requestId"), auth.telegramUserId, input.decision, input.note);
     return context.json(success(result, requestId(context)));
   }
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
-app.get("/api/v1/admin/platform/overview", requireAuth(), async (context) => {
-  const env = runtimeEnv(context.env); const auth = context.get("auth");
-  const admins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+app.get("/api/v1/admin/platform/overview", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理数据上下文尚未配置", requestId(context)), 503);
-  if (admins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
-  if (!admins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以查看全局运营数据", requestId(context)), 403);
   try { return context.json(success(await new ProductionAdminRepository(env.DB).platformOverview(), requestId(context))); }
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
-app.get("/api/v1/admin/platform/users", requireAuth(), async (context) => {
-  const env = runtimeEnv(context.env); const auth = context.get("auth");
-  const admins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+app.get("/api/v1/admin/platform/users", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台用户数据上下文尚未配置", requestId(context)), 503);
-  if (admins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
-  if (!admins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以查看全局用户", requestId(context)), 403);
   try {
     const rawLimit = Number(context.req.query("limit") ?? 50); const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.trunc(rawLimit))) : 50;
     const search = (context.req.query("q") ?? "").trim().slice(0, 100);
@@ -446,12 +498,9 @@ app.get("/api/v1/admin/platform/users", requireAuth(), async (context) => {
   } catch (error) { return businessError(context, error, requestId(context)); }
 });
 
-app.get("/api/v1/admin/platform/workspaces", requireAuth(), async (context) => {
-  const env = runtimeEnv(context.env); const auth = context.get("auth");
-  const admins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+app.get("/api/v1/admin/platform/workspaces", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台工作空间数据上下文尚未配置", requestId(context)), 503);
-  if (admins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
-  if (!admins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以查看全局工作空间", requestId(context)), 403);
   try {
     const rawLimit = Number(context.req.query("limit") ?? 50); const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.trunc(rawLimit))) : 50;
     const search = (context.req.query("q") ?? "").trim().slice(0, 100);
@@ -459,38 +508,29 @@ app.get("/api/v1/admin/platform/workspaces", requireAuth(), async (context) => {
   } catch (error) { return businessError(context, error, requestId(context)); }
 });
 
-app.get("/api/v1/admin/platform/audit", requireAuth(), async (context) => {
-  const env = runtimeEnv(context.env); const auth = context.get("auth");
-  const admins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+app.get("/api/v1/admin/platform/audit", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台审计数据上下文尚未配置", requestId(context)), 503);
-  if (admins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
-  if (!admins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以查看平台审计", requestId(context)), 403);
   try {
     const rawLimit = Number(context.req.query("limit") ?? 100); const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.trunc(rawLimit))) : 100;
     return context.json(success({ events: await new ProductionAdminRepository(env.DB).listPlatformAudit(limit) }, requestId(context)));
   } catch (error) { return businessError(context, error, requestId(context)); }
 });
 
-app.patch("/api/v1/admin/platform/users/:userId/status", requireAuth(), async (context) => {
-  const env = runtimeEnv(context.env); const auth = context.get("auth");
-  const admins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+app.patch("/api/v1/admin/platform/users/:userId/status", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台用户管理上下文尚未配置", requestId(context)), 503);
-  if (admins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
-  if (!admins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以修改全局用户状态", requestId(context)), 403);
   try {
     const body = await context.req.json() as Record<string, unknown>;
     if (body.status !== "active" && body.status !== "suspended") throw new BusinessValidationError("INVALID_PLATFORM_USER_STATUS", "用户状态必须是 active 或 suspended");
-    const result = await new ProductionAdminRepository(env.DB).setPlatformUserStatus(context.req.param("userId"), body.status, auth.userId, auth.telegramUserId, new Date().toISOString());
+    const result = await new ProductionAdminRepository(env.DB).setPlatformUserStatus(context.req.param("userId"), body.status, null, auth.telegramUserId, auth.telegramUserId, new Date().toISOString());
     return context.json(success(result, requestId(context)));
   } catch (error) { return businessError(context, error, requestId(context)); }
 });
 
-app.get("/api/v1/admin/saas-finance/summary", requireAuth(), async (context) => {
-  const env = runtimeEnv(context.env); const auth = context.get("auth");
-  const configuredAdmins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+app.get("/api/v1/admin/saas-finance/summary", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SAAS_LEDGER_NOT_CONFIGURED", "SaaS 财务账本尚未配置", requestId(context)), 503);
-  if (configuredAdmins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
-  if (!configuredAdmins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以查看 SaaS 收入统计", requestId(context)), 403);
   try {
     const from = context.req.query("from"); const to = context.req.query("to");
     if (!from || !to) throw new BusinessValidationError("INVALID_SAAS_REVENUE_RANGE", "请提供 UTC ISO 日期范围 from 和 to");
@@ -498,12 +538,9 @@ app.get("/api/v1/admin/saas-finance/summary", requireAuth(), async (context) => 
   } catch (error) { return businessError(context, error, requestId(context)); }
 });
 
-app.post("/api/v1/admin/saas-finance/entries", requireAuth(), async (context) => {
-  const env = runtimeEnv(context.env); const auth = context.get("auth");
-  const configuredAdmins = (env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+app.post("/api/v1/admin/saas-finance/entries", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SAAS_LEDGER_NOT_CONFIGURED", "SaaS 财务账本尚未配置", requestId(context)), 503);
-  if (configuredAdmins.length === 0) return context.json(failure("PLATFORM_ADMIN_NOT_CONFIGURED", "平台管理员白名单尚未配置", requestId(context)), 503);
-  if (!configuredAdmins.includes(auth.telegramUserId)) return context.json(failure("PLATFORM_ADMIN_REQUIRED", "只有平台管理员可以登记 SaaS 财务分录", requestId(context)), 403);
   try {
     const body = await context.req.json() as Record<string, unknown>;
     if (typeof body.tenantId !== "string" || typeof body.workspaceId !== "string" || typeof body.subscriptionId !== "string" || (body.entryType !== "refund" && body.entryType !== "adjustment") || (body.direction !== "credit" && body.direction !== "debit") || typeof body.amountMinor !== "number" || typeof body.reason !== "string") {

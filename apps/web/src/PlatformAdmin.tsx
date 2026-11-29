@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Activity, ArrowLeft, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History } from "lucide-react";
-import { ApiError, authenticate, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, logout, setPlatformAdminUserStatus } from "./lib/api";
-import type { AuthData, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace } from "./lib/api";
+import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, logoutPlatformAdmin, setPlatformAdminUserStatus } from "./lib/api";
+import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace } from "./lib/api";
 
 export default function PlatformAdmin() {
-  const [auth, setAuth] = useState<AuthData | null>(null);
+  const [auth, setAuth] = useState<PlatformAdminAuth | null>(null);
   const [overview, setOverview] = useState<PlatformAdminOverview | null>(null);
   const [users, setUsers] = useState<PlatformUser[]>([]);
   const [workspaces, setWorkspaces] = useState<PlatformWorkspace[]>([]);
@@ -31,7 +31,7 @@ export default function PlatformAdmin() {
     let active = true;
     void (async () => {
       try {
-        const identity = await authenticate();
+        const identity = await authenticatePlatformAdmin();
         if (!active) return;
         setAuth(identity);
         await loadData("", "");
@@ -69,15 +69,15 @@ export default function PlatformAdmin() {
     finally { setBusyUser(null); }
   }
 
-  if (loading) return <div className="platform-admin-state"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>权限由服务端白名单校验。</span></div>;
+  if (loading) return <div className="platform-admin-state"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
   return <div className="platform-admin-shell">
     <header className="platform-admin-header">
       <a className="platform-back-link" href="/"><ArrowLeft size={16} />返回 TG Ad Manager</a>
       <div className="platform-brand"><div className="brand-mark">TG</div><div><div className="platform-kicker">LIMITED CONTROL PLANE · V1</div><h1>平台管理（基础版）</h1></div></div>
-      <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.user.displayName ?? "未认证"}</span><button className="secondary-button small" onClick={() => { void logout().finally(() => window.location.reload()); }}>退出</button></div>
+      <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.admin.displayName ?? "未认证"}</span><button className="secondary-button small" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}>退出</button></div>
     </header>
     <main className="platform-admin-content">
-      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN · LIMITED SCOPE</div><h2>平台管理基础视图</h2><p>当前仅提供全局基础指标、用户/工作空间搜索、平台审计和用户停用/恢复；不包含完整订阅/付款审核、系统错误/API 日志或系统运维控制。服务端会独立核验 Telegram ID 白名单；本页面目前仍依赖现有 Mini App/workspace session，独立管理员认证尚未实现。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
+      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN · LIMITED SCOPE</div><h2>平台管理基础视图</h2><p>当前仅提供全局基础指标、用户/工作空间搜索、平台审计和用户停用/恢复；不包含完整订阅/付款审核、系统错误/API 日志或系统运维控制。服务端仅依据 Telegram initData 与独立管理员白名单签发短期会话；本认证不创建或依赖任何工作空间成员身份。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
       <div className="platform-limit-note" role="note"><strong>尚未完整交付：</strong>平台管理员 API/UI 已做本地 SQLite/Hono 验证，但 Worker API 尚未发布；线上平台管理接口当前不可用。迁移基线和兼容 staging 验证完成前不会部署相关 SaaS migration。</div>
       {error && <div className="error-banner" role="alert">{error}</div>}
       {notice && <div className="platform-notice" role="status">{notice}</div>}

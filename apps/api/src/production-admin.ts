@@ -231,12 +231,12 @@ export class ProductionAdminRepository {
       FROM saas_platform_audit_events ORDER BY created_at DESC LIMIT ${safeLimit}`);
   }
 
-  async setPlatformUserStatus(userId: string, status: "active" | "suspended", actorUserId: string, actorAdminId: string, now: string): Promise<{ updated: boolean; before: "active" | "suspended"; after: "active" | "suspended" }> {
-    const user = await this.db.prepare("SELECT id, is_active FROM users WHERE id = ? LIMIT 1").bind(userId).first<{ id: string; is_active: number }>();
+  async setPlatformUserStatus(userId: string, status: "active" | "suspended", actorUserId: string | null, actorAdminId: string, actorTelegramUserId: string, now: string): Promise<{ updated: boolean; before: "active" | "suspended"; after: "active" | "suspended" }> {
+    const user = await this.db.prepare("SELECT id, telegram_user_id, is_active FROM users WHERE id = ? LIMIT 1").bind(userId).first<{ id: string; telegram_user_id: string; is_active: number }>();
     if (!user) throw new BusinessValidationError("PLATFORM_USER_NOT_FOUND", "平台用户不存在");
     const before = user.is_active === 1 ? "active" : "suspended";
     if (before === status) return { updated: false, before, after: status };
-    if (status === "suspended" && userId === actorUserId) throw new BusinessValidationError("PLATFORM_ADMIN_SELF_SUSPEND_FORBIDDEN", "平台管理员不能停用当前登录账号");
+    if (status === "suspended" && user.telegram_user_id === actorTelegramUserId) throw new BusinessValidationError("PLATFORM_ADMIN_SELF_SUSPEND_FORBIDDEN", "平台管理员不能停用当前登录账号");
     if (!this.db.batch) throw new Error("ATOMIC_PLATFORM_USER_STATUS_BATCH_UNAVAILABLE");
     const results = await this.db.batch([
       this.db.prepare("UPDATE users SET is_active = ?, updated_at = ? WHERE id = ? AND is_active = ?").bind(status === "active" ? 1 : 0, now, userId, user.is_active),

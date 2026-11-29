@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import type { D1Like } from "@tg-ad-manager/telegram";
 import { app } from "../apps/api/src/app.js";
 import { issueProductionPlatformSession } from "../apps/api/src/production-identity.js";
+import { issuePlatformAdminSession } from "../apps/api/src/platform-admin-auth.js";
 import type { ProvisionedIdentity } from "../apps/api/src/identity.js";
 
 type SqliteStatement = ReturnType<DatabaseSync["prepare"]>;
@@ -35,7 +36,7 @@ const now = "2026-11-30T00:00:00.000Z";
 function setup() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = OFF");
-  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql"]) {
+  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0024_platform_admin_sessions.sql"]) {
     database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
   }
   database.exec(`
@@ -93,13 +94,15 @@ async function testMaxMembersAndInviteeAcceptance() {
   assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action IN ('member.invitation_created', 'member.invitation_accepted')").get() as { count: number }).count, 3);
   const financeHeaders = { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json", "Idempotency-Key": "api-refund-ledger-001" };
   const refundPayload = JSON.stringify({ tenantId: "tenant-1", workspaceId: "workspace-1", subscriptionId: "subscription-1", entryType: "refund", direction: "debit", amountMinor: 2500, reason: "verified partial refund" });
-  const refund = await app.request("/api/v1/admin/saas-finance/entries", { method: "POST", headers: financeHeaders, body: refundPayload }, f.env);
+  const adminSession = await issuePlatformAdminSession(f.db, "111", "Platform Admin", 1800, new Date(now));
+  const adminHeaders = { Authorization: `Bearer ${adminSession.token}`, "Content-Type": "application/json", "Idempotency-Key": "api-refund-ledger-001" };
+  const refund = await app.request("/api/v1/admin/saas-finance/entries", { method: "POST", headers: adminHeaders, body: refundPayload }, f.env);
   assert.equal(refund.status, 201);
   assert.equal((await responseData(refund)).data?.duplicate, false);
-  const duplicateRefund = await app.request("/api/v1/admin/saas-finance/entries", { method: "POST", headers: financeHeaders, body: refundPayload }, f.env);
+  const duplicateRefund = await app.request("/api/v1/admin/saas-finance/entries", { method: "POST", headers: adminHeaders, body: refundPayload }, f.env);
   assert.equal(duplicateRefund.status, 200);
   assert.equal((await responseData(duplicateRefund)).data?.duplicate, true);
-  const summary = await app.request("/api/v1/admin/saas-finance/summary?from=2026-11-01T00%3A00%3A00.000Z&to=2026-12-01T00%3A00%3A00.000Z", { headers: { Authorization: `Bearer ${ownerToken}` } }, f.env);
+  const summary = await app.request("/api/v1/admin/saas-finance/summary?from=2026-11-01T00%3A00%3A00.000Z&to=2026-12-01T00%3A00%3A00.000Z", { headers: { Authorization: `Bearer ${adminSession.token}` } }, f.env);
   assert.equal(summary.status, 200);
   assert.deepEqual((await responseData(summary)).data?.currencies, [{ currency: "CNY", grossCharges: 10000, refunds: 2500, adjustmentsCredit: 0, adjustmentsDebit: 0, netRevenue: 7500 }]);
   f.database.close();
@@ -114,8 +117,8 @@ async function testViewerCannotManageInvitations() {
   assert.equal(response.status, 403);
   assert.equal((await responseData(response)).error?.code, "RBAC_FORBIDDEN");
   const financeResponse = await app.request("/api/v1/admin/saas-finance/summary?from=2026-11-01T00%3A00%3A00.000Z&to=2026-12-01T00%3A00%3A00.000Z", { headers: { Authorization: `Bearer ${token}` } }, f.env);
-  assert.equal(financeResponse.status, 403);
-  assert.equal((await responseData(financeResponse)).error?.code, "PLATFORM_ADMIN_REQUIRED");
+  assert.equal(financeResponse.status, 401);
+  assert.equal((await responseData(financeResponse)).error?.code, "PLATFORM_ADMIN_SESSION_UNAUTHORIZED");
   f.database.close();
 }
 

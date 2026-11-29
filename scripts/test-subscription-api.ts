@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { D1Like } from "@tg-ad-manager/telegram";
 import { app } from "../apps/api/src/app.js";
 import { issueProductionPlatformSession } from "../apps/api/src/production-identity.js";
+import { issuePlatformAdminSession, readPlatformAdminSession } from "../apps/api/src/platform-admin-auth.js";
 import type { ProvisionedIdentity } from "../apps/api/src/identity.js";
 
 type SqliteStatement = ReturnType<DatabaseSync["prepare"]>;
@@ -28,6 +30,7 @@ class SqliteD1Adapter {
 }
 
 const SECRET = "subscription-api-integration-secret";
+const BOT_TOKEN = "test-platform-admin-bot-token";
 const NOW = "2026-11-30T00:00:00.000Z";
 const OWNER: ProvisionedIdentity = { userId: "owner-1", telegramUserId: "111", displayName: "Owner", tenantId: "tenant-1", tenantName: "Tenant", workspaceId: "workspace-1", workspaceName: "Workspace", role: "owner" };
 const MEMBER: ProvisionedIdentity = { userId: "member-1", telegramUserId: "222", displayName: "Member", tenantId: "tenant-2", tenantName: "Tenant Two", workspaceId: "workspace-2", workspaceName: "Workspace Two", role: "owner" };
@@ -35,7 +38,7 @@ const MEMBER: ProvisionedIdentity = { userId: "member-1", telegramUserId: "222",
 function setup() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = OFF");
-  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql"]) {
+  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0024_platform_admin_sessions.sql"]) {
     database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
   }
   database.exec(`
@@ -45,6 +48,7 @@ function setup() {
     CREATE TABLE tenant_members (tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, user_id));
     CREATE TABLE workspace_members (tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, workspace_id, user_id));
     CREATE TABLE user_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL);
+    CREATE TABLE telegram_init_data_replays (replay_key TEXT PRIMARY KEY, telegram_user_id TEXT NOT NULL, auth_date INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL);
     INSERT INTO users VALUES ('owner-1', '111', NULL, 'Owner', 1, '${NOW}', '${NOW}'), ('member-1', '222', NULL, 'Member', 1, '${NOW}', '${NOW}');
     INSERT INTO tenants VALUES ('tenant-1', 'Tenant', 'tenant-one', 'active', '${NOW}', '${NOW}'), ('tenant-2', 'Tenant Two', 'tenant-two', 'active', '${NOW}', '${NOW}');
     INSERT INTO workspaces VALUES ('workspace-1', 'tenant-1', 'Workspace', 'workspace-one', 'active', '${NOW}', '${NOW}'), ('workspace-2', 'tenant-2', 'Workspace Two', 'workspace-two', 'active', '${NOW}', '${NOW}');
@@ -60,7 +64,7 @@ function setup() {
   return {
     database,
     db: d1 as unknown as D1Like,
-    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, D1_SCHEMA_CONTRACT: "production-0009", PLATFORM_ADMIN_TELEGRAM_IDS: "111" },
+    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, TELEGRAM_BOT_TOKEN: BOT_TOKEN, D1_SCHEMA_CONTRACT: "production-0009", PLATFORM_ADMIN_TELEGRAM_IDS: "111" },
   };
 }
 async function token(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {
@@ -70,10 +74,30 @@ async function responseData(response: Response) {
   return await response.json() as { ok: boolean; data?: any; error?: { code: string } };
 }
 
+function makeTelegramInitData(id: number, firstName: string, authDate = Math.floor(Date.now() / 1_000)) {
+  const params = new URLSearchParams({
+    auth_date: String(authDate),
+    query_id: `AAEAA_${id}_${crypto.randomUUID()}`,
+    user: JSON.stringify({ id, first_name: firstName }),
+  });
+  const dataCheckString = [...params.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([key, value]) => `${key}=${value}`).join("\n");
+  const secretKey = createHmac("sha256", "WebAppData").update(BOT_TOKEN).digest();
+  params.set("hash", createHmac("sha256", secretKey).update(dataCheckString).digest("hex"));
+  return params.toString();
+}
+
+async function loginPlatformAdmin(fixture: ReturnType<typeof setup>, telegramUserId = 111, firstName = "Platform Admin", env = fixture.env) {
+  const response = await app.request("/api/v1/admin/auth/telegram", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: makeTelegramInitData(telegramUserId, firstName) }) }, env);
+  return { response, body: await responseData(response) };
+}
+
 async function testProductionSubscriptionRoutes() {
   const f = setup();
   const ownerToken = await token(f, OWNER);
   const memberToken = await token(f, MEMBER);
+  const { body: adminLogin } = await loginPlatformAdmin(f);
+  assert.equal(adminLogin.ok, true);
+  const adminHeaders = { Authorization: `Bearer ${adminLogin.data.session.token}`, "Content-Type": "application/json" };
   const ownerHeaders = { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" };
   const memberHeaders = { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" };
 
@@ -120,15 +144,18 @@ async function testProductionSubscriptionRoutes() {
   const ownerRequestsAfterMemberCheckout = (await responseData(await app.request("/api/v1/subscription/checkouts", { headers: ownerHeaders }, f.env))).data?.requests as Array<{ requestId: string }>;
   assert.ok(!ownerRequestsAfterMemberCheckout.some((request) => request.requestId === memberCheckoutId));
   const nonAdminReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: memberHeaders, body: JSON.stringify({ decision: "rejected", note: "not admin" }) }, f.env);
-  assert.equal(nonAdminReview.status, 403);
-  assert.equal((await responseData(nonAdminReview)).error?.code, "PLATFORM_ADMIN_REQUIRED");
+  assert.equal(nonAdminReview.status, 401);
+  assert.equal((await responseData(nonAdminReview)).error?.code, "PLATFORM_ADMIN_SESSION_UNAUTHORIZED");
+  const nonAdminLogin = await loginPlatformAdmin(f, 222, "Non-admin", { ...f.env, PLATFORM_ADMIN_TELEGRAM_IDS: "111" });
+  assert.equal(nonAdminLogin.response.status, 403);
+  assert.equal(nonAdminLogin.body.error?.code, "PLATFORM_ADMIN_REQUIRED");
 
-  const review = await app.request(`/api/v1/admin/subscriptions/${checkoutData.requestId}/review`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ decision: "approved", note: "payment verified" }) }, f.env);
+  const review = await app.request(`/api/v1/admin/subscriptions/${checkoutData.requestId}/review`, { method: "POST", headers: adminHeaders, body: JSON.stringify({ decision: "approved", note: "payment verified" }) }, f.env);
   assert.equal(review.status, 200);
   const reviewData = (await responseData(review)).data;
   assert.equal(reviewData.status, "approved");
   assert.ok(reviewData.subscriptionId);
-  const secondReview = await app.request(`/api/v1/admin/subscriptions/${checkoutData.requestId}/review`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ decision: "approved" }) }, f.env);
+  const secondReview = await app.request(`/api/v1/admin/subscriptions/${checkoutData.requestId}/review`, { method: "POST", headers: adminHeaders, body: JSON.stringify({ decision: "approved" }) }, f.env);
   assert.equal(secondReview.status, 409);
 
   const afterApproval = await app.request("/api/v1/subscription", { headers: ownerHeaders }, f.env);
@@ -148,13 +175,13 @@ async function testProductionSubscriptionRoutes() {
   assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE tenant_id = ? AND workspace_id = ?").get(OWNER.tenantId, OWNER.workspaceId) as { count: number }).count, 1);
   assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE tenant_id = ? AND workspace_id = ?").get(MEMBER.tenantId, MEMBER.workspaceId) as { count: number }).count, 0);
 
-  const rejectedReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ decision: "rejected", note: "proof missing" }) }, f.env);
+  const rejectedReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: adminHeaders, body: JSON.stringify({ decision: "rejected", note: "proof missing" }) }, f.env);
   assert.equal(rejectedReview.status, 200);
   assert.equal((await responseData(rejectedReview)).data?.status, "rejected");
   const historyAfterRejection = await app.request("/api/v1/subscription/history?limit=10", { headers: memberHeaders }, f.env);
   const historyEventsAfterRejection = (await responseData(historyAfterRejection)).data?.events as Array<{ event_type: string }>;
   assert.ok(historyEventsAfterRejection.some((event) => event.event_type === "subscription.checkout_rejected"));
-  const badReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: ownerHeaders, body: JSON.stringify({ decision: "maybe" }) }, f.env);
+  const badReview = await app.request(`/api/v1/admin/subscriptions/${memberCheckoutId}/review`, { method: "POST", headers: adminHeaders, body: JSON.stringify({ decision: "maybe" }) }, f.env);
   assert.equal(badReview.status, 400);
 
   const auditCount = (f.database.prepare("SELECT COUNT(*) AS count FROM saas_platform_audit_events").get() as { count: number }).count;
@@ -162,11 +189,60 @@ async function testProductionSubscriptionRoutes() {
   f.database.close();
 }
 
+
+async function testIndependentPlatformAdminAuthentication() {
+  const f = setup();
+  const env = { ...f.env, PLATFORM_ADMIN_TELEGRAM_IDS: "111,333" };
+  const beforeUsers = (f.database.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number }).count;
+  const alteredInitData = new URLSearchParams(makeTelegramInitData(333, "Standalone Admin"));
+  alteredInitData.set("query_id", "tampered-query-id");
+  const invalidSignature = await app.request("/api/v1/admin/auth/telegram", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: alteredInitData.toString() }) }, env);
+  assert.equal(invalidSignature.status, 401);
+  assert.equal((await responseData(invalidSignature)).error?.code, "TELEGRAM_INVALID_SIGNATURE");
+  const expiredInitData = makeTelegramInitData(333, "Standalone Admin", Math.floor(Date.now() / 1_000) - 3_601);
+  const expiredLogin = await app.request("/api/v1/admin/auth/telegram", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: expiredInitData }) }, env);
+  assert.equal(expiredLogin.status, 401);
+  assert.equal((await responseData(expiredLogin)).error?.code, "TELEGRAM_EXPIRED");
+  const login = await loginPlatformAdmin(f, 333, "Standalone Admin", env);
+  assert.equal(login.response.status, 200);
+  assert.equal(login.body.data.admin.telegramUserId, "333");
+  assert.equal(login.body.data.admin.displayName, "Standalone Admin");
+  const tokenValue = login.body.data.session.token as string;
+  const storedSession = f.database.prepare("SELECT token_hash FROM platform_admin_sessions WHERE telegram_user_id = '333' AND revoked_at IS NULL").get() as { token_hash: string };
+  assert.equal(storedSession.token_hash.length, 64);
+  assert.notEqual(storedSession.token_hash, tokenValue);
+  const shortSession = await issuePlatformAdminSession(f.db, "333", "Short session", 1);
+  assert.equal(await readPlatformAdminSession(f.db, shortSession.token, env.PLATFORM_ADMIN_TELEGRAM_IDS, new Date(Date.now() + 2_000)), null);
+  const replayInitData = makeTelegramInitData(333, "Standalone Admin");
+  const replayRequest = () => app.request("/api/v1/admin/auth/telegram", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initData: replayInitData }) }, env);
+  assert.equal((await replayRequest()).status, 200);
+  const replay = await replayRequest();
+  assert.equal(replay.status, 401);
+  assert.equal((await responseData(replay)).error?.code, "TELEGRAM_REPLAY");
+  const headers = { Authorization: `Bearer ${tokenValue}` };
+  assert.equal((await app.request("/api/v1/admin/auth/me", { headers }, env)).status, 200);
+  assert.equal((await app.request("/api/v1/admin/platform/overview", { headers }, env)).status, 200);
+  assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number }).count, beforeUsers);
+  const workspaceOnly = await token(f, OWNER);
+  assert.equal((await app.request("/api/v1/admin/platform/overview", { headers: { Authorization: `Bearer ${workspaceOnly}` } }, env)).status, 401);
+  const loggedOut = await app.request("/api/v1/admin/auth/logout", { method: "POST", headers }, env);
+  assert.equal(loggedOut.status, 200);
+  assert.equal((await app.request("/api/v1/admin/auth/me", { headers }, env)).status, 401);
+  assert.equal((f.database.prepare("SELECT revoked_at FROM platform_admin_sessions WHERE telegram_user_id = '333'").get() as { revoked_at: string | null }).revoked_at !== null, true);
+  const removedFromAllowlist = await app.request("/api/v1/admin/auth/me", { headers }, { ...env, PLATFORM_ADMIN_TELEGRAM_IDS: "111" });
+  assert.equal(removedFromAllowlist.status, 401);
+  const noWorkspaceSecret = await loginPlatformAdmin(f, 333, "Standalone Admin", { ...env, SESSION_SECRET: undefined });
+  assert.equal(noWorkspaceSecret.response.status, 200);
+  f.database.close();
+}
+
 async function testPlatformAdminApi() {
   const f = setup();
   const ownerToken = await token(f, OWNER);
   const memberToken = await token(f, MEMBER);
-  const headers = { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" };
+  const { body: adminLogin } = await loginPlatformAdmin(f);
+  assert.equal(adminLogin.ok, true);
+  const headers = { Authorization: `Bearer ${adminLogin.data.session.token}`, "Content-Type": "application/json" };
   const memberHeaders = { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" };
 
   const protectedEndpoints: Array<{ path: string; method: "GET" | "PATCH"; body?: string }> = [
@@ -180,15 +256,15 @@ async function testPlatformAdminApi() {
     const unauthenticated = await app.request(endpoint.path, { method: endpoint.method, headers: { "Content-Type": "application/json" }, ...(endpoint.body ? { body: endpoint.body } : {}) }, f.env);
     assert.equal(unauthenticated.status, 401, `unauthenticated ${endpoint.method} ${endpoint.path}`);
     const denied = await app.request(endpoint.path, { method: endpoint.method, headers: memberHeaders, ...(endpoint.body ? { body: endpoint.body } : {}) }, f.env);
-    assert.equal(denied.status, 403, `non-platform admin ${endpoint.method} ${endpoint.path}`);
-    assert.equal((await responseData(denied)).error?.code, "PLATFORM_ADMIN_REQUIRED");
+    assert.equal(denied.status, 401, `workspace-only session ${endpoint.method} ${endpoint.path}`);
+    assert.equal((await responseData(denied)).error?.code, "PLATFORM_ADMIN_SESSION_UNAUTHORIZED");
   }
   const noAllowlist = await app.request("/api/v1/admin/platform/overview", { headers }, { ...f.env, PLATFORM_ADMIN_TELEGRAM_IDS: "" });
   assert.equal(noAllowlist.status, 503);
   assert.equal((await responseData(noAllowlist)).error?.code, "PLATFORM_ADMIN_NOT_CONFIGURED");
   const noSchemaContract = await app.request("/api/v1/admin/platform/overview", { headers }, { ...f.env, D1_SCHEMA_CONTRACT: undefined });
-  assert.equal(noSchemaContract.status, 401);
-  assert.equal((await responseData(noSchemaContract)).error?.code, "SESSION_UNAUTHORIZED");
+  assert.equal(noSchemaContract.status, 503);
+  assert.equal((await responseData(noSchemaContract)).error?.code, "PLATFORM_ADMIN_SESSION_NOT_CONFIGURED");
 
   const overviewResponse = await app.request("/api/v1/admin/platform/overview", { headers }, f.env);
   assert.equal(overviewResponse.status, 200);
