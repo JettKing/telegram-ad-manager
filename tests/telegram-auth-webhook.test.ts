@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { app, parseStartCommand } from "../apps/api/src/app";
+import { app, parsePrivateTelegramCommand, parseStartCommand } from "../apps/api/src/app";
 import { D1ReplayStore, MemoryWebhookUpdateStore, validateTelegramInitData, validateWebhookSecret } from "@tg-ad-manager/telegram";
 
 function createSignedInitData(botToken: string, authDate: number): string {
@@ -80,9 +80,15 @@ describe("Telegram Mini App authentication", () => {
 });
 
 describe("Telegram Webhook", () => {
-  it("parses private /start commands and ignores group messages", () => {
+  it("parses private Bot commands and ignores group or non-command messages", () => {
     expect(parseStartCommand({ message: { chat: { id: 6092237879, type: "private" }, text: "/start invite_abc" } })).toEqual({ chatId: "6092237879", payload: "invite_abc" });
     expect(parseStartCommand({ message: { chat: { id: 6092237879, type: "private" }, text: "/start@TGAdOpsBot" } })).toEqual({ chatId: "6092237879" });
+    expect(parsePrivateTelegramCommand({ message: { chat: { id: 6092237879, type: "private" }, text: "/app@TGAdOpsBot" } })).toEqual({ chatId: "6092237879", command: "app" });
+    expect(parsePrivateTelegramCommand({ message: { chat: { id: "6092237879", type: "private" }, text: "/help quick" } })).toEqual({ chatId: "6092237879", command: "help", args: "quick" });
+    expect(parsePrivateTelegramCommand({ message: { from: { id: 456 }, chat: { id: 6092237879, type: "private" }, text: "/channels 2" } })).toEqual({ chatId: "6092237879", command: "channels", args: "2", telegramUserId: "456" });
+    expect(parsePrivateTelegramCommand({ message: { from: { id: 456, is_bot: true }, chat: { id: 6092237879, type: "private" }, text: "/channels" } })).toBeNull();
+    expect(parsePrivateTelegramCommand({ message: { chat: { id: -100123, type: "supergroup" }, text: "/app" } })).toBeNull();
+    expect(parsePrivateTelegramCommand({ message: { chat: { id: 6092237879, type: "private" }, text: "hello /help" } })).toBeNull();
     expect(parseStartCommand({ message: { chat: { id: -100123, type: "supergroup" }, text: "/start" } })).toBeNull();
     expect(parseStartCommand({ message: { chat: { id: 6092237879, type: "private" }, text: "hello /start" } })).toBeNull();
   });
@@ -101,7 +107,7 @@ describe("Telegram Webhook", () => {
     globalThis.fetch = fetchStub;
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const payload = JSON.stringify({ update_id: 9800001, message: { text: "/start", chat: { id: 123456789, type: "private" } } });
-    const env = { TELEGRAM_WEBHOOK_SECRET: "expected", TELEGRAM_BOT_TOKEN: "test-token" } as never;
+    const env = { TELEGRAM_WEBHOOK_SECRET: "expected", TELEGRAM_BOT_TOKEN: "test-token", WEB_APP_ORIGIN: "https://telegram-ad-manager.pages.dev" } as never;
     const request = () => app.request("/webhooks/telegram", { method: "POST", headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "expected" }, body: payload }, env);
 
     try {
@@ -119,6 +125,134 @@ describe("Telegram Webhook", () => {
     } finally {
       globalThis.fetch = originalFetch;
       errorSpy.mockRestore();
+    }
+  });
+
+  it("replies to /app and /help once per accepted private update", async () => {
+    const originalFetch = globalThis.fetch;
+    const sent: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: sent.length } }), { status: 200 });
+    }) as typeof fetch;
+    const env = { TELEGRAM_WEBHOOK_SECRET: "expected", TELEGRAM_BOT_TOKEN: "test-token", WEB_APP_ORIGIN: "https://mini.example.test" } as never;
+    const request = (updateId: number, text: string) => app.request("/webhooks/telegram", { method: "POST", headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "expected" }, body: JSON.stringify({ update_id: updateId, message: { text, chat: { id: 321, type: "private" } } }) }, env);
+
+    try {
+      const appResponse = await request(9800002, "/app");
+      const helpResponse = await request(9800003, "/help@TGAdOpsBot");
+      const duplicateApp = await request(9800002, "/app");
+      expect(appResponse.status).toBe(200);
+      expect((await appResponse.json()).data.commandReplySent).toBe(true);
+      expect(helpResponse.status).toBe(200);
+      expect((await helpResponse.json()).data.commandReplySent).toBe(true);
+      expect((await duplicateApp.json()).data.duplicate).toBe(true);
+      expect(sent).toHaveLength(2);
+      expect(sent[0]).toMatchObject({ chat_id: "321", reply_markup: { inline_keyboard: [[{ text: "进入广告管理", web_app: { url: "https://mini.example.test" } }]] } });
+      expect(sent[1].text).toContain("/help");
+      expect(sent[1]).not.toHaveProperty("reply_markup");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("retries a transient production Bot data query and scopes the reply to the sender's selected workspace", async () => {
+    const originalFetch = globalThis.fetch;
+    const sent: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: sent.length } }), { status: 200 });
+    }) as typeof fetch;
+
+    const updates = new Map<number, { status: string; received_at: string }>();
+    const queryValues: Array<{ query: string; values: unknown[] }> = [];
+    let failMembershipRead = true;
+    const db = {
+      prepare(query: string) {
+        return {
+          bind(...values: unknown[]) {
+            queryValues.push({ query, values });
+            return {
+              async run() {
+                if (query.includes("INSERT OR IGNORE INTO telegram_updates")) {
+                  const updateId = Number(values[2]);
+                  if (updates.has(updateId)) return { meta: { changes: 0 } };
+                  updates.set(updateId, { status: "received", received_at: String(values[4]) });
+                  return { meta: { changes: 1 } };
+                }
+                if (query.includes("UPDATE telegram_updates SET processing_status = 'processed'")) {
+                  const update = updates.get(Number(values[0]));
+                  if (update) update.status = "processed";
+                }
+                if (query.includes("DELETE FROM telegram_updates")) updates.delete(Number(values[0]));
+                return { meta: { changes: 1 } };
+              },
+              async first<T>() {
+                if (query.includes("FROM telegram_updates")) return (updates.get(Number(values[0])) ?? null) as T | null;
+                return null;
+              },
+              async all<T>() {
+                if (query.includes("FROM users u")) {
+                  if (failMembershipRead) { failMembershipRead = false; throw new Error("simulated D1 unavailable"); }
+                  return { results: [
+                    { userId: "user-1", displayName: "Alice", tenantId: "tenant-1", tenantName: "Acme", workspaceId: "workspace-1", workspaceName: "Default", role: "viewer" },
+                    { userId: "user-1", displayName: "Alice", tenantId: "tenant-2", tenantName: "Second", workspaceId: "workspace-2", workspaceName: "Growth", role: "viewer" },
+                  ] as T[] };
+                }
+                if (query.includes("FROM telegram_channels c LEFT JOIN")) return { results: [{ id: "internal-channel", tenant_id: "tenant-2", workspace_id: "workspace-2", telegram_chat_id: "-100secret", title: "Growth News", username: "growth_news", status: "active", can_post: 1, can_pin: 0, can_delete: 0, last_verified_at: "2026-11-30T00:00:00.000Z" }] as T[] };
+                return { results: [] as T[] };
+              },
+            };
+          },
+        };
+      },
+    } as never;
+    const env = { DB: db, D1_SCHEMA_CONTRACT: "production-0009", TELEGRAM_BOT_IDENTITY_ID: "bot-1", TELEGRAM_WEBHOOK_SECRET: "expected", TELEGRAM_BOT_TOKEN: "test-token" } as never;
+    const payload = JSON.stringify({ update_id: 9800005, message: { from: { id: 456 }, text: "/channels 2", chat: { id: 456, type: "private" } } });
+    const request = () => app.request("/webhooks/telegram", { method: "POST", headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "expected" }, body: payload }, env);
+
+    try {
+      const transientFailure = await request();
+      expect(transientFailure.status).toBe(503);
+      expect((await transientFailure.json()).error.code).toBe("BOT_DATA_QUERY_UNAVAILABLE");
+      expect(sent).toHaveLength(0);
+
+      const retry = await request();
+      expect(retry.status).toBe(200);
+      expect((await retry.json()).data.commandReplySent).toBe(true);
+      expect(sent[0].chat_id).toBe("456");
+      expect(sent[0].text).toContain("Growth News (@growth_news) — 正常");
+      expect(sent[0].text).not.toContain("-100secret");
+      const membershipQuery = queryValues.find((entry) => entry.query.includes("FROM users u"));
+      expect(membershipQuery?.values).toEqual(["456"]);
+      const channelQuery = queryValues.find((entry) => entry.query.includes("FROM telegram_channels c LEFT JOIN"));
+      expect(channelQuery?.values).toEqual(["tenant-2", "workspace-2"]);
+      expect(updates.get(9800005)?.status).toBe("processed");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("releases /app update when WEB_APP_ORIGIN is missing so Telegram can retry", async () => {
+    const originalFetch = globalThis.fetch;
+    let sends = 0;
+    globalThis.fetch = (async () => {
+      sends += 1;
+      return new Response(JSON.stringify({ ok: true, result: { message_id: sends } }), { status: 200 });
+    }) as typeof fetch;
+    const payload = JSON.stringify({ update_id: 9800004, message: { text: "/app", chat: { id: 123456789, type: "private" } } });
+    const request = (origin?: string) => app.request("/webhooks/telegram", { method: "POST", headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "expected" }, body: payload }, { TELEGRAM_WEBHOOK_SECRET: "expected", TELEGRAM_BOT_TOKEN: "test-token", WEB_APP_ORIGIN: origin } as never);
+
+    try {
+      const missingConfig = await request();
+      const retried = await request("https://mini.example.test");
+      expect(missingConfig.status).toBe(503);
+      expect((await missingConfig.json()).error.code).toBe("WEB_APP_ORIGIN_NOT_CONFIGURED");
+      expect(retried.status).toBe(200);
+      expect((await retried.json()).data.commandReplySent).toBe(true);
+      expect(sends).toBe(1);
+    } finally {
+      globalThis.fetch = originalFetch;
     }
   });
 

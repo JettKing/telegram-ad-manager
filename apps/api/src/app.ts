@@ -22,6 +22,7 @@ import { enqueueCustomerNotification } from "./production-customer-notifications
 import { parseCheckoutInput, parseCheckoutReviewInput, SubscriptionRepository } from "./subscription.js";
 import { ProductionAdminRepository, writeProductionAudit } from "./production-admin.js";
 import { ProductionSubscriptionRepository } from "./production-subscription.js";
+import { renderTelegramDataCommand, type TelegramDataCommand } from "./telegram-bot-commands.js";
 import { isPlatformAdminTelegramId, issuePlatformAdminSession, readPlatformAdminSession, revokePlatformAdminSession, type PlatformAdminIdentity } from "./platform-admin-auth.js";
 
 export interface R2BucketLike {
@@ -87,22 +88,40 @@ function requiredTransitionPermission(to: OrderStatus): Permission | null {
 }
 
 export function parseStartCommand(value: unknown): { chatId: string; payload?: string } | null {
+  const command = parsePrivateTelegramCommand(value);
+  return command?.command === "start" ? { chatId: command.chatId, ...(command.args ? { payload: command.args } : {}) } : null;
+}
+
+export function parsePrivateTelegramCommand(value: unknown): { chatId: string; command: string; args?: string; telegramUserId?: string } | null {
   if (!value || typeof value !== "object") return null;
   const message = (value as Record<string, unknown>).message;
   if (!message || typeof message !== "object") return null;
   const messageRecord = message as Record<string, unknown>;
+  const from = messageRecord.from;
+  const fromRecord = from && typeof from === "object" ? from as Record<string, unknown> : null;
+  if (fromRecord?.is_bot === true) return null;
   const chat = messageRecord.chat;
   if (!chat || typeof chat !== "object") return null;
   const chatRecord = chat as Record<string, unknown>;
   if (chatRecord.type !== "private" || (typeof chatRecord.id !== "string" && typeof chatRecord.id !== "number")) return null;
   if (typeof messageRecord.text !== "string") return null;
-  const match = messageRecord.text.trim().match(/^\/start(?:@[A-Za-z0-9_]+)?(?:\s+([\s\S]*))?$/i);
+  const match = messageRecord.text.trim().match(/^\/([A-Za-z0-9_]{1,32})(?:@[A-Za-z0-9_]{1,32})?(?:\s+([\s\S]*))?$/);
   if (!match) return null;
-  return { chatId: String(chatRecord.id), ...(match[1]?.trim() ? { payload: match[1].trim() } : {}) };
+  const telegramUserId = fromRecord && (typeof fromRecord.id === "string" || typeof fromRecord.id === "number") ? String(fromRecord.id) : undefined;
+  return { chatId: String(chatRecord.id), command: match[1].toLowerCase(), ...(match[2]?.trim() ? { args: match[2].trim() } : {}), ...(telegramUserId ? { telegramUserId } : {}) };
 }
 
 const START_WELCOME_MESSAGE = "欢迎来到 TG Ad Manager！\n点击下方“进入广告管理”，开始绑定频道并管理你的 Telegram 广告。";
-const START_WELCOME_MARKUP = { inline_keyboard: [[{ text: "进入广告管理", web_app: { url: "https://telegram-ad-manager.pages.dev" } }]] };
+const BOT_HELP_MESSAGE = "TG Ad Manager 可用命令：\n/start — 欢迎信息与 Mini App 入口\n/app — 进入广告管理 Mini App\n/help — 查看帮助\n/channels [编号] — 查看工作空间频道\n/orders [编号] — 查看最近订单\n/media [编号] — 查看最近素材\n/plan [编号] — 查看订阅方案\n/account [页码] — 查看账号与工作空间\n\n有多个工作空间时先发送 /account 查看编号；列表每页显示 10 个，后续用 /account 2 翻页。查询命令附加对应编号，例如 /channels 12。订单金额、付款状态及付款/退款相关订单状态仅对具备 finance:read 权限的角色显示。";
+
+function miniAppReplyMarkup(origin: string | undefined): Record<string, unknown> | null {
+  if (!origin?.trim()) return null;
+  try {
+    const url = new URL(origin.trim());
+    if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
+    return { inline_keyboard: [[{ text: "进入广告管理", web_app: { url: url.origin } }]] };
+  } catch { return null; }
+}
 
 export function healthPayload(env: ApiBindings = defaultRuntimeEnv()): HealthPayload {
   const current = runtimeEnv(env);
@@ -1017,21 +1036,53 @@ app.post("/webhooks/telegram", async (context) => {
     if (result.busy) return context.json(failure("WEBHOOK_UPDATE_IN_PROGRESS", "相同 update 正在处理或等待回收，请 Telegram 稍后重试", requestId(context)), 503);
     let media: MediaIngestResult | { handled: false; reason: "duplicate_update" } = { handled: false, reason: result.duplicate ? "duplicate_update" : "scope_not_found" };
     let welcomeSent = false;
+    let commandReplySent = false;
     try {
       if (result.accepted && env.DB && env.TELEGRAM_BOT_IDENTITY_ID) media = await mediaRepository(env.DB, env).ingest(env.TELEGRAM_BOT_IDENTITY_ID, body);
-      const start = result.accepted ? parseStartCommand(body) : null;
-      if (start) {
+      const command = result.accepted ? parsePrivateTelegramCommand(body) : null;
+      const dataCommand = command && ["channels", "orders", "media", "plan", "account"].includes(command.command) ? command.command as TelegramDataCommand : null;
+      if (command && (["start", "app", "help"].includes(command.command) || dataCommand !== null)) {
         if (!env.TELEGRAM_BOT_TOKEN) {
           if (result.accepted) await store.release(update.update_id);
-          return context.json(failure("TELEGRAM_BOT_NOT_CONFIGURED", "Bot 欢迎消息依赖尚未配置", requestId(context)), 503);
+          return context.json(failure("TELEGRAM_BOT_NOT_CONFIGURED", "Bot 回复依赖尚未配置", requestId(context)), 503);
+        }
+        const isHelp = command.command === "help";
+        const needsAppMarkup = command.command === "start" || command.command === "app";
+        const replyMarkup = needsAppMarkup ? miniAppReplyMarkup(env.WEB_APP_ORIGIN) : undefined;
+        if (needsAppMarkup && !replyMarkup) {
+          if (result.accepted) await store.release(update.update_id);
+          return context.json(failure("WEB_APP_ORIGIN_NOT_CONFIGURED", "Bot Mini App 地址未配置为有效 HTTPS origin", requestId(context)), 503);
+        }
+        let replyText = isHelp ? BOT_HELP_MESSAGE : START_WELCOME_MESSAGE;
+        let dataQueryUnavailable = false;
+        if (dataCommand) {
+          if (!env.DB || !productionContract(env)) dataQueryUnavailable = true;
+          else if (!command.telegramUserId) replyText = "无法确认 Telegram 账号。请在与 Bot 的私聊中重新发送命令。";
+          else {
+            try { replyText = await renderTelegramDataCommand(env.DB, dataCommand, command.telegramUserId, command.args); }
+            catch (error) {
+              console.error("telegram_bot_data_command_failed", { updateId: update.update_id, command: dataCommand, errorName: error instanceof Error ? error.name : "unknown" });
+              dataQueryUnavailable = true;
+            }
+          }
+        }
+        if (dataQueryUnavailable) {
+          if (result.accepted) await store.release(update.update_id);
+          return context.json(failure("BOT_DATA_QUERY_UNAVAILABLE", "数据查询暂时不可用，请 Telegram 稍后重试", requestId(context)), 503);
         }
         try {
-          await new TelegramBotApiClient(env.TELEGRAM_BOT_TOKEN, fetch, env.TELEGRAM_API_BASE_URL ?? "https://api.telegram.org").sendMessage(start.chatId, START_WELCOME_MESSAGE, { reply_markup: START_WELCOME_MARKUP });
-          welcomeSent = true;
+          await new TelegramBotApiClient(env.TELEGRAM_BOT_TOKEN, fetch, env.TELEGRAM_API_BASE_URL ?? "https://api.telegram.org").sendMessage(
+            command.chatId,
+            replyText,
+            replyMarkup ? { reply_markup: replyMarkup } : undefined,
+          );
+          commandReplySent = true;
+          welcomeSent = command.command === "start";
         } catch (error) {
-          console.error("telegram_start_welcome_failed", { updateId: update.update_id, message: error instanceof Error ? error.message : "unknown" });
+          console.error(`telegram_${command.command}_reply_failed`, { updateId: update.update_id, message: error instanceof Error ? error.message : "unknown" });
           if (result.accepted) await store.release(update.update_id);
-          return context.json(failure("TELEGRAM_START_REPLY_FAILED", "Bot 欢迎消息暂时发送失败，请 Telegram 稍后重试", requestId(context)), 503);
+          const errorCode = command.command === "start" ? "TELEGRAM_START_REPLY_FAILED" : "TELEGRAM_COMMAND_REPLY_FAILED";
+          return context.json(failure(errorCode, "Bot 回复暂时发送失败，请 Telegram 稍后重试", requestId(context)), 503);
         }
       }
       if (result.accepted) await store.complete(update.update_id, new Date().toISOString());
@@ -1039,7 +1090,7 @@ app.post("/webhooks/telegram", async (context) => {
       if (result.accepted) await store.release(update.update_id);
       throw error;
     }
-    return context.json(success({ received: true, accepted: result.accepted, duplicate: result.duplicate, updateId: update.update_id, media, welcomeSent }, requestId(context)));
+    return context.json(success({ received: true, accepted: result.accepted, duplicate: result.duplicate, updateId: update.update_id, media, welcomeSent, commandReplySent }, requestId(context)));
   }
   catch (error) { console.error("telegram_webhook_persistence_error", { updateId: update.update_id, message: error instanceof Error ? error.message : "unknown" }); return context.json(failure("WEBHOOK_PERSISTENCE_FAILED", "Webhook 暂时无法持久化", requestId(context)), 503); }
 });
