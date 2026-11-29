@@ -6,6 +6,7 @@ import { ProductionPaymentRepository } from "../apps/api/src/production-payments
 import { ProductionSubscriptionRepository } from "../apps/api/src/production-subscription.js";
 import { ProductionBusinessRepository } from "../apps/api/src/production-business.js";
 import { ProductionChannelRepository } from "../apps/api/src/production-channels.js";
+import { ProductionAdminRepository } from "../apps/api/src/production-admin.js";
 import type { D1Like } from "@tg-ad-manager/telegram";
 
 type SqliteStatement = ReturnType<DatabaseSync["prepare"]>;
@@ -34,11 +35,16 @@ class SqliteD1 {
   }
 }
 
+function applyWorkspaceSaasMigrations(database: DatabaseSync) {
+  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql"]) {
+    database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
+  }
+}
+
 function testWorkspaceSubscriptionSchema() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = ON");
-  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0020_workspace_subscriptions.sql"), "utf8"));
-  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0021_saas_financial_ledger.sql"), "utf8"));
+  applyWorkspaceSaasMigrations(database);
   const plans = database.prepare("SELECT code FROM saas_subscription_plans ORDER BY code").all() as Array<{ code: string }>;
   assert.deepEqual(plans.map((plan) => plan.code), ["business", "free", "pro"]);
   const prices = database.prepare("SELECT billing_period, amount_minor FROM saas_subscription_prices WHERE plan_id = 'saas-pro-v1' ORDER BY amount_minor").all() as Array<{ billing_period: string; amount_minor: number }>;
@@ -61,8 +67,7 @@ function testWorkspaceSubscriptionSchema() {
 async function testProductionSubscriptionLifecycle() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = ON");
-  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0020_workspace_subscriptions.sql"), "utf8"));
-  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0021_saas_financial_ledger.sql"), "utf8"));
+  applyWorkspaceSaasMigrations(database);
   const repo = new ProductionSubscriptionRepository(new SqliteD1(database) as unknown as D1Like);
   const now = new Date("2026-11-30T00:00:00.000Z");
   const scope = { tenantId: "tenant-a", workspaceId: "workspace-a" };
@@ -125,8 +130,7 @@ async function testProductionSubscriptionLifecycle() {
 async function testAtomicProductionOrderQuota() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = ON");
-  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0020_workspace_subscriptions.sql"), "utf8"));
-  database.exec(readFileSync(resolve(process.cwd(), "apps/api/production-migrations/active/0021_saas_financial_ledger.sql"), "utf8"));
+  applyWorkspaceSaasMigrations(database);
   database.exec(`
     CREATE TABLE ad_customers (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, status TEXT, display_name TEXT);
     CREATE TABLE ad_packages (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, name TEXT, price_minor INTEGER, currency TEXT, currency_scale INTEGER, network TEXT, status TEXT);
@@ -172,6 +176,47 @@ async function testAtomicChannelQuota() {
   assert.equal((database.prepare("SELECT COUNT(*) AS count FROM telegram_channels WHERE tenant_id = 'tenant-c' AND workspace_id = 'workspace-c' AND status = 'active'").get() as { count: number }).count, 1);
   assert.equal((database.prepare("SELECT title FROM telegram_channels WHERE id = ?").get(refreshed.channelId) as { title: string }).title, "updated");
   assert.equal((database.prepare("SELECT COUNT(*) AS count FROM telegram_channel_permissions").get() as { count: number }).count, 1);
+  database.close();
+}
+
+async function testWorkspaceMemberInvitations() {
+  const database = new DatabaseSync(":memory:");
+  applyWorkspaceSaasMigrations(database);
+  database.exec(`
+    CREATE TABLE users (id TEXT PRIMARY KEY, telegram_user_id TEXT UNIQUE NOT NULL, display_name TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE tenant_members (tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, user_id));
+    CREATE TABLE workspace_members (tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, workspace_id, user_id));
+    CREATE TABLE audit_logs (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, actor_user_id TEXT, actor_type TEXT, action TEXT, object_type TEXT, object_id TEXT, before_summary TEXT, after_summary TEXT, source TEXT, result TEXT, created_at TEXT);
+    INSERT INTO users VALUES ('owner-1', '111', 'Owner', 1);
+    INSERT INTO tenant_members VALUES ('tenant-members', 'owner-1', 'owner', 'active', '2026-11-30', '2026-11-30');
+    INSERT INTO workspace_members VALUES ('tenant-members', 'workspace-members', 'owner-1', 'owner', 'active', '2026-11-30', '2026-11-30');
+  `);
+  const d1 = new SqliteD1(database);
+  const subscriptions = new ProductionSubscriptionRepository(d1 as unknown as D1Like);
+  const scope = { tenantId: "tenant-members", workspaceId: "workspace-members" };
+  const now = new Date("2026-11-30T00:00:00.000Z");
+  const free = await subscriptions.ensureFreeSubscription(scope, now);
+  database.prepare("UPDATE workspace_subscriptions SET plan_id = 'saas-pro-v1' WHERE id = ?").run(free.id);
+  const maxMembers = await subscriptions.resourceLimit(scope, "max_members", now);
+  assert.equal(maxMembers, 3);
+  const admin = new ProductionAdminRepository(d1 as unknown as D1Like);
+  const first = await admin.createMemberInvitation(scope, "owner-1", "owner", "222", "viewer", maxMembers, now.toISOString());
+  const second = await admin.createMemberInvitation(scope, "owner-1", "owner", "333", "editor", maxMembers, now.toISOString());
+  await assert.rejects(() => admin.createMemberInvitation(scope, "owner-1", "owner", "444", "viewer", maxMembers, now.toISOString()), { code: "ENTITLEMENT_LIMIT_REACHED" });
+  assert.equal((await admin.listMemberInvitations(scope, now.toISOString())).length, 2);
+  database.exec("INSERT INTO users VALUES ('invitee-1', '222', 'Invitee One', 1), ('invitee-2', '333', 'Invitee Two', 1);");
+  await assert.rejects(() => admin.acceptMemberInvitation(first.invitationId, "999", "invitee-1", maxMembers, now.toISOString()), { code: "MEMBER_INVITATION_NOT_FOUND" });
+  database.exec("CREATE TRIGGER reject_member_accept_audit BEFORE INSERT ON audit_logs WHEN NEW.action = 'member.invitation_accepted' BEGIN SELECT RAISE(ABORT, 'simulated member audit failure'); END;");
+  await assert.rejects(() => admin.acceptMemberInvitation(first.invitationId, "222", "invitee-1", maxMembers, now.toISOString()));
+  assert.equal((database.prepare("SELECT status FROM workspace_member_invitations WHERE id = ?").get(first.invitationId) as { status: string }).status, "pending");
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM workspace_members WHERE tenant_id = 'tenant-members' AND workspace_id = 'workspace-members' AND status = 'active'").get() as { count: number }).count, 1);
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM tenant_members WHERE tenant_id = 'tenant-members' AND user_id = 'invitee-1'").get() as { count: number }).count, 0);
+  database.exec("DROP TRIGGER reject_member_accept_audit;");
+  assert.deepEqual(await admin.acceptMemberInvitation(first.invitationId, "222", "invitee-1", maxMembers, now.toISOString()), { accepted: true, workspaceId: scope.workspaceId, tenantId: scope.tenantId });
+  await admin.acceptMemberInvitation(second.invitationId, "333", "invitee-2", maxMembers, now.toISOString());
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM workspace_members WHERE tenant_id = 'tenant-members' AND workspace_id = 'workspace-members' AND status = 'active'").get() as { count: number }).count, 3);
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action IN ('member.invitation_created', 'member.invitation_accepted')").get() as { count: number }).count, 4);
+  await assert.rejects(() => admin.createMemberInvitation(scope, "owner-1", "owner", "555", "viewer", maxMembers, now.toISOString()), { code: "ENTITLEMENT_LIMIT_REACHED" });
   database.close();
 }
 
@@ -236,6 +281,7 @@ async function main() {
   await testProductionSubscriptionLifecycle();
   await testAtomicProductionOrderQuota();
   await testAtomicChannelQuota();
+  await testWorkspaceMemberInvitations();
   {
     const { database } = sqliteFixture();
     const legacy = database.prepare("SELECT disbursed_by, disbursed_at, disbursement_legacy_inferred FROM ad_order_refunds WHERE id = 'legacy-refund'").get() as Record<string, unknown>;

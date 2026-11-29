@@ -297,10 +297,42 @@ app.get("/api/v1/workspace/members", requireAuth("workspace:manage"), async (con
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
+app.get("/api/v1/workspace/member-invitations", requireAuth("workspace:manage"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("MEMBERS_NOT_CONFIGURED", "生产成员管理上下文尚未配置", requestId(context)), 503);
+  try { return context.json(success({ invitations: await new ProductionAdminRepository(env.DB).listMemberInvitations({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, new Date().toISOString()) }, requestId(context))); }
+  catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.post("/api/v1/workspace/member-invitations", requireAuth("workspace:manage"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("MEMBERS_NOT_CONFIGURED", "生产成员管理上下文尚未配置", requestId(context)), 503);
+  try {
+    const body = await context.req.json() as Record<string, unknown>;
+    if (typeof body.telegramUserId !== "string" || typeof body.role !== "string") throw new BusinessValidationError("INVALID_MEMBER_INVITATION", "请提供 Telegram 用户 ID 和成员角色");
+    const now = new Date(); const scope = { tenantId: auth.tenantId, workspaceId: auth.workspaceId };
+    const maxMembers = await new ProductionSubscriptionRepository(env.DB).resourceLimit(scope, "max_members", now);
+    const invitation = await new ProductionAdminRepository(env.DB).createMemberInvitation(scope, auth.userId, auth.role, body.telegramUserId.trim(), body.role as "owner" | "admin" | "manager" | "editor" | "finance" | "viewer", maxMembers, now.toISOString());
+    return context.json(success(invitation, requestId(context)), 201);
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.post("/api/v1/workspace/member-invitations/:invitationId/accept", requireAuth("workspace:read"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("MEMBERS_NOT_CONFIGURED", "生产成员管理上下文尚未配置", requestId(context)), 503);
+  try {
+    const repository = new ProductionAdminRepository(env.DB); const invitationId = context.req.param("invitationId");
+    const target = await repository.invitationTarget(invitationId, auth.telegramUserId);
+    if (!target) throw new BusinessValidationError("MEMBER_INVITATION_NOT_FOUND", "成员邀请不存在或不属于当前 Telegram 用户");
+    const maxMembers = await new ProductionSubscriptionRepository(env.DB).resourceLimit(target, "max_members");
+    return context.json(success(await repository.acceptMemberInvitation(invitationId, auth.telegramUserId, auth.userId, maxMembers, new Date().toISOString()), requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
 app.patch("/api/v1/workspace/members/:userId", requireAuth("workspace:manage"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("MEMBERS_NOT_CONFIGURED", "生产成员管理上下文尚未配置", requestId(context)), 503);
-  try { const body = await context.req.json() as Record<string, unknown>; const role = body.role === undefined ? undefined : String(body.role) as "owner" | "admin" | "manager" | "editor" | "finance" | "viewer"; const status = body.status === undefined ? undefined : String(body.status) as "active" | "suspended"; const now = new Date().toISOString(); const result = await new ProductionAdminRepository(env.DB).updateMember({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId, auth.role, context.req.param("userId"), role, status, now); await writeProductionAudit(env.DB, { tenantId: auth.tenantId, workspaceId: auth.workspaceId, actorUserId: auth.userId, action: "member.updated", entityType: "workspace_member", entityId: context.req.param("userId"), before: result.before, after: result.after, createdAt: now }); return context.json(success({ updated: result.updated }, requestId(context))); }
+  try { const body = await context.req.json() as Record<string, unknown>; const role = body.role === undefined ? undefined : String(body.role) as "owner" | "admin" | "manager" | "editor" | "finance" | "viewer"; const status = body.status === undefined ? undefined : String(body.status) as "active" | "suspended"; const now = new Date().toISOString(); const scope = { tenantId: auth.tenantId, workspaceId: auth.workspaceId }; const maxMembers = status === "active" ? await new ProductionSubscriptionRepository(env.DB).resourceLimit(scope, "max_members") : undefined; const result = await new ProductionAdminRepository(env.DB).updateMember(scope, auth.userId, auth.role, context.req.param("userId"), role, status, now, maxMembers); await writeProductionAudit(env.DB, { tenantId: auth.tenantId, workspaceId: auth.workspaceId, actorUserId: auth.userId, action: "member.updated", entityType: "workspace_member", entityId: context.req.param("userId"), before: result.before, after: result.after, createdAt: now }); return context.json(success({ updated: result.updated }, requestId(context))); }
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
