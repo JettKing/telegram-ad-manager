@@ -301,7 +301,6 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .page-heading > div:first-child { min-width: 0; flex: 1; }
   h1 { font-size: 28px; }
   .page-heading p { font-size: 11px; line-height: 1.5; }
-  .page-heading p.subscription-page-subtitle { font-size: 9px; }
   .toolbar-action-button { min-width: 42px; min-height: 42px; padding: 8px 10px; font-size: 0; }
   .toolbar-action-button svg { width: 17px; height: 17px; }
   .metric-grid { gap: 9px; }
