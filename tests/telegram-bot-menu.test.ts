@@ -10,7 +10,7 @@ describe("Telegram Bot command menu", () => {
     expect(url.toString()).toBe("https://api.telegram.org/bot123456:secret/setMyCommands");
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual({ commands: TELEGRAM_BOT_COMMANDS, scope: { type: "all_private_chats" } });
-    expect(TELEGRAM_BOT_COMMANDS.map((entry) => entry.command)).toEqual(["start", "app", "admin", "help", "channels", "orders", "media", "plan", "account"]);
+    expect(TELEGRAM_BOT_COMMANDS.map((entry) => entry.command)).toEqual(["start", "app", "help", "channels", "orders", "media", "plan", "account"]);
   });
 
   it("fails closed for an empty token, HTTP error, and Telegram API rejection", async () => {

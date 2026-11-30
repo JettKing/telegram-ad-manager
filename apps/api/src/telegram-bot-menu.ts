@@ -1,7 +1,6 @@
 export const TELEGRAM_BOT_COMMANDS = [
   { command: "start", description: "开始使用 TG Ad Manager" },
   { command: "app", description: "打开广告管理 Mini App" },
-  { command: "admin", description: "打开平台管理（仅授权管理员）" },
   { command: "help", description: "查看功能帮助" },
   { command: "channels", description: "查看工作空间频道" },
   { command: "orders", description: "查看最近广告订单" },
