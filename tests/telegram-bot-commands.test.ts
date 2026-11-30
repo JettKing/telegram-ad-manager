@@ -153,7 +153,7 @@ describe("Telegram Bot data commands", () => {
     const { db } = fakeDb([]);
     const reply = await renderTelegramDataCommand(db, "channels", "123456789");
     expect(reply).toContain("尚未关联可用工作空间");
-    expect(reply).toContain("/app");
+    expect(reply).toContain("Open");
   });
 
   it("distinguishes an empty scoped channel list from a D1 query failure", async () => {

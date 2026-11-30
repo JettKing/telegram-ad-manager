@@ -82,7 +82,7 @@ function multiWorkspaceHint(command: TelegramDataCommand): string {
 }
 
 function resolveWorkspace(command: TelegramDataCommand, args: string | undefined, workspaces: BotWorkspaceRow[]): { workspace?: ScopedWorkspace; message?: string } {
-  if (!workspaces.length) return { message: "此 Telegram 账号尚未关联可用工作空间。请先发送 /app 登录并完成账号关联。" };
+  if (!workspaces.length) return { message: "此 Telegram 账号尚未关联可用工作空间。请点击输入框旁的 Open 菜单按钮打开后台并完成账号关联。" };
   const argument = args?.trim();
   if (!argument && workspaces.length === 1) return { workspace: workspaces[0] };
   if (!argument) return { message: multiWorkspaceHint(command) };
@@ -98,7 +98,7 @@ function permissionDenied(command: TelegramDataCommand): string {
 
 async function listAccount(db: D1Like, telegramUserId: string, args?: string): Promise<string> {
   const workspaces = await listBotWorkspaces(db, telegramUserId);
-  if (!workspaces.length) return "此 Telegram 账号尚未关联可用工作空间。请发送 /app 登录并完成账号关联。";
+  if (!workspaces.length) return "此 Telegram 账号尚未关联可用工作空间。请点击输入框旁的 Open 菜单按钮打开后台并完成账号关联。";
   const rawPage = args?.trim();
   if (rawPage && !/^[1-9][0-9]{0,5}$/.test(rawPage)) return "页码无效。请发送 /account 或 /account <页码> 查看工作空间。";
   const page = rawPage ? Number(rawPage) : 1;

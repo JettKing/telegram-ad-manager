@@ -131,7 +131,7 @@ describe("Telegram Webhook", () => {
     }
   });
 
-  it("replies to /app and /help once per accepted private update", async () => {
+  it("ignores retired /app and replies to /help once per accepted private update", async () => {
     const originalFetch = globalThis.fetch;
     const sent: Array<Record<string, unknown>> = [];
     globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
@@ -146,15 +146,13 @@ describe("Telegram Webhook", () => {
       const helpResponse = await request(9800003, "/help@TGAdOpsBot");
       const duplicateApp = await request(9800002, "/app");
       expect(appResponse.status).toBe(200);
-      expect((await appResponse.json()).data.commandReplySent).toBe(true);
+      expect((await appResponse.json()).data.commandReplySent).toBe(false);
       expect(helpResponse.status).toBe(200);
       expect((await helpResponse.json()).data.commandReplySent).toBe(true);
       expect((await duplicateApp.json()).data.duplicate).toBe(true);
-      expect(sent).toHaveLength(2);
-      expect(sent[0]).toMatchObject({ chat_id: "321" });
+      expect(sent).toHaveLength(1);
+      expect(sent[0].text).toContain("/help");
       expect(sent[0]).not.toHaveProperty("reply_markup");
-      expect(sent[1].text).toContain("/help");
-      expect(sent[1]).not.toHaveProperty("reply_markup");
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -250,7 +248,7 @@ describe("Telegram Webhook", () => {
     }
   });
 
-  it("replies to /app without requiring WEB_APP_ORIGIN", async () => {
+  it("ignores retired /app without requiring WEB_APP_ORIGIN", async () => {
     const originalFetch = globalThis.fetch;
     let sends = 0;
     globalThis.fetch = (async () => {
@@ -263,8 +261,8 @@ describe("Telegram Webhook", () => {
     try {
       const response = await request();
       expect(response.status).toBe(200);
-      expect((await response.json()).data.commandReplySent).toBe(true);
-      expect(sends).toBe(1);
+      expect((await response.json()).data.commandReplySent).toBe(false);
+      expect(sends).toBe(0);
     } finally {
       globalThis.fetch = originalFetch;
     }

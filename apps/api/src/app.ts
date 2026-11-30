@@ -112,8 +112,8 @@ export function parsePrivateTelegramCommand(value: unknown): { chatId: string; c
   return { chatId: String(chatRecord.id), command: match[1].toLowerCase(), ...(match[2]?.trim() ? { args: match[2].trim() } : {}), ...(telegramUserId ? { telegramUserId } : {}) };
 }
 
-const START_WELCOME_MESSAGE = "欢迎使用 TG Ad Manager！\n这里可以管理 Telegram 广告频道、客户、套餐、订单和发布流程。\n发送 /app 打开广告管理后台。";
-const BOT_HELP_MESSAGE = "TG Ad Manager 可用命令：\n/start — 查看欢迎信息\n/app — 打开广告管理 Mini App\n/help — 查看帮助\n/channels [编号] — 查看工作空间频道\n/orders [编号] — 查看最近广告订单\n/media [编号] — 查看最近广告素材\n/plan [编号] — 查看订阅方案\n/account [页码] — 查看账号与工作空间\n\n有多个工作空间时先发送 /account 查看编号；列表每页显示 10 个，后续用 /account 2 翻页。查询命令附加对应编号，例如 /channels 12。订单金额、付款状态及付款/退款相关订单状态仅对具备 finance:read 权限的角色显示。";
+const START_WELCOME_MESSAGE = "欢迎使用 TG Ad Manager！\n这里可以管理 Telegram 广告频道、客户、套餐、订单和发布流程。\n点击输入框旁的 Open 菜单按钮打开广告管理后台。";
+const BOT_HELP_MESSAGE = "TG Ad Manager 可用命令：\n/start — 查看欢迎信息\n/help — 查看帮助\n/channels [编号] — 查看工作空间频道\n/orders [编号] — 查看最近广告订单\n/media [编号] — 查看最近广告素材\n/plan [编号] — 查看订阅方案\n/account [页码] — 查看账号与工作空间\n\n点击输入框旁的 Open 菜单按钮打开广告管理 Mini App。有多个工作空间时先发送 /account 查看编号；列表每页显示 10 个，后续用 /account 2 翻页。查询命令附加对应编号，例如 /channels 12。订单金额、付款状态及付款/退款相关订单状态仅对具备 finance:read 权限的角色显示。";
 
 export function healthPayload(env: ApiBindings = defaultRuntimeEnv()): HealthPayload {
   const current = runtimeEnv(env);
@@ -141,7 +141,7 @@ function failure(code: string, message: string, requestId?: string, details?: Re
 
 function telegramAuthMessage(reason: string | undefined): string {
   return ({
-    missing: "缺少 Telegram initData，请发送 /app 或点击 Open 按钮打开 Mini App",
+    missing: "缺少 Telegram initData，请点击输入框旁的 Open 按钮打开 Mini App",
     invalid_format: "Telegram 登录数据格式无效，请关闭 Mini App 后从 Bot 重新打开",
     invalid_signature: "Telegram 登录签名无效，请从 @TGAdOpsBot 重新打开 Mini App",
     expired: "Telegram 登录已过期，请关闭 Mini App 后重新打开",
@@ -1111,7 +1111,7 @@ app.post("/webhooks/telegram", async (context) => {
       if (result.accepted && env.DB && env.TELEGRAM_BOT_IDENTITY_ID) media = await mediaRepository(env.DB, env).ingest(env.TELEGRAM_BOT_IDENTITY_ID, body);
       const command = result.accepted ? parsePrivateTelegramCommand(body) : null;
       const dataCommand = command && ["channels", "orders", "media", "plan", "account"].includes(command.command) ? command.command as TelegramDataCommand : null;
-      if (command && (["start", "app", "help"].includes(command.command) || dataCommand !== null)) {
+      if (command && (["start", "help"].includes(command.command) || dataCommand !== null)) {
         if (!env.TELEGRAM_BOT_TOKEN) {
           if (result.accepted) await store.release(update.update_id);
           return context.json(failure("TELEGRAM_BOT_NOT_CONFIGURED", "Bot 回复依赖尚未配置", requestId(context)), 503);
