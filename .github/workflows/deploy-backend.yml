@@ -102,4 +102,5 @@ jobs:
       - name: Register Telegram Bot private-chat command menu
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          WEB_APP_ORIGIN: https://telegram-ad-manager.pages.dev
         run: pnpm exec tsx scripts/register-telegram-bot-commands.ts
