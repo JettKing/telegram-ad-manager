@@ -98,3 +98,8 @@ jobs:
           EXPECTED_TELEGRAM_BOT_USERNAME: TGAdOpsBot
           EXPECTED_TELEGRAM_BOT_ID: "8600658922"
         run: pnpm exec tsx scripts/verify-telegram-bot.ts
+
+      - name: Register Telegram Bot private-chat command menu
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: pnpm exec tsx scripts/register-telegram-bot-commands.ts
