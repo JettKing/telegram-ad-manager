@@ -15,7 +15,7 @@ const identity: ProvisionedIdentity = {
   role: "owner",
 };
 
-function createDb(activationChanges = 1) {
+function createDb(activationChanges = 1, quotaChanges = 1) {
   const statements: string[] = [];
   const db = {
     prepare(query: string) {
@@ -31,6 +31,7 @@ function createDb(activationChanges = 1) {
               return null;
             },
             async run() {
+              if (query.includes("payment_proof_upload_rate_limits")) return { meta: { changes: quotaChanges } };
               if (query.includes("UPDATE payment_proof_uploads SET status = 'ready'")) return { meta: { changes: activationChanges } };
               return { meta: { changes: 1 } };
             },
@@ -42,8 +43,8 @@ function createDb(activationChanges = 1) {
   return { db, statements };
 }
 
-async function submitUpload(options: { activationChanges?: number; failPut?: boolean } = {}) {
-  const { db, statements } = createDb(options.activationChanges);
+async function submitUpload(options: { activationChanges?: number; quotaChanges?: number; failPut?: boolean; bytes?: Uint8Array } = {}) {
+  const { db, statements } = createDb(options.activationChanges, options.quotaChanges);
   const token = (await issueProductionPlatformSession(db, identity, "session-secret")).token;
   const events: string[] = [];
   const bucket = {
@@ -52,13 +53,13 @@ async function submitUpload(options: { activationChanges?: number; failPut?: boo
     async delete() { events.push("delete"); },
   };
   const form = new FormData();
-  form.append("file", new Blob(["proof"], { type: "image/png" }), "proof.png");
+  form.append("file", new Blob([options.bytes ?? new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], { type: "image/png" }), "proof.png");
   const response = await app.request("/api/v1/payments/proofs/upload", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body: form,
   }, {
-    DB: db, D1_SCHEMA_CONTRACT: "production-0024", SESSION_SECRET: "session-secret", R2_BUCKET: bucket,
+    DB: db, D1_SCHEMA_CONTRACT: "production-0025", SESSION_SECRET: "session-secret", R2_BUCKET: bucket,
   } as never);
   return { response, events, statements };
 }
@@ -82,5 +83,20 @@ describe("payment proof upload compensation", () => {
     const { response, events } = await submitUpload({ failPut: true });
     expect(response.status).toBe(503);
     expect(events).toEqual(["put", "delete"]);
+  });
+
+  it("rejects a file whose bytes do not match its declared MIME type", async () => {
+    const { response, events } = await submitUpload({ bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]) });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ ok: false, error: { code: "PAYMENT_PROOF_CONTENT_INVALID" } });
+    expect(events).toEqual([]);
+  });
+
+  it("returns 429 when the D1-backed upload window is exhausted", async () => {
+    const { response, events } = await submitUpload({ quotaChanges: 0 });
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("600");
+    expect(await response.json()).toMatchObject({ ok: false, error: { code: "PAYMENT_PROOF_UPLOAD_RATE_LIMITED" } });
+    expect(events).toEqual([]);
   });
 });

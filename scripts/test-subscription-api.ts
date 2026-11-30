@@ -40,7 +40,7 @@ const MEMBER: ProvisionedIdentity = { userId: "member-1", telegramUserId: "222",
 function setup() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = OFF");
-  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0024_platform_admin_sessions.sql"]) {
+  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0024_platform_admin_sessions.sql", "0025_payment_proof_rate_limits.sql"]) {
     database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
   }
   database.exec(`
@@ -78,7 +78,7 @@ function setup() {
     database,
     proofObjects,
     db: d1 as unknown as D1Like,
-    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, TELEGRAM_BOT_TOKEN: BOT_TOKEN, D1_SCHEMA_CONTRACT: "production-0024", PLATFORM_ADMIN_TELEGRAM_IDS: "111", R2_BUCKET: r2 },
+    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, TELEGRAM_BOT_TOKEN: BOT_TOKEN, D1_SCHEMA_CONTRACT: "production-0025", PLATFORM_ADMIN_TELEGRAM_IDS: "111", R2_BUCKET: r2 },
   };
 }
 async function token(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {
@@ -157,14 +157,14 @@ async function testProductionSubscriptionRoutes() {
   assert.equal(memberCheckout.status, 202);
   const memberCheckoutId = (await responseData(memberCheckout)).data?.requestId as string;
   const proofForm = new FormData();
-  proofForm.append("file", new Blob(["private receipt"], { type: "image/png" }), "receipt.png");
+  proofForm.append("file", new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), "private receipt"], { type: "image/png" }), "receipt.png");
   proofForm.append("paymentReference", "BANK-TX-2026-001");
   const proofUpload = await app.request(`/api/v1/subscription/checkouts/${checkoutData.requestId}/proof`, { method: "POST", headers: { Authorization: `Bearer ${ownerToken}` }, body: proofForm }, f.env);
   assert.equal(proofUpload.status, 201);
   assert.equal((await responseData(proofUpload)).data?.hasProof, true);
   const beforeCrossScope = f.proofObjects.size;
   const crossScopeProof = new FormData();
-  crossScopeProof.append("file", new Blob(["other tenant"], { type: "image/png" }), "other.png");
+  crossScopeProof.append("file", new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), "other tenant"], { type: "image/png" }), "other.png");
   const crossScopeUpload = await app.request(`/api/v1/subscription/checkouts/${checkoutData.requestId}/proof`, { method: "POST", headers: { Authorization: `Bearer ${memberToken}` }, body: crossScopeProof }, f.env);
   assert.equal(crossScopeUpload.status, 404);
   assert.equal(f.proofObjects.size, beforeCrossScope);
@@ -183,7 +183,7 @@ async function testProductionSubscriptionRoutes() {
   assert.equal(adminPreview.status, 200);
   assert.equal(adminPreview.headers.get("cache-control"), "private, no-store");
   assert.equal(adminPreview.headers.get("content-type"), "image/png");
-  assert.equal(await adminPreview.text(), "private receipt");
+  assert.ok((await adminPreview.text()).includes("private receipt"));
   const invalidQueueStatus = await app.request("/api/v1/admin/subscriptions/checkouts?status=paid", { headers: adminHeaders }, f.env);
   assert.equal(invalidQueueStatus.status, 400);
   assert.equal((await responseData(invalidQueueStatus)).error?.code, "INVALID_CHECKOUT_QUEUE_STATUS");
@@ -205,7 +205,7 @@ async function testProductionSubscriptionRoutes() {
   assert.equal(secondReview.status, 409);
   const existingProofCount = f.proofObjects.size;
   const lateProof = new FormData();
-  lateProof.append("file", new Blob(["late upload"], { type: "image/png" }), "late.png");
+  lateProof.append("file", new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), "late upload"], { type: "image/png" }), "late.png");
   const lateProofUpload = await app.request(`/api/v1/subscription/checkouts/${checkoutData.requestId}/proof`, { method: "POST", headers: { Authorization: `Bearer ${ownerToken}` }, body: lateProof }, f.env);
   assert.equal(lateProofUpload.status, 409);
   assert.equal(f.proofObjects.size, existingProofCount);
@@ -258,7 +258,7 @@ async function testCheckoutProofAuditFailureCompensation() {
   f.database.exec(`CREATE TRIGGER fail_saas_proof_audit BEFORE INSERT ON saas_platform_audit_events
     WHEN NEW.action = 'subscription.checkout_proof_uploaded' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END;`);
   const form = new FormData();
-  form.append("file", new Blob(["must be compensated"], { type: "image/png" }), "receipt.png");
+  form.append("file", new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), "must be compensated"], { type: "image/png" }), "receipt.png");
   const response = await app.request(`/api/v1/subscription/checkouts/${requestId}/proof`, { method: "POST", headers: { Authorization: `Bearer ${ownerToken}` }, body: form }, f.env);
   assert.equal(response.status, 503);
   assert.equal(f.proofObjects.size, 0);

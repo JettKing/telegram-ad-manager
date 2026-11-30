@@ -222,7 +222,7 @@ describe("Telegram Webhook", () => {
         };
       },
     } as never;
-    const env = { DB: db, D1_SCHEMA_CONTRACT: "production-0024", TELEGRAM_BOT_IDENTITY_ID: "bot-1", TELEGRAM_WEBHOOK_SECRET: "expected", TELEGRAM_BOT_TOKEN: "test-token" } as never;
+    const env = { DB: db, D1_SCHEMA_CONTRACT: "production-0025", TELEGRAM_BOT_IDENTITY_ID: "bot-1", TELEGRAM_WEBHOOK_SECRET: "expected", TELEGRAM_BOT_TOKEN: "test-token" } as never;
     const payload = JSON.stringify({ update_id: 9800005, message: { from: { id: 456 }, text: "/channels 2", chat: { id: 456, type: "private" } } });
     const request = () => app.request("/webhooks/telegram", { method: "POST", headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "expected" }, body: payload }, env);
 
@@ -350,7 +350,7 @@ describe("Telegram Webhook", () => {
   it("allows the configured Mini App origin to read the readiness probe", async () => {
     const db = { prepare: () => ({ bind: () => ({ first: async () => ({ ready: 1 }) }) }) } as never;
     const origin = "https://telegram-ad-manager.pages.dev";
-    const env = { DB: db, D1_SCHEMA_CONTRACT: "production-0024", TELEGRAM_BOT_TOKEN: "test-token", TELEGRAM_WEBHOOK_SECRET: "webhook-secret", TELEGRAM_BOT_IDENTITY_ID: "bot-1", SESSION_SECRET: "session-secret", R2_BUCKET: { put: async () => undefined, get: async () => null, delete: async () => undefined }, WEB_APP_ORIGIN: origin };
+    const env = { DB: db, D1_SCHEMA_CONTRACT: "production-0025", TELEGRAM_BOT_TOKEN: "test-token", TELEGRAM_WEBHOOK_SECRET: "webhook-secret", TELEGRAM_BOT_IDENTITY_ID: "bot-1", SESSION_SECRET: "session-secret", R2_BUCKET: { put: async () => undefined, get: async () => null, delete: async () => undefined }, WEB_APP_ORIGIN: origin };
     const response = await app.request("/health/ready", { headers: { Origin: origin } }, env as never);
     expect(response.status).toBe(200);
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe(origin);
@@ -361,7 +361,7 @@ describe("Telegram Webhook", () => {
 
   it("marks readiness blocked when the required R2 proof bucket is missing", async () => {
     const db = { prepare: () => ({ bind: () => ({ first: async () => ({ ready: 1 }) }) }) } as never;
-    const baseEnv = { DB: db, D1_SCHEMA_CONTRACT: "production-0024", TELEGRAM_BOT_TOKEN: "test-token", TELEGRAM_WEBHOOK_SECRET: "webhook-secret", TELEGRAM_BOT_IDENTITY_ID: "bot-1", SESSION_SECRET: "session-secret", WEB_APP_ORIGIN: "https://telegram-ad-manager.pages.dev" };
+    const baseEnv = { DB: db, D1_SCHEMA_CONTRACT: "production-0025", TELEGRAM_BOT_TOKEN: "test-token", TELEGRAM_WEBHOOK_SECRET: "webhook-secret", TELEGRAM_BOT_IDENTITY_ID: "bot-1", SESSION_SECRET: "session-secret", WEB_APP_ORIGIN: "https://telegram-ad-manager.pages.dev" };
     const blocked = await app.request("/health/ready", {}, baseEnv as never);
     expect(blocked.status).toBe(503);
     expect((await blocked.json()).blocking).toContain("r2");

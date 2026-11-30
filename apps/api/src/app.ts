@@ -140,6 +140,36 @@ function failure(code: string, message: string, requestId?: string, details?: Re
   return { ok: false, error: { code, message, ...(details ? { details } : {}), ...(requestId ? { requestId } : {}) } };
 }
 
+const PAYMENT_PROOF_UPLOAD_LIMIT = 10;
+const PAYMENT_PROOF_UPLOAD_WINDOW_SECONDS = 10 * 60;
+function hasBytes(bytes: Uint8Array, expected: number[]): boolean {
+  return expected.every((value, index) => bytes[index] === value);
+}
+function validatePaymentProofContent(mimeType: string, bytes: Uint8Array): void {
+  const valid = mimeType === "image/jpeg"
+    ? hasBytes(bytes, [0xff, 0xd8, 0xff])
+    : mimeType === "image/png"
+      ? hasBytes(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+      : mimeType === "image/webp"
+        ? hasBytes(bytes, [0x52, 0x49, 0x46, 0x46]) && hasBytes(bytes.slice(8), [0x57, 0x45, 0x42, 0x50])
+        : mimeType === "application/pdf"
+          ? hasBytes(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d])
+          : false;
+  if (!valid) throw new BusinessValidationError("PAYMENT_PROOF_CONTENT_INVALID", "付款凭证文件内容与声明的文件类型不一致");
+}
+async function consumePaymentProofUploadQuota(db: D1Like, tenantId: string, workspaceId: string, userId: string, now: string): Promise<boolean> {
+  const result = await db.prepare(`
+    INSERT INTO payment_proof_upload_rate_limits (tenant_id, workspace_id, user_id, window_started_at, upload_count, updated_at)
+    VALUES (?, ?, ?, ?, 1, ?)
+    ON CONFLICT (tenant_id, workspace_id, user_id) DO UPDATE SET
+      window_started_at = CASE WHEN unixepoch(excluded.updated_at) - unixepoch(window_started_at) >= ? THEN excluded.updated_at ELSE window_started_at END,
+      upload_count = CASE WHEN unixepoch(excluded.updated_at) - unixepoch(window_started_at) >= ? THEN 1 ELSE upload_count + 1 END,
+      updated_at = excluded.updated_at
+    WHERE unixepoch(excluded.updated_at) - unixepoch(window_started_at) >= ? OR upload_count < ?
+  `).bind(tenantId, workspaceId, userId, now, now, PAYMENT_PROOF_UPLOAD_WINDOW_SECONDS, PAYMENT_PROOF_UPLOAD_WINDOW_SECONDS, PAYMENT_PROOF_UPLOAD_WINDOW_SECONDS, PAYMENT_PROOF_UPLOAD_LIMIT).run();
+  return (result.meta?.changes ?? 0) === 1;
+}
+
 function telegramAuthMessage(reason: string | undefined): string {
   return ({
     missing: "缺少 Telegram initData，请点击输入框旁的 Open 按钮打开 Mini App",
@@ -482,13 +512,19 @@ app.post("/api/v1/subscription/checkouts/:requestId/proof", requireAuth("setting
     const allowed = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
     if (!allowed.has(candidate.type)) throw new BusinessValidationError("PAYMENT_PROOF_TYPE_NOT_ALLOWED", "付款凭证仅支持 JPG、PNG、WebP 或 PDF");
     if (candidate.size <= 0 || candidate.size > 10 * 1024 * 1024) throw new BusinessValidationError("PAYMENT_PROOF_SIZE_INVALID", "付款凭证大小必须在 1B 到 10MB 之间");
+    const bytes = new Uint8Array(await candidate.arrayBuffer());
+    validatePaymentProofContent(candidate.type, bytes);
+    const now = new Date().toISOString();
+    if (!(await consumePaymentProofUploadQuota(env.DB, auth.tenantId, auth.workspaceId, auth.userId, now))) {
+      return new Response(JSON.stringify(failure("PAYMENT_PROOF_UPLOAD_RATE_LIMITED", "付款凭证上传过于频繁，请 10 分钟后再试", requestId(context), { limit: PAYMENT_PROOF_UPLOAD_LIMIT, windowSeconds: PAYMENT_PROOF_UPLOAD_WINDOW_SECONDS })), { status: 429, headers: { "content-type": "application/json", "retry-after": String(PAYMENT_PROOF_UPLOAD_WINDOW_SECONDS) } });
+    }
     const rawReference = form.get("paymentReference");
     if (rawReference !== null && typeof rawReference !== "string") throw new BusinessValidationError("INVALID_PAYMENT_REFERENCE", "付款参考号格式无效");
     const paymentReference = typeof rawReference === "string" ? rawReference.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 200) || null : null;
     const original = candidate.name.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "proof";
     objectKey = `saas-subscription-proofs/${auth.tenantId}/${auth.workspaceId}/${context.req.param("requestId")}/${crypto.randomUUID()}-${original}`;
     putAttempted = true;
-    await env.R2_BUCKET.put(objectKey, candidate.stream(), { httpMetadata: { contentType: candidate.type }, customMetadata: { tenantId: auth.tenantId, workspaceId: auth.workspaceId, uploadedBy: auth.userId, purpose: "saas_subscription_payment_proof" } });
+    await env.R2_BUCKET.put(objectKey, bytes, { httpMetadata: { contentType: candidate.type }, customMetadata: { tenantId: auth.tenantId, workspaceId: auth.workspaceId, uploadedBy: auth.userId, purpose: "saas_subscription_payment_proof" } });
     const previousKey = await new ProductionSubscriptionRepository(env.DB).attachCheckoutProof({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId, context.req.param("requestId"), objectKey, paymentReference);
     if (previousKey && previousKey !== objectKey) {
       try { await env.R2_BUCKET.delete(previousKey); }
@@ -738,12 +774,18 @@ app.post("/api/v1/payments/proofs/upload", requireAuth("order:write"), async (co
     const allowed = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
     if (!allowed.has(candidate.type)) throw new BusinessValidationError("PAYMENT_PROOF_TYPE_NOT_ALLOWED", "付款凭证仅支持 JPG、PNG、WebP 或 PDF");
     if (candidate.size <= 0 || candidate.size > 10 * 1024 * 1024) throw new BusinessValidationError("PAYMENT_PROOF_SIZE_INVALID", "付款凭证大小必须在 1B 到 10MB 之间");
-    const id = crypto.randomUUID(); const original = candidate.name.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "proof"; const objectKey = `${auth.tenantId}/${auth.workspaceId}/${id}-${original}`; const now = new Date().toISOString();
+    const bytes = new Uint8Array(await candidate.arrayBuffer());
+    validatePaymentProofContent(candidate.type, bytes);
+    const now = new Date().toISOString();
+    if (!(await consumePaymentProofUploadQuota(env.DB, auth.tenantId, auth.workspaceId, auth.userId, now))) {
+      return new Response(JSON.stringify(failure("PAYMENT_PROOF_UPLOAD_RATE_LIMITED", "付款凭证上传过于频繁，请 10 分钟后再试", requestId(context), { limit: PAYMENT_PROOF_UPLOAD_LIMIT, windowSeconds: PAYMENT_PROOF_UPLOAD_WINDOW_SECONDS })), { status: 429, headers: { "content-type": "application/json", "retry-after": String(PAYMENT_PROOF_UPLOAD_WINDOW_SECONDS) } });
+    }
+    const id = crypto.randomUUID(); const original = candidate.name.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "proof"; const objectKey = `${auth.tenantId}/${auth.workspaceId}/${id}-${original}`;
     await env.DB.prepare("INSERT INTO payment_proof_uploads (id, tenant_id, workspace_id, object_key, file_name, mime_type, file_size, status, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'deleted', ?, ?)").bind(id, auth.tenantId, auth.workspaceId, objectKey, original, candidate.type, candidate.size, auth.userId, now).run();
     let putAttempted = false;
     try {
       putAttempted = true;
-      await env.R2_BUCKET.put(objectKey, candidate.stream(), { httpMetadata: { contentType: candidate.type }, customMetadata: { tenantId: auth.tenantId, workspaceId: auth.workspaceId, uploadedBy: auth.userId, purpose: "payment_proof" } });
+      await env.R2_BUCKET.put(objectKey, bytes, { httpMetadata: { contentType: candidate.type }, customMetadata: { tenantId: auth.tenantId, workspaceId: auth.workspaceId, uploadedBy: auth.userId, purpose: "payment_proof" } });
       const activated = await env.DB.prepare("UPDATE payment_proof_uploads SET status = 'ready' WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'deleted'").bind(id, auth.tenantId, auth.workspaceId).run();
       if ((activated.meta?.changes ?? 0) !== 1) throw new Error("PAYMENT_PROOF_METADATA_ACTIVATION_FAILED");
     } catch (error) {
