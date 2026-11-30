@@ -113,7 +113,7 @@ export function parsePrivateTelegramCommand(value: unknown): { chatId: string; c
 }
 
 const START_WELCOME_MESSAGE = "欢迎来到 TG Ad Manager！\n点击下方“进入广告管理”，开始绑定频道并管理你的 Telegram 广告。";
-const BOT_HELP_MESSAGE = "TG Ad Manager 可用命令：\n/start — 欢迎信息与 Mini App 入口\n/app — 进入广告管理 Mini App\n/help — 查看帮助\n/channels [编号] — 查看工作空间频道\n/orders [编号] — 查看最近订单\n/media [编号] — 查看最近素材\n/plan [编号] — 查看订阅方案\n/account [页码] — 查看账号与工作空间\n\n有多个工作空间时先发送 /account 查看编号；列表每页显示 10 个，后续用 /account 2 翻页。查询命令附加对应编号，例如 /channels 12。订单金额、付款状态及付款/退款相关订单状态仅对具备 finance:read 权限的角色显示。";
+const BOT_HELP_MESSAGE = "TG Ad Manager 可用命令：\n/start — 欢迎信息与 Mini App 入口\n/app — 进入广告管理 Mini App\n/admin — 打开平台管理（仅授权管理员）\n/help — 查看帮助\n/channels [编号] — 查看工作空间频道\n/orders [编号] — 查看最近订单\n/media [编号] — 查看最近素材\n/plan [编号] — 查看订阅方案\n/account [页码] — 查看账号与工作空间\n\n有多个工作空间时先发送 /account 查看编号；列表每页显示 10 个，后续用 /account 2 翻页。查询命令附加对应编号，例如 /channels 12。订单金额、付款状态及付款/退款相关订单状态仅对具备 finance:read 权限的角色显示。";
 
 function miniAppReplyMarkup(origin: string | undefined): Record<string, unknown> | null {
   if (!origin?.trim()) return null;
@@ -121,6 +121,15 @@ function miniAppReplyMarkup(origin: string | undefined): Record<string, unknown>
     const url = new URL(origin.trim());
     if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
     return { inline_keyboard: [[{ text: "进入广告管理", web_app: { url: url.origin } }]] };
+  } catch { return null; }
+}
+
+function platformAdminMiniAppReplyMarkup(origin: string | undefined): Record<string, unknown> | null {
+  if (!origin?.trim()) return null;
+  try {
+    const url = new URL(origin.trim());
+    if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
+    return { inline_keyboard: [[{ text: "进入平台管理", web_app: { url: new URL("/platform-admin", url.origin).toString() } }]] };
   } catch { return null; }
 }
 
@@ -1116,19 +1125,21 @@ app.post("/webhooks/telegram", async (context) => {
       if (result.accepted && env.DB && env.TELEGRAM_BOT_IDENTITY_ID) media = await mediaRepository(env.DB, env).ingest(env.TELEGRAM_BOT_IDENTITY_ID, body);
       const command = result.accepted ? parsePrivateTelegramCommand(body) : null;
       const dataCommand = command && ["channels", "orders", "media", "plan", "account"].includes(command.command) ? command.command as TelegramDataCommand : null;
-      if (command && (["start", "app", "help"].includes(command.command) || dataCommand !== null)) {
+      const isPlatformAdminCommand = command?.command === "admin";
+      if (command && (["start", "app", "help"].includes(command.command) || dataCommand !== null || isPlatformAdminCommand)) {
         if (!env.TELEGRAM_BOT_TOKEN) {
           if (result.accepted) await store.release(update.update_id);
           return context.json(failure("TELEGRAM_BOT_NOT_CONFIGURED", "Bot 回复依赖尚未配置", requestId(context)), 503);
         }
         const isHelp = command.command === "help";
+        const authorizedPlatformAdmin = isPlatformAdminCommand && Boolean(command.telegramUserId && isPlatformAdminTelegramId(command.telegramUserId, env.PLATFORM_ADMIN_TELEGRAM_IDS ?? ""));
         const needsAppMarkup = command.command === "start" || command.command === "app";
-        const replyMarkup = needsAppMarkup ? miniAppReplyMarkup(env.WEB_APP_ORIGIN) : undefined;
-        if (needsAppMarkup && !replyMarkup) {
+        const replyMarkup = needsAppMarkup ? miniAppReplyMarkup(env.WEB_APP_ORIGIN) : authorizedPlatformAdmin ? platformAdminMiniAppReplyMarkup(env.WEB_APP_ORIGIN) : undefined;
+        if ((needsAppMarkup || authorizedPlatformAdmin) && !replyMarkup) {
           if (result.accepted) await store.release(update.update_id);
           return context.json(failure("WEB_APP_ORIGIN_NOT_CONFIGURED", "Bot Mini App 地址未配置为有效 HTTPS origin", requestId(context)), 503);
         }
-        let replyText = isHelp ? BOT_HELP_MESSAGE : START_WELCOME_MESSAGE;
+        let replyText = isHelp ? BOT_HELP_MESSAGE : isPlatformAdminCommand ? authorizedPlatformAdmin ? "平台管理员身份已授权。请点击下方按钮进入平台管理。" : "此 Telegram 账号未获平台管理员授权。" : START_WELCOME_MESSAGE;
         let dataQueryUnavailable = false;
         if (dataCommand) {
           if (!env.DB || !productionContract(env)) dataQueryUnavailable = true;

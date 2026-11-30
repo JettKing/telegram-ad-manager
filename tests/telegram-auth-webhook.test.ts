@@ -156,6 +156,26 @@ describe("Telegram Webhook", () => {
     }
   });
 
+  it("offers the platform-admin Mini App only to allowlisted Telegram users", async () => {
+    const originalFetch = globalThis.fetch;
+    const sent: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: sent.length } }), { status: 200 });
+    }) as typeof fetch;
+    const env = { TELEGRAM_WEBHOOK_SECRET: "expected", TELEGRAM_BOT_TOKEN: "test-token", WEB_APP_ORIGIN: "https://mini.example.test", PLATFORM_ADMIN_TELEGRAM_IDS: "321,654" } as never;
+    const request = (updateId: number, telegramUserId: number) => app.request("/webhooks/telegram", { method: "POST", headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "expected" }, body: JSON.stringify({ update_id: updateId, message: { from: { id: telegramUserId }, text: "/admin", chat: { id: telegramUserId, type: "private" } } }) }, env);
+    try {
+      expect((await request(9800101, 321)).status).toBe(200);
+      expect((await request(9800102, 999)).status).toBe(200);
+      expect(sent).toHaveLength(2);
+      expect(sent[0]).toMatchObject({ chat_id: "321", reply_markup: { inline_keyboard: [[{ text: "进入平台管理", web_app: { url: "https://mini.example.test/platform-admin" } }]] } });
+      expect(sent[1].text).toContain("未获平台管理员授权");
+      expect(sent[1]).not.toHaveProperty("reply_markup");
+      expect(JSON.stringify(sent[1])).not.toContain("/platform-admin");
+    } finally { globalThis.fetch = originalFetch; }
+  });
+
   it("retries a transient production Bot data query and scopes the reply to the sender's selected workspace", async () => {
     const originalFetch = globalThis.fetch;
     const sent: Array<Record<string, unknown>> = [];
