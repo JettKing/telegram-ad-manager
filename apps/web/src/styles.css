@@ -599,6 +599,21 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .platform-limit-details summary { border-color: #f0dfb9; background: #fff9eb; }
 }
 
+/* Final mobile details requested for the standalone platform page. */
+.platform-admin-header { justify-content: space-between; }
+.platform-admin-identity { min-width: 0; }
+.platform-admin-identity > span { max-width: none; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width: 560px) {
+  .platform-admin-header { min-height: 58px; }
+  .platform-admin-identity { flex: 0 1 auto; max-width: calc(100% - 38px); }
+  .platform-admin-identity > span { max-width: none; overflow: visible; white-space: normal; text-align: right; }
+  .platform-admin-identity .secondary-button { flex: 0 0 auto; }
+  .platform-admin-intro > .toolbar-action-button { align-self: flex-end; min-width: 42px; width: 42px; }
+  .platform-mobile-tabs { justify-content: stretch; overflow-x: hidden; }
+  .platform-mobile-tab { flex: 1 1 0; min-width: 0; padding-right: 4px; padding-left: 4px; gap: 4px; }
+}
+
 /* Workspace subscription and entitlement experience */
 .subscription-page { display: flex; flex-direction: column; gap: 14px; }
 .subscription-page > .panel { margin-top: 0; }
