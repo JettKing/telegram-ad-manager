@@ -151,7 +151,8 @@ describe("Telegram Webhook", () => {
       expect((await helpResponse.json()).data.commandReplySent).toBe(true);
       expect((await duplicateApp.json()).data.duplicate).toBe(true);
       expect(sent).toHaveLength(2);
-      expect(sent[0]).toMatchObject({ chat_id: "321", reply_markup: { inline_keyboard: [[{ text: "Open", web_app: { url: "https://mini.example.test" } }]] } });
+      expect(sent[0]).toMatchObject({ chat_id: "321" });
+      expect(sent[0]).not.toHaveProperty("reply_markup");
       expect(sent[1].text).toContain("/help");
       expect(sent[1]).not.toHaveProperty("reply_markup");
     } finally {
@@ -249,7 +250,7 @@ describe("Telegram Webhook", () => {
     }
   });
 
-  it("releases /app update when WEB_APP_ORIGIN is missing so Telegram can retry", async () => {
+  it("replies to /app without requiring WEB_APP_ORIGIN", async () => {
     const originalFetch = globalThis.fetch;
     let sends = 0;
     globalThis.fetch = (async () => {
@@ -257,15 +258,12 @@ describe("Telegram Webhook", () => {
       return new Response(JSON.stringify({ ok: true, result: { message_id: sends } }), { status: 200 });
     }) as typeof fetch;
     const payload = JSON.stringify({ update_id: 9800004, message: { text: "/app", chat: { id: 123456789, type: "private" } } });
-    const request = (origin?: string) => app.request("/webhooks/telegram", { method: "POST", headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "expected" }, body: payload }, { TELEGRAM_WEBHOOK_SECRET: "expected", TELEGRAM_BOT_TOKEN: "test-token", WEB_APP_ORIGIN: origin } as never);
+    const request = () => app.request("/webhooks/telegram", { method: "POST", headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "expected" }, body: payload }, { TELEGRAM_WEBHOOK_SECRET: "expected", TELEGRAM_BOT_TOKEN: "test-token" } as never);
 
     try {
-      const missingConfig = await request();
-      const retried = await request("https://mini.example.test");
-      expect(missingConfig.status).toBe(503);
-      expect((await missingConfig.json()).error.code).toBe("WEB_APP_ORIGIN_NOT_CONFIGURED");
-      expect(retried.status).toBe(200);
-      expect((await retried.json()).data.commandReplySent).toBe(true);
+      const response = await request();
+      expect(response.status).toBe(200);
+      expect((await response.json()).data.commandReplySent).toBe(true);
       expect(sends).toBe(1);
     } finally {
       globalThis.fetch = originalFetch;
