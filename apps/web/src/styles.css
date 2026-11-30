@@ -534,6 +534,36 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .platform-audit-panel .platform-row-copy strong { color: #2d3c57; }
 }
 
+/* Platform console shares the workspace shell's visual language. */
+.platform-admin-shell { color: var(--ink); background: var(--canvas); }
+.platform-admin-header { min-height: 66px; padding: 0 clamp(22px, 4vw, 58px); border-bottom-color: var(--line); background: rgba(248,249,252,.78); -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); }
+.platform-back-link { color: #69768a; font-size: 12px; font-weight: 650; }
+.platform-brand { margin-left: 24px; }
+.platform-brand h1 { color: #17243a; font-size: 17px; font-weight: 730; }
+.platform-kicker { color: #8190a6; }
+.platform-admin-content { width: min(100%, 1480px); padding: 34px clamp(22px, 4vw, 58px) 64px; }
+.platform-admin-intro { margin-bottom: 25px; }
+.platform-admin-intro h2 { color: #17243a; font-size: clamp(27px, 3vw, 35px); font-weight: 730; }
+.platform-admin-intro p { color: #79869a; font-size: 12px; line-height: 1.5; }
+.platform-metric, .panel.platform-panel { border-color: rgba(32,51,81,.075); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.platform-metric { min-height: 148px; padding: 17px; }
+.platform-metric svg, .platform-panel-heading svg { color: #1979e6; }
+.platform-panel-heading { border-bottom-color: var(--line); }
+.platform-checkout-panel, .platform-audit-panel { margin-top: 14px !important; }
+.platform-checkout-item, .platform-row { border-bottom-color: var(--line); }
+.platform-search input, .platform-checkout-toolbar select, .platform-checkout-note { border-color: rgba(38,57,86,.12); background: rgba(255,255,255,.86); }
+
+@media (max-width: 560px) {
+  .platform-admin-shell { background: var(--canvas); }
+  .platform-admin-header { min-height: 60px; padding: 0 15px; }
+  .platform-brand { margin-left: 0; }
+  .platform-admin-content { padding: 24px 15px calc(38px + max(env(safe-area-inset-bottom, 0px), var(--app-safe-area-bottom, 0px))); }
+  .platform-admin-intro { margin-bottom: 18px; }
+  .platform-admin-intro h2 { font-size: 28px; }
+  .platform-mobile-tabs { margin-right: -15px; margin-left: -15px; background: rgba(248,249,252,.9); }
+  .platform-metric, .panel.platform-panel { border-radius: 19px; }
+}
+
 /* Workspace subscription and entitlement experience */
 .subscription-page { display: flex; flex-direction: column; gap: 14px; }
 .subscription-page > .panel { margin-top: 0; }
