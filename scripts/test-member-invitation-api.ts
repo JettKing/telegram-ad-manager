@@ -31,7 +31,8 @@ class SqliteD1Adapter {
 const SECRET = "member-invitation-integration-secret";
 const OWNER: ProvisionedIdentity = { userId: "owner-1", telegramUserId: "111", displayName: "Owner", tenantId: "tenant-1", tenantName: "Tenant", workspaceId: "workspace-1", workspaceName: "Workspace", role: "owner" };
 const INVITEE: ProvisionedIdentity = { userId: "invitee-1", telegramUserId: "222", displayName: "Invitee", tenantId: "tenant-personal", tenantName: "Personal", workspaceId: "workspace-personal", workspaceName: "Personal", role: "owner" };
-const now = "2026-11-30T00:00:00.000Z";
+const now = new Date().toISOString();
+const activePeriodEnd = new Date(Date.parse(now) + 3650 * 24 * 60 * 60 * 1000).toISOString();
 
 function setup() {
   const database = new DatabaseSync(":memory:");
@@ -53,7 +54,7 @@ function setup() {
     INSERT INTO tenant_members VALUES ('tenant-1', 'owner-1', 'owner', 'active', '${now}', '${now}'), ('tenant-personal', 'invitee-1', 'owner', 'active', '${now}', '${now}');
     INSERT INTO workspace_members VALUES ('tenant-1', 'workspace-1', 'owner-1', 'owner', 'active', '${now}', '${now}'), ('tenant-personal', 'workspace-personal', 'invitee-1', 'owner', 'active', '${now}', '${now}');
     INSERT INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, created_at, updated_at)
-      VALUES ('subscription-1', 'tenant-1', 'workspace-1', 'saas-pro-v1', 'active', '${now}', '2027-11-30T00:00:00.000Z', '${now}', '${now}');
+      VALUES ('subscription-1', 'tenant-1', 'workspace-1', 'saas-pro-v1', 'active', '${now}', '${activePeriodEnd}', '${now}', '${now}');
     INSERT INTO saas_financial_ledger_entries (id, tenant_id, workspace_id, subscription_id, entry_type, direction, amount_minor, currency, status, reason, occurred_at, created_at)
       VALUES ('charge-1', 'tenant-1', 'workspace-1', 'subscription-1', 'subscription_charge', 'credit', 10000, 'CNY', 'posted', 'fixture_charge', '${now}', '${now}');
   `);

@@ -32,7 +32,8 @@ class SqliteD1Adapter {
 
 const SECRET = "subscription-api-integration-secret";
 const BOT_TOKEN = "test-platform-admin-bot-token";
-const NOW = "2026-11-30T00:00:00.000Z";
+const NOW = new Date().toISOString();
+const ACTIVE_PERIOD_END = new Date(Date.parse(NOW) + 3650 * 24 * 60 * 60 * 1000).toISOString();
 const OWNER: ProvisionedIdentity = { userId: "owner-1", telegramUserId: "111", displayName: "Owner", tenantId: "tenant-1", tenantName: "Tenant", workspaceId: "workspace-1", workspaceName: "Workspace", role: "owner" };
 const MEMBER: ProvisionedIdentity = { userId: "member-1", telegramUserId: "222", displayName: "Member", tenantId: "tenant-2", tenantName: "Tenant Two", workspaceId: "workspace-2", workspaceName: "Workspace Two", role: "owner" };
 
@@ -56,8 +57,8 @@ function setup() {
     INSERT INTO tenant_members VALUES ('tenant-1', 'owner-1', 'owner', 'active', '${NOW}', '${NOW}'), ('tenant-2', 'member-1', 'owner', 'active', '${NOW}', '${NOW}');
     INSERT INTO workspace_members VALUES ('tenant-1', 'workspace-1', 'owner-1', 'owner', 'active', '${NOW}', '${NOW}'), ('tenant-2', 'workspace-2', 'member-1', 'owner', 'active', '${NOW}', '${NOW}');
     INSERT INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, created_at, updated_at)
-      VALUES ('subscription-1', 'tenant-1', 'workspace-1', 'saas-pro-v1', 'active', '${NOW}', '2027-11-30T00:00:00.000Z', '${NOW}', '${NOW}'),
-             ('subscription-2', 'tenant-2', 'workspace-2', 'saas-free-v1', 'active', '${NOW}', '2026-12-30T00:00:00.000Z', '${NOW}', '${NOW}');
+      VALUES ('subscription-1', 'tenant-1', 'workspace-1', 'saas-pro-v1', 'active', '${NOW}', '${ACTIVE_PERIOD_END}', '${NOW}', '${NOW}'),
+             ('subscription-2', 'tenant-2', 'workspace-2', 'saas-free-v1', 'active', '${NOW}', '${ACTIVE_PERIOD_END}', '${NOW}', '${NOW}');
     INSERT INTO saas_financial_ledger_entries (id, tenant_id, workspace_id, subscription_id, entry_type, direction, amount_minor, currency, status, reason, occurred_at, created_at)
       VALUES ('charge-1', 'tenant-1', 'workspace-1', 'subscription-1', 'subscription_charge', 'credit', 7900, 'CNY', 'posted', 'fixture_charge', '${NOW}', '${NOW}');
   `);
@@ -432,11 +433,12 @@ async function testPlatformSubscriptionLifecycle() {
   const badPlan = await postAction({ action: "change_plan", planCode: "unknown", note: "bad plan" });
   assert.equal((await responseData(badPlan)).error?.code, "PLAN_NOT_FOUND");
 
-  const oldEnd = "2027-11-30T00:00:00.000Z";
+  const oldEnd = ACTIVE_PERIOD_END;
+  const expectedExtendedEnd = new Date(Date.parse(ACTIVE_PERIOD_END) + 30 * 24 * 60 * 60 * 1000).toISOString();
   const extended = await postAction({ action: "extend", days: 30, note: "goodwill extension" });
   assert.equal(extended.status, 200);
   const extendedData = (await responseData(extended)).data;
-  assert.equal(extendedData?.currentPeriodEnd, "2027-12-30T00:00:00.000Z");
+  assert.equal(extendedData?.currentPeriodEnd, expectedExtendedEnd);
   assert.notEqual(extendedData?.currentPeriodEnd, oldEnd);
   const changedPlan = await postAction({ action: "change_plan", planCode: "business", note: "approved upgrade" });
   assert.equal(changedPlan.status, 200);
