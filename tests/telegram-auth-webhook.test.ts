@@ -96,9 +96,11 @@ describe("Telegram Webhook", () => {
   it("binds native fetch and retries /start when the Telegram welcome send fails", async () => {
     const originalFetch = globalThis.fetch;
     let attempts = 0;
-    const fetchStub = function (this: unknown): Promise<Response> {
+    let sentBody: Record<string, unknown> | undefined;
+    const fetchStub = function (this: unknown, _input: string | URL | Request, init?: RequestInit): Promise<Response> {
       expect(this).toBe(globalThis);
       attempts += 1;
+      sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
       const response = attempts === 1
         ? { ok: false, error_code: 429, description: "Too Many Requests" }
         : { ok: true, result: { message_id: 701 } };
@@ -122,6 +124,7 @@ describe("Telegram Webhook", () => {
       expect(duplicateAfterSuccess.status).toBe(200);
       expect((await duplicateAfterSuccess.json()).data.duplicate).toBe(true);
       expect(attempts).toBe(2);
+      expect(sentBody).not.toHaveProperty("reply_markup");
     } finally {
       globalThis.fetch = originalFetch;
       errorSpy.mockRestore();
@@ -148,7 +151,7 @@ describe("Telegram Webhook", () => {
       expect((await helpResponse.json()).data.commandReplySent).toBe(true);
       expect((await duplicateApp.json()).data.duplicate).toBe(true);
       expect(sent).toHaveLength(2);
-      expect(sent[0]).toMatchObject({ chat_id: "321", reply_markup: { inline_keyboard: [[{ text: "进入广告管理", web_app: { url: "https://mini.example.test" } }]] } });
+      expect(sent[0]).toMatchObject({ chat_id: "321", reply_markup: { inline_keyboard: [[{ text: "Open", web_app: { url: "https://mini.example.test" } }]] } });
       expect(sent[1].text).toContain("/help");
       expect(sent[1]).not.toHaveProperty("reply_markup");
     } finally {
