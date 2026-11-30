@@ -126,8 +126,9 @@ export default function PlatformAdmin() {
   if (loading) return <div className="platform-admin-state"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
   return <div className="platform-admin-shell">
     <header className="platform-admin-header">
-      <a className="platform-back-link" href="/"><ArrowLeft size={16} />返回 TG Ad Manager</a>
-      <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.admin.displayName ?? "未认证"}</span><button className="secondary-button small" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}>退出</button></div>
+      <a className="secondary-button small platform-back-link" href="/"><ArrowLeft size={16} />返回</a>
+      <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.admin.displayName ?? "未认证"}</span></div>
+      <button className="secondary-button small platform-logout-button" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}>退出</button>
     </header>
     <main className="platform-admin-content">
       <section className="platform-admin-intro"><div><div className="eyebrow">平台管理员</div><h2>运营总览</h2><p>审核付款、管理订阅、处理账户状态，并追踪平台上的关键变更。</p></div><button className="secondary-button toolbar-action-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
