@@ -36,6 +36,11 @@ class SqliteD1 {
 }
 
 function applyWorkspaceSaasMigrations(database: DatabaseSync) {
+  database.exec(`CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, actor_user_id TEXT, actor_type TEXT NOT NULL,
+    action TEXT NOT NULL, object_type TEXT NOT NULL, object_id TEXT, before_summary TEXT, after_summary TEXT,
+    source TEXT, result TEXT NOT NULL, created_at TEXT NOT NULL
+  )`);
   for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0025_payment_proof_rate_limits.sql"]) {
     database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
   }
@@ -203,7 +208,7 @@ async function testWorkspaceMemberInvitations() {
     CREATE TABLE users (id TEXT PRIMARY KEY, telegram_user_id TEXT UNIQUE NOT NULL, display_name TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE tenant_members (tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, user_id));
     CREATE TABLE workspace_members (tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, workspace_id, user_id));
-    CREATE TABLE audit_logs (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, actor_user_id TEXT, actor_type TEXT, action TEXT, object_type TEXT, object_id TEXT, before_summary TEXT, after_summary TEXT, source TEXT, result TEXT, created_at TEXT);
+    CREATE TABLE IF NOT EXISTS audit_logs (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, actor_user_id TEXT, actor_type TEXT, action TEXT, object_type TEXT, object_id TEXT, before_summary TEXT, after_summary TEXT, source TEXT, result TEXT, created_at TEXT);
     INSERT INTO users VALUES ('owner-1', '111', 'Owner', 1);
     INSERT INTO tenant_members VALUES ('tenant-members', 'owner-1', 'owner', 'active', '2026-11-30', '2026-11-30');
     INSERT INTO workspace_members VALUES ('tenant-members', 'workspace-members', 'owner-1', 'owner', 'active', '2026-11-30', '2026-11-30');
@@ -242,6 +247,11 @@ function sqliteFixture() {
   database.exec("PRAGMA foreign_keys = ON;");
   database.exec(`
     CREATE TABLE users (id TEXT PRIMARY KEY, display_name TEXT);
+    CREATE TABLE audit_logs (
+      id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, actor_user_id TEXT, actor_type TEXT NOT NULL,
+      action TEXT NOT NULL, object_type TEXT NOT NULL, object_id TEXT, before_summary TEXT, after_summary TEXT,
+      source TEXT, result TEXT NOT NULL, created_at TEXT NOT NULL
+    );
     CREATE TABLE ad_orders (
       id TEXT PRIMARY KEY, order_no TEXT, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, customer_id TEXT,
       total_due_minor INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'CNY', payment_status TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT

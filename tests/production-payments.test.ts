@@ -46,7 +46,7 @@ function mockDb(options: {
     },
     async batch(statements: Array<{ query?: string }>) {
       batches.push(statements.map((statement) => statement.query ?? "prepared"));
-      return (options.batchChanges ?? statements.map((_, index) => index === 0 ? 1 : 1)).map((changes) => ({ meta: { changes } }));
+      return (options.batchChanges ?? statements.map((_, index) => index === 0 ? (options.insertChanges ?? 1) : 1)).map((changes) => ({ meta: { changes } }));
     },
   };
   return { db: db as unknown as D1Like, queries, bindings, batches };
@@ -81,7 +81,7 @@ describe("production finance write safety", () => {
     const { db, batches, bindings } = mockDb({ orderResult: { orderPaymentStatus: "partially_paid", orderStatus: "pending_payment" } });
     const result = await new ProductionPaymentRepository(db).reviewPayment(scope, "finance-1", "payment-1", { status: "approved" }, "2026-11-27T00:00:00.000Z");
     expect(batches).toHaveLength(1);
-    expect(batches[0]).toHaveLength(3);
+    expect(batches[0]).toHaveLength(4);
     expect(result.orderPaymentStatus).toBe("partially_paid");
     expect(result.orderStatus).toBe("pending_payment");
     expect(bindings.some((values) => values.includes("payment:payment-1"))).toBe(true);
@@ -92,7 +92,7 @@ describe("production finance write safety", () => {
     const result = await new ProductionPaymentRepository(db).reviewRefund(scope, "finance-1", "refund-1", { status: "approved" }, "2026-11-27T00:00:00.000Z");
     expect(result).toEqual({ orderId: "order-1", status: "approved" });
     expect(batches).toHaveLength(1);
-    expect(batches[0]).toHaveLength(1);
+    expect(batches[0]).toHaveLength(2);
     expect(queries.some((query) => query.includes("financial_ledger_entries"))).toBe(false);
   });
 
@@ -126,7 +126,7 @@ describe("production finance write safety", () => {
     const result = await new ProductionPaymentRepository(db).disburseRefund(scope, "finance-1", "refund-1", { method: "alipay", transactionRef: "RF-1", actualAmountMinor: 5000 }, "2026-11-27T00:00:00.000Z");
     expect(result).toEqual({ orderId: "order-1", status: "disbursed" });
     expect(batches).toHaveLength(1);
-    expect(batches[0]).toHaveLength(3);
+    expect(batches[0]).toHaveLength(4);
     expect(bindings.some((values) => values.includes("refund:refund-1:disbursed"))).toBe(true);
     expect(batches[0][0]).toContain("disbursed_at IS NULL");
   });
@@ -151,7 +151,7 @@ describe("production finance write safety", () => {
     expect(insert).toContain("p.status IN ('submitted', 'approved')");
     expect(insert).toContain("o.status IN ('pending_payment', 'pending_review')");
     expect(batches).toHaveLength(1);
-    expect(batches[0]).toHaveLength(2);
+    expect(batches[0]).toHaveLength(3);
     expect(batches[0][1]).toContain("payment_status = 'pending_payment'");
   });
 
@@ -159,7 +159,7 @@ describe("production finance write safety", () => {
     const { db, batches } = mockDb({ batchChanges: [0, 0] });
     await expect(new ProductionPaymentRepository(db).createPayment(scope, "user-1", "order-1", { idempotencyKey: "payment-key-2", amountMinor: 15000, method: "wechat" }, "2026-11-27T00:00:00.000Z"))
       .rejects.toMatchObject({ code: "PAYMENT_EXCEEDS_RECEIVABLE" });
-    expect(batches[0]).toHaveLength(2);
+    expect(batches[0]).toHaveLength(3);
   });
 
   it("returns the original payment on an exact idempotency replay and rejects a changed payload", async () => {

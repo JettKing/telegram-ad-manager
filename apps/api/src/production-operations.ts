@@ -1,6 +1,7 @@
 import type { D1Like } from "@tg-ad-manager/telegram";
 import { BusinessValidationError } from "./business.js";
 import { TelegramBotApiClient } from "./channels.js";
+import { productionAuditStatement } from "./production-audit.js";
 
 type TaskStatus = "queued" | "processing" | "succeeded" | "failed" | "uncertain" | "cancelled" | "dead_letter";
 
@@ -72,18 +73,18 @@ export class ProductionOperationsRepository {
     if (task.status === "uncertain" && confirmUncertain) {
       progressJson = validateUncertainCheckpoint(task.telegram_message_ids_json);
     }
-    const updated = await this.db.prepare("UPDATE publish_tasks SET status = 'queued', available_at = ?, locked_at = NULL, completed_at = NULL, telegram_message_ids_json = ?, last_error_code = NULL, last_error_message = NULL, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = ? AND attempts = ?").bind(now, progressJson, now, taskId, scope.tenantId, scope.workspaceId, task.status, task.attempts).run();
-    if ((updated.meta?.changes ?? 0) === 0) throw new BusinessValidationError("PUBLISH_TASK_STATE_CHANGED", "任务状态已变化，请刷新后重新核对");
-    await this.db.prepare("INSERT INTO publish_task_logs (id, tenant_id, task_id, attempt, status, message, duration_ms, created_at) VALUES (?, ?, ?, ?, 'manual_retry', ?, NULL, ?)").bind(crypto.randomUUID(), task.tenant_id, taskId, task.attempts, JSON.stringify({ actorUserId }), now).run();
+    if (!this.db.batch) throw new Error("ATOMIC_PUBLISH_MANUAL_RETRY_BATCH_UNAVAILABLE");
+    const results = await this.db.batch([this.db.prepare("UPDATE publish_tasks SET status = 'queued', available_at = ?, locked_at = NULL, completed_at = NULL, telegram_message_ids_json = ?, last_error_code = NULL, last_error_message = NULL, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = ? AND attempts = ?").bind(now, progressJson, now, taskId, scope.tenantId, scope.workspaceId, task.status, task.attempts), this.db.prepare("INSERT INTO publish_task_logs (id, tenant_id, task_id, attempt, status, message, duration_ms, created_at) VALUES (?, ?, ?, ?, 'manual_retry', ?, NULL, ?)").bind(crypto.randomUUID(), task.tenant_id, taskId, task.attempts, JSON.stringify({ actorUserId }), now), productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId, action: 'publish_task.retried', entityType: 'publish_task', entityId: taskId, before: { status: task.status }, after: { status: 'queued', confirmedUncertain: confirmUncertain }, createdAt: now }, "EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = 'queued' AND updated_at = ?)", taskId, now)]);
+    if ((results[0]?.meta?.changes ?? 0) === 0) throw new BusinessValidationError("PUBLISH_TASK_STATE_CHANGED", "任务状态已变化，请刷新后重新核对");
   }
 
   async cancelTask(scope: { tenantId: string; workspaceId: string }, taskId: string, actorUserId: string, now: string): Promise<void> {
     const task = await this.db.prepare("SELECT id, tenant_id, attempts, status FROM publish_tasks WHERE id = ? AND tenant_id = ? AND workspace_id = ? LIMIT 1").bind(taskId, scope.tenantId, scope.workspaceId).first<{ id: string; tenant_id: string; attempts: number; status: TaskStatus }>();
     if (!task) throw new BusinessValidationError("PUBLISH_TASK_NOT_FOUND", "发布任务不存在或不属于当前工作空间");
     if (!["queued", "failed", "uncertain", "dead_letter"].includes(task.status)) throw new BusinessValidationError("PUBLISH_TASK_NOT_CANCELLABLE", "当前任务状态不允许取消");
-    const updated = await this.db.prepare("UPDATE publish_tasks SET status = 'cancelled', locked_at = NULL, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = ?").bind(now, taskId, scope.tenantId, scope.workspaceId, task.status).run();
-    if ((updated.meta?.changes ?? 0) === 0) throw new BusinessValidationError("PUBLISH_TASK_STATE_CHANGED", "任务状态已变化，请刷新后重新核对");
-    await this.db.prepare("INSERT INTO publish_task_logs (id, tenant_id, task_id, attempt, status, message, duration_ms, created_at) VALUES (?, ?, ?, ?, 'cancelled', ?, NULL, ?)").bind(crypto.randomUUID(), task.tenant_id, taskId, task.attempts, JSON.stringify({ actorUserId }), now).run();
+    if (!this.db.batch) throw new Error("ATOMIC_PUBLISH_CANCEL_BATCH_UNAVAILABLE");
+    const results = await this.db.batch([this.db.prepare("UPDATE publish_tasks SET status = 'cancelled', locked_at = NULL, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = ?").bind(now, taskId, scope.tenantId, scope.workspaceId, task.status), this.db.prepare("INSERT INTO publish_task_logs (id, tenant_id, task_id, attempt, status, message, duration_ms, created_at) VALUES (?, ?, ?, ?, 'cancelled', ?, NULL, ?)").bind(crypto.randomUUID(), task.tenant_id, taskId, task.attempts, JSON.stringify({ actorUserId }), now), productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId, action: 'publish_task.cancelled', entityType: 'publish_task', entityId: taskId, before: { status: task.status }, after: { status: 'cancelled' }, createdAt: now }, "EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = 'cancelled' AND updated_at = ?)", taskId, now)]);
+    if ((results[0]?.meta?.changes ?? 0) === 0) throw new BusinessValidationError("PUBLISH_TASK_STATE_CHANGED", "任务状态已变化，请刷新后重新核对");
   }
 
   async recordCronSnapshot(status: "ok" | "degraded" | "down", details: Record<string, unknown>, now: string, tenantId?: string, workspaceId?: string): Promise<void> {

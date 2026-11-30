@@ -4,6 +4,7 @@ import { TelegramApiError, TelegramBotApiClient } from "./channels.js";
 import { classifyPublishError, PublishError, retryDelaySeconds, TelegramPublisher, type AssetRow, type PublishContent, type PublishedMessageProgress, type ScheduleType } from "./publishing.js";
 import { raiseOperationalAlert } from "./production-operations.js";
 import { enqueueCustomerNotification } from "./production-customer-notifications.js";
+import { productionAuditStatement } from "./production-audit.js";
 
 export interface ProductionScheduleInput {
   scheduleType: ScheduleType;
@@ -167,7 +168,10 @@ export class ProductionPublishRepository {
     if (input.scheduleType !== "once" || input.repeatUntil !== undefined || input.occurrenceLimit !== undefined || (input.intervalMinutes ?? 0) !== 0) throw new BusinessValidationError("UNSUPPORTED_REPEAT_SCHEDULE", "当前生产发布队列只支持单次排期；重复规则尚未实现实例展开");
     const idempotencyKey = input.idempotencyKey ?? `schedule:${orderId}:${input.startAt}`;
     const existing = await this.findIdempotentSchedule(scope, orderId, idempotencyKey);
-    if (existing) return existing;
+    if (existing) {
+      await productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, action: 'schedule.idempotent_replay', entityType: 'ad_schedule', entityId: existing.scheduleId, after: { scheduleId: existing.scheduleId, taskId: existing.taskId, idempotencyKey }, createdAt: now }, "EXISTS (SELECT 1 FROM ad_schedules WHERE id = ? AND tenant_id = ? AND workspace_id = ?)", existing.scheduleId, scope.tenantId, scope.workspaceId).run();
+      return existing;
+    }
     const order = await this.getOrder(scope, orderId);
     if (order.status !== "approved") throw new BusinessValidationError("ORDER_NOT_APPROVED", "只有 approved 订单可以进入生产排期");
     const channel = await this.db.prepare(`SELECT c.id FROM telegram_channels c JOIN telegram_channel_permissions p ON p.channel_id = c.id AND p.tenant_id = c.tenant_id
@@ -185,6 +189,7 @@ export class ProductionPublishRepository {
           SELECT ?, ?, ?, ?, ?, ?, 'queued', 0, 5, ?, ?, ?, ?
           WHERE EXISTS (SELECT 1 FROM ad_schedules WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND idempotency_key = ?)`).bind(taskId, scope.tenantId, scope.workspaceId, orderId, scheduleId, order.channel_id, input.startAt, idempotencyKey, now, now, scheduleId, scope.tenantId, scope.workspaceId, idempotencyKey),
         this.db.prepare("UPDATE ad_orders SET status = 'scheduled', scheduled_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'approved'").bind(input.startAt, now, orderId, scope.tenantId, scope.workspaceId),
+        productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, action: 'schedule.created', entityType: 'ad_schedule', entityId: scheduleId, after: { orderId, taskId, startAt: input.startAt, endAt: input.endAt, status: 'scheduled' }, createdAt: now }, "EXISTS (SELECT 1 FROM ad_schedules WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'scheduled') AND EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = 'queued') AND EXISTS (SELECT 1 FROM ad_orders WHERE id = ? AND status = 'scheduled')", scheduleId, scope.tenantId, scope.workspaceId, taskId, orderId),
       ]);
       if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1 || (results[2]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("SCHEDULE_ATOMIC_BATCH_FAILED", "排期创建未完成，系统未接受该排期");
     } catch (error) {
@@ -199,8 +204,9 @@ export class ProductionPublishRepository {
     const candidates = await all<ProductionTaskRow>(this.db, `SELECT id, tenant_id, workspace_id, order_id, schedule_id, channel_id, status, attempts, max_attempts, available_at, telegram_message_ids_json, idempotency_key, created_at, updated_at
       FROM publish_tasks WHERE status = 'queued' AND available_at <= ? ORDER BY available_at ASC, created_at ASC LIMIT 20`, now);
     for (const candidate of candidates) {
-      const result = await this.db.prepare("UPDATE publish_tasks SET status = 'processing', locked_at = ?, attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued' AND attempts = ?").bind(now, now, candidate.id, candidate.attempts).run();
-      if ((result.meta?.changes ?? 0) > 0) return { ...candidate, status: "processing", attempts: candidate.attempts + 1, updated_at: now };
+      if (!this.db.batch) throw new Error("ATOMIC_PUBLISH_CLAIM_BATCH_UNAVAILABLE");
+      const results = await this.db.batch([this.db.prepare("UPDATE publish_tasks SET status = 'processing', locked_at = ?, attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued' AND attempts = ?").bind(now, now, candidate.id, candidate.attempts), productionAuditStatement(this.db, { tenantId: candidate.tenant_id, workspaceId: candidate.workspace_id, action: 'publish_task.claimed', entityType: 'publish_task', entityId: candidate.id, before: { status: 'queued', attempts: candidate.attempts }, after: { status: 'processing', attempts: candidate.attempts + 1 }, createdAt: now }, "EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = 'processing' AND attempts = ? AND locked_at = ?)", candidate.id, candidate.attempts + 1, now)]);
+      if ((results[0]?.meta?.changes ?? 0) > 0) return { ...candidate, status: "processing", attempts: candidate.attempts + 1, updated_at: now };
     }
     return null;
   }
@@ -209,8 +215,9 @@ export class ProductionPublishRepository {
     const candidate = await this.db.prepare(`SELECT id, tenant_id, workspace_id, order_id, schedule_id, channel_id, status, attempts, max_attempts, available_at, telegram_message_ids_json, idempotency_key, created_at, updated_at
       FROM publish_tasks WHERE id = ? AND status = 'queued' AND available_at <= ? LIMIT 1`).bind(taskId, now).first<ProductionTaskRow>();
     if (!candidate) return null;
-    const result = await this.db.prepare("UPDATE publish_tasks SET status = 'processing', locked_at = ?, attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued' AND attempts = ? AND available_at <= ?").bind(now, now, candidate.id, candidate.attempts, now).run();
-    if ((result.meta?.changes ?? 0) === 0) return null;
+    if (!this.db.batch) throw new Error("ATOMIC_PUBLISH_CLAIM_BATCH_UNAVAILABLE");
+    const results = await this.db.batch([this.db.prepare("UPDATE publish_tasks SET status = 'processing', locked_at = ?, attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued' AND attempts = ? AND available_at <= ?").bind(now, now, candidate.id, candidate.attempts, now), productionAuditStatement(this.db, { tenantId: candidate.tenant_id, workspaceId: candidate.workspace_id, action: 'publish_task.claimed', entityType: 'publish_task', entityId: candidate.id, before: { status: 'queued', attempts: candidate.attempts }, after: { status: 'processing', attempts: candidate.attempts + 1 }, createdAt: now }, "EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = 'processing' AND attempts = ? AND locked_at = ?)", candidate.id, candidate.attempts + 1, now)]);
+    if ((results[0]?.meta?.changes ?? 0) === 0) return null;
     return { ...candidate, status: "processing", attempts: candidate.attempts + 1, updated_at: now };
   }
 
@@ -252,12 +259,13 @@ export class ProductionPublishRepository {
 
   async markStaleProcessingUncertain(now: string, leaseMinutes = 30): Promise<number> {
     const cutoff = new Date(Date.parse(now) - leaseMinutes * 60_000).toISOString();
-    const result = await this.db.prepare(`UPDATE publish_tasks SET status = 'uncertain', locked_at = NULL, last_error_code = 'STALE_PROCESSING_RECOVERY',
-      last_error_message = 'Worker 租约过期，Telegram 发送结果需人工核对；系统未自动重发以避免重复投放', updated_at = ?
-      WHERE status = 'processing' AND locked_at IS NOT NULL AND locked_at <= ?`).bind(now, cutoff).run();
-    const recovered = Number(result.meta?.changes ?? 0);
-    if (recovered > 0) await this.db.prepare(`UPDATE ad_orders SET status = 'failed', updated_at = ? WHERE status IN ('scheduled', 'publishing')
-      AND id IN (SELECT order_id FROM publish_tasks WHERE status = 'uncertain' AND last_error_code = 'STALE_PROCESSING_RECOVERY' AND updated_at = ?)`).bind(now, now).run();
+    if (!this.db.batch) throw new Error("ATOMIC_PUBLISH_STALE_RECOVERY_BATCH_UNAVAILABLE");
+    const candidates = await all<ProductionTaskRow>(this.db, "SELECT id, tenant_id, workspace_id, order_id, schedule_id, channel_id, status, attempts, max_attempts, available_at, telegram_message_ids_json, idempotency_key, created_at, updated_at FROM publish_tasks WHERE status = 'processing' AND locked_at IS NOT NULL AND locked_at <= ?", cutoff);
+    let recovered = 0;
+    for (const candidate of candidates) {
+      const results = await this.db.batch([this.db.prepare(`UPDATE publish_tasks SET status = 'uncertain', locked_at = NULL, last_error_code = 'STALE_PROCESSING_RECOVERY', last_error_message = 'Worker 租约过期，Telegram 发送结果需人工核对；系统未自动重发以避免重复投放', updated_at = ? WHERE id = ? AND status = 'processing' AND locked_at IS NOT NULL AND locked_at <= ?`).bind(now, candidate.id, cutoff), this.db.prepare("UPDATE ad_orders SET status = 'failed', updated_at = ? WHERE id = ? AND status IN ('scheduled', 'publishing') AND EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = 'uncertain' AND updated_at = ?)").bind(now, candidate.order_id, candidate.id, now), productionAuditStatement(this.db, { tenantId: candidate.tenant_id, workspaceId: candidate.workspace_id, action: 'publish_task.uncertain', entityType: 'publish_task', entityId: candidate.id, before: { status: 'processing' }, after: { status: 'uncertain', reason: 'STALE_PROCESSING_RECOVERY' }, createdAt: now }, "EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = 'uncertain' AND updated_at = ?)", candidate.id, now)]);
+      if ((results[0]?.meta?.changes ?? 0) === 1) recovered += 1;
+    }
     return recovered;
   }
 
@@ -271,6 +279,7 @@ export class ProductionPublishRepository {
       this.db.prepare("UPDATE publish_tasks SET status = 'succeeded', completed_at = ?, locked_at = NULL, telegram_message_ids_json = ?, last_error_code = NULL, last_error_message = NULL, updated_at = ? WHERE id = ? AND status = 'processing' AND attempts = ?").bind(now, serializePublishProgress(progress.messages), now, task.id, task.attempts),
       this.db.prepare("INSERT INTO publish_task_logs (id, tenant_id, task_id, attempt, status, message, duration_ms, created_at) SELECT ?, ?, ?, ?, 'succeeded', ?, NULL, ? WHERE EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = 'succeeded' AND attempts = ? AND completed_at = ?)").bind(crypto.randomUUID(), task.tenant_id, task.id, task.attempts, JSON.stringify({ messageIds }), now, task.id, task.attempts, now),
       this.db.prepare("UPDATE ad_orders SET status = CASE WHEN status IN ('scheduled', 'publishing', 'failed') THEN 'published' ELSE status END, published_at = ?, updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = 'succeeded' AND attempts = ? AND completed_at = ?)").bind(now, now, task.order_id, task.id, task.attempts, now),
+      productionAuditStatement(this.db, { tenantId: task.tenant_id, workspaceId: task.workspace_id, action: 'publish_task.sent', entityType: 'publish_task', entityId: task.id, before: { status: 'processing' }, after: { status: 'succeeded', messageIds }, createdAt: now }, "EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = 'succeeded' AND attempts = ? AND completed_at = ?)", task.id, task.attempts, now),
     ];
     const results = await this.db.batch(statements);
     if ((results[0]?.meta?.changes ?? 0) === 0) throw new PublishError("PUBLISH_TASK_LEASE_LOST", "发布已完成但任务租约已失效；请人工核对频道", false);
@@ -289,6 +298,7 @@ export class ProductionPublishRepository {
       this.db.prepare("UPDATE publish_tasks SET status = ?, available_at = COALESCE(?, available_at), locked_at = NULL, last_error_code = ?, last_error_message = ?, updated_at = ? WHERE id = ? AND status = 'processing' AND attempts = ?").bind(status, nextAt, error.code, errorMessage, now, task.id, task.attempts),
       this.db.prepare("INSERT INTO publish_task_logs (id, tenant_id, task_id, attempt, status, message, duration_ms, created_at) SELECT ?, ?, ?, ?, ?, ?, NULL, ? WHERE EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = ? AND attempts = ? AND last_error_code = ?)").bind(crypto.randomUUID(), task.tenant_id, task.id, task.attempts, status, JSON.stringify({ code: error.code, message: error.message, retryAfterSeconds: error.retryAfterSeconds }), now, task.id, status, task.attempts, error.code),
       this.db.prepare("UPDATE ad_orders SET status = 'failed', updated_at = ? WHERE ? <> 'queued' AND id = ? AND status IN ('scheduled', 'publishing') AND EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = ? AND attempts = ? AND last_error_code = ?)").bind(now, status, task.order_id, task.id, status, task.attempts, error.code),
+      productionAuditStatement(this.db, { tenantId: task.tenant_id, workspaceId: task.workspace_id, action: status === 'queued' ? 'publish_task.retried' : status === 'uncertain' ? 'publish_task.uncertain' : 'publish_task.failed', entityType: 'publish_task', entityId: task.id, before: { status: 'processing' }, after: { status, errorCode: error.code, errorMessage }, createdAt: now }, "EXISTS (SELECT 1 FROM publish_tasks WHERE id = ? AND status = ? AND attempts = ? AND last_error_code = ?)", task.id, status, task.attempts, error.code),
     ];
     const results = await this.db.batch(statements);
     if ((results[0]?.meta?.changes ?? 0) === 0) return "lease_lost";

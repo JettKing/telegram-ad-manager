@@ -51,6 +51,7 @@ function setup() {
     CREATE TABLE workspace_members (tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, workspace_id, user_id));
     CREATE TABLE user_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at TEXT NOT NULL, revoked_at TEXT, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL);
     CREATE TABLE telegram_init_data_replays (replay_key TEXT PRIMARY KEY, telegram_user_id TEXT NOT NULL, auth_date INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE audit_logs (id TEXT PRIMARY KEY, tenant_id TEXT, workspace_id TEXT, actor_user_id TEXT, actor_type TEXT NOT NULL, action TEXT NOT NULL, object_type TEXT NOT NULL, object_id TEXT, before_summary TEXT, after_summary TEXT, source TEXT, result TEXT NOT NULL, created_at TEXT NOT NULL);
     INSERT INTO users VALUES ('owner-1', '111', NULL, 'Owner', 1, '${NOW}', '${NOW}'), ('member-1', '222', NULL, 'Member', 1, '${NOW}', '${NOW}');
     INSERT INTO tenants VALUES ('tenant-1', 'Tenant', 'tenant-one', 'active', '${NOW}', '${NOW}'), ('tenant-2', 'Tenant Two', 'tenant-two', 'active', '${NOW}', '${NOW}');
     INSERT INTO workspaces VALUES ('workspace-1', 'tenant-1', 'Workspace', 'workspace-one', 'active', '${NOW}', '${NOW}'), ('workspace-2', 'tenant-2', 'Workspace Two', 'workspace-two', 'active', '${NOW}', '${NOW}');

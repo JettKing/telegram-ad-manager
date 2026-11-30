@@ -1,6 +1,7 @@
 import type { D1Like } from "@tg-ad-manager/telegram";
 import { BusinessValidationError, type OrderStatus } from "./business.js";
 import { assertPaymentMethod, assertRefundMethod, type PaymentInput, type PaymentReviewInput, type RefundInput, type RefundReviewInput } from "./payments.js";
+import { productionAuditStatement } from "./production-audit.js";
 
 interface OrderPaymentContext { id: string; receivable_minor: number; currency: string; currency_scale: number; network?: string | null; payment_status: string; status: OrderStatus; customer_id: string }
 interface PaymentRow { id: string; order_id: string; method: string; amount_minor: number; currency?: string; amount_scale?: number; network?: string | null; transaction_ref?: string; proof_asset_id?: string; paid_at?: string; status: "pending_review" | "approved" | "rejected"; reviewed_by?: string; reviewed_at?: string; review_note?: string; created_at: string }
@@ -78,8 +79,9 @@ export class ProductionPaymentRepository {
     const updateOrder = this.db.prepare(`UPDATE ad_orders SET payment_status = 'pending_payment', updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ?
       AND EXISTS (SELECT 1 FROM payment_submissions p WHERE p.id = ? AND p.tenant_id = ? AND p.workspace_id = ? AND p.status = 'submitted')`)
       .bind(now, orderId, scope.tenantId, scope.workspaceId, id, scope.tenantId, scope.workspaceId);
+    const audit = productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId, action: 'payment.submitted', entityType: 'payment_submission', entityId: id, after: { orderId, amountMinor: input.amountMinor, method: input.method, status: 'submitted' }, createdAt: now }, "EXISTS (SELECT 1 FROM payment_submissions WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'submitted')", id, scope.tenantId, scope.workspaceId);
     let inserted: BatchResult[];
-    try { inserted = await this.batch([insert, updateOrder]); }
+    try { inserted = await this.batch([insert, updateOrder, audit]); }
     catch (error) {
       const replay = await this.db.prepare("SELECT id, order_id, amount_minor, payment_method, transaction_no, proof_file_ref FROM payment_submissions WHERE tenant_id = ? AND workspace_id = ? AND idempotency_key = ? LIMIT 1").bind(scope.tenantId, scope.workspaceId, idempotencyKey).first<{ id: string; order_id: string; amount_minor: number; payment_method: string; transaction_no?: string; proof_file_ref?: string }>();
       if (replay) {
@@ -129,6 +131,7 @@ export class ProductionPaymentRepository {
         status = CASE WHEN COALESCE((SELECT SUM(p.amount_minor) FROM payment_submissions p WHERE p.order_id = ad_orders.id AND p.status = 'approved'), 0) - COALESCE((SELECT SUM(r.amount_minor) FROM ad_order_refunds r WHERE r.order_id = ad_orders.id AND r.status = 'approved' AND r.disbursed_at IS NOT NULL AND r.disbursement_legacy_inferred = 0), 0) >= total_due_minor AND status IN ('pending_payment', 'pending_review') THEN 'paid' ELSE status END,
         updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ?`)
       .bind(now, payment.order_id, scope.tenantId, scope.workspaceId));
+    statements.push(productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId: reviewerUserId, action: `payment.${status}`, entityType: 'payment_submission', entityId: paymentId, before: { status: 'pending_review' }, after: { status: dbStatus, orderId: payment.order_id }, createdAt: now }, "EXISTS (SELECT 1 FROM payment_submissions WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = ? AND reviewed_by = ? AND reviewed_at = ?)", paymentId, scope.tenantId, scope.workspaceId, dbStatus, reviewerUserId, now));
 
     const results = await this.batch(statements);
     if ((results[0]?.meta?.changes ?? 0) === 0) throw new BusinessValidationError("PAYMENT_ALREADY_REVIEWED", "付款记录已经审核，不能重复处理");
@@ -162,7 +165,7 @@ export class ProductionPaymentRepository {
     // Pending requests reserve funds as well as approved refunds. This single
     // INSERT...SELECT is the atomic reservation point under concurrent requests.
     let result: { meta?: { changes?: number } };
-    try { result = await this.db.prepare(`WITH source_payment AS (
+    try { result = (await this.batch([this.db.prepare(`WITH source_payment AS (
         SELECT p.id FROM payment_submissions p
         WHERE p.order_id = ? AND p.tenant_id = ? AND p.workspace_id = ? AND p.status = 'approved'
           AND p.currency = (SELECT o.currency FROM ad_orders o WHERE o.id = p.order_id)
@@ -178,7 +181,7 @@ export class ProductionPaymentRepository {
       WHERE o.id = ? AND o.tenant_id = ? AND o.workspace_id = ? AND EXISTS (SELECT 1 FROM source_payment)
         AND ? <= COALESCE((SELECT SUM(p.amount_minor) FROM payment_submissions p WHERE p.tenant_id = ? AND p.workspace_id = ? AND p.order_id = o.id AND p.status = 'approved'), 0)
           - COALESCE((SELECT SUM(r.amount_minor) FROM ad_order_refunds r WHERE r.tenant_id = ? AND r.workspace_id = ? AND r.order_id = o.id AND r.status IN ('pending_review', 'approved')), 0)`)
-      .bind(orderId, scope.tenantId, scope.workspaceId, input.amountMinor, id, scope.tenantId, scope.workspaceId, input.amountMinor, input.reason, input.method ?? null, input.transactionRef ?? null, idempotencyKey, actorUserId, now, now, orderId, scope.tenantId, scope.workspaceId, input.amountMinor, scope.tenantId, scope.workspaceId, scope.tenantId, scope.workspaceId).run(); }
+      .bind(orderId, scope.tenantId, scope.workspaceId, input.amountMinor, id, scope.tenantId, scope.workspaceId, input.amountMinor, input.reason, input.method ?? null, input.transactionRef ?? null, idempotencyKey, actorUserId, now, now, orderId, scope.tenantId, scope.workspaceId, input.amountMinor, scope.tenantId, scope.workspaceId, scope.tenantId, scope.workspaceId), productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId, action: 'refund.requested', entityType: 'order_refund', entityId: id, after: { orderId, amountMinor: input.amountMinor, status: 'pending_review' }, createdAt: now }, "EXISTS (SELECT 1 FROM ad_order_refunds WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending_review')", id, scope.tenantId, scope.workspaceId)]))[0] ?? {}; }
     catch (error) {
       const replay = await this.db.prepare("SELECT id, order_id, amount_minor, reason, method, transaction_ref FROM ad_order_refunds WHERE tenant_id = ? AND workspace_id = ? AND idempotency_key = ? LIMIT 1").bind(scope.tenantId, scope.workspaceId, idempotencyKey).first<{ id: string; order_id: string; amount_minor: number; reason: string; method?: string; transaction_ref?: string }>();
       if (replay && replay.order_id === orderId && replay.amount_minor === input.amountMinor && replay.reason === input.reason && (replay.method ?? undefined) === input.method && (replay.transaction_ref ?? undefined) === input.transactionRef) return replay.id;
@@ -195,7 +198,7 @@ export class ProductionPaymentRepository {
     if (refund.status !== "pending_review") throw new BusinessValidationError("REFUND_ALREADY_REVIEWED", "退款申请已经审核，不能重复处理");
     if (input.status === "rejected" && !input.note?.trim()) throw new BusinessValidationError("REFUND_REVIEW_NOTE_REQUIRED", "驳回退款必须填写原因");
     const status = input.status === "approved" ? "approved" : "rejected";
-    const results = await this.batch([this.db.prepare("UPDATE ad_order_refunds SET status = ?, reviewed_by = ?, reviewed_at = ?, review_note = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending_review'").bind(status, reviewerUserId, now, input.note ?? null, now, refundId, scope.tenantId, scope.workspaceId)]);
+    const results = await this.batch([this.db.prepare("UPDATE ad_order_refunds SET status = ?, reviewed_by = ?, reviewed_at = ?, review_note = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending_review'").bind(status, reviewerUserId, now, input.note ?? null, now, refundId, scope.tenantId, scope.workspaceId), productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId: reviewerUserId, action: `refund.${status}`, entityType: 'order_refund', entityId: refundId, before: { status: 'pending_review' }, after: { status }, createdAt: now }, "EXISTS (SELECT 1 FROM ad_order_refunds WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = ? AND reviewed_by = ? AND reviewed_at = ?)", refundId, scope.tenantId, scope.workspaceId, status, reviewerUserId, now)]);
     if ((results[0]?.meta?.changes ?? 0) === 0) throw new BusinessValidationError("REFUND_ALREADY_REVIEWED", "退款申请已经审核，不能重复处理");
     return { orderId: refund.order_id, status };
   }
@@ -228,6 +231,7 @@ export class ProductionPaymentRepository {
         status = CASE WHEN COALESCE((SELECT SUM(p.amount_minor) FROM payment_submissions p WHERE p.order_id = ad_orders.id AND p.status = 'approved'), 0) - COALESCE((SELECT SUM(r.amount_minor) FROM ad_order_refunds r WHERE r.order_id = ad_orders.id AND r.status = 'approved' AND r.disbursed_at IS NOT NULL AND r.disbursement_legacy_inferred = 0), 0) <= 0 THEN 'refunded' ELSE 'partially_refunded' END,
         updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND EXISTS (SELECT 1 FROM ad_order_refunds r WHERE r.id = ? AND r.status = 'approved' AND r.disbursed_by = ? AND r.disbursed_at = ?)`)
         .bind(now, refund.order_id, scope.tenantId, scope.workspaceId, refundId, actorUserId, now),
+      productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId, action: 'refund.disbursed', entityType: 'order_refund', entityId: refundId, before: { status: 'approved', disbursed: false }, after: { status: 'approved', disbursed: true, actualAmountMinor, method, transactionRef }, createdAt: now }, "EXISTS (SELECT 1 FROM ad_order_refunds WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND disbursed_by = ? AND disbursed_at = ?)", refundId, scope.tenantId, scope.workspaceId, actorUserId, now),
     ];
     let results: BatchResult[];
     try { results = await this.batch(statements); }

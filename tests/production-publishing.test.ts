@@ -74,7 +74,7 @@ describe("production schema publish adapter", () => {
     );
     expect(result.idempotencyKey).toBe("schedule-request-1");
     expect(batches).toHaveLength(1);
-    expect(batches[0]).toHaveLength(3);
+    expect(batches[0]).toHaveLength(4);
     expect(statements.join("\n")).toContain("INSERT INTO ad_schedules");
     expect(statements.join("\n")).toContain("INSERT INTO publish_tasks");
     expect(statements.join("\n")).toContain("UPDATE ad_orders SET status = 'scheduled'");
@@ -87,6 +87,7 @@ describe("production schema publish adapter", () => {
         return {
           bind() {
             return {
+              async run() { return { meta: { changes: 1 } }; },
               async first<T>() {
                 if (sql.includes("FROM ad_schedules WHERE")) return { id: "schedule-existing", order_id: "order-1" } as T;
                 if (sql.includes("FROM publish_tasks WHERE")) return { id: "task-existing" } as T;
@@ -181,12 +182,13 @@ describe("production schema publish adapter", () => {
           };
         } };
       },
+      async batch(batchStatements: Array<unknown>) { return batchStatements.map(() => ({ meta: { changes: 1 } })); },
     } as never;
     const repository = new ProductionPublishRepository(db);
     await expect(repository.claimTaskById("task-1", "2026-11-17T00:01:00.000Z")).resolves.toMatchObject({ id: "task-1", status: "processing", attempts: 3 });
     expect(statements[0]?.sql).toContain("id = ? AND status = 'queued' AND available_at <= ?");
     expect(statements[1]?.sql).toContain("attempts = ? AND available_at <= ?");
     await expect(repository.listDueTaskIds("2026-11-17T00:01:00.000Z", 50)).resolves.toEqual(["task-1", "task-2"]);
-    expect(statements[2]?.sql).toContain("status = 'queued' AND available_at <= ?");
+    expect(statements[3]?.sql).toContain("status = 'queued' AND available_at <= ?");
   });
 });

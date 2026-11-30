@@ -76,6 +76,7 @@ function productionOrderSnapshotDb() {
         },
       };
     },
+    async batch(batchStatements: Array<unknown>) { return batchStatements.map(() => ({ meta: { changes: 1 } })); },
   } as unknown as D1Like;
   return { db, statements };
 }

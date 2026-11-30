@@ -1,6 +1,7 @@
 import type { D1Like } from "@tg-ad-manager/telegram";
 import { BusinessValidationError } from "./errors.js";
 import type { BillingPeriod, CheckoutDecision, EntitlementKey } from "./subscription.js";
+import { productionAuditStatement } from "./production-audit.js";
 
 type Scope = { tenantId: string; workspaceId: string };
 type PlanRow = { id: string; code: string; name: string; description: string; is_active: number; version: number };
@@ -89,8 +90,9 @@ export class ProductionSubscriptionRepository {
       return { requestId: existing.id, status: existing.status, amountMinor: existing.amount_minor, currency: existing.currency };
     }
     const requestId = crypto.randomUUID(); const timestamp = now.toISOString();
-    await this.db.prepare(`INSERT INTO saas_checkout_requests (id, tenant_id, workspace_id, plan_id, billing_period, amount_minor, currency, status, idempotency_key, requested_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`).bind(requestId, scope.tenantId, scope.workspaceId, plan.id, input.billingPeriod, plan.amount_minor, plan.currency, input.idempotencyKey, userId, timestamp, timestamp).run();
+    if (!this.db.batch) throw new Error("ATOMIC_CHECKOUT_CREATE_BATCH_UNAVAILABLE");
+    await this.db.batch([this.db.prepare(`INSERT INTO saas_checkout_requests (id, tenant_id, workspace_id, plan_id, billing_period, amount_minor, currency, status, idempotency_key, requested_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`).bind(requestId, scope.tenantId, scope.workspaceId, plan.id, input.billingPeriod, plan.amount_minor, plan.currency, input.idempotencyKey, userId, timestamp, timestamp), productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId: userId, action: 'subscription.checkout_created', entityType: 'saas_checkout_request', entityId: requestId, after: { status: 'pending', planCode: plan.code, billingPeriod: input.billingPeriod, amountMinor: plan.amount_minor }, createdAt: timestamp }, "EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending')", requestId, scope.tenantId, scope.workspaceId)]);
     return { requestId, status: "pending", amountMinor: plan.amount_minor, currency: plan.currency };
   }
 
@@ -108,6 +110,7 @@ export class ProductionSubscriptionRepository {
         WHERE EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND cancel_at_period_end = 1 AND updated_at = ?)
           AND NOT EXISTS (SELECT 1 FROM saas_platform_audit_events WHERE action = 'subscription.cancel_scheduled' AND entity_type = 'workspace_subscription' AND entity_id = ? AND actor_user_id = ? AND created_at = ?)`)
         .bind(crypto.randomUUID(), userId, current.id, scope.tenantId, scope.workspaceId, JSON.stringify({ cancelAtPeriodEnd: false }), JSON.stringify({ cancelAtPeriodEnd: true }), timestamp, current.id, scope.tenantId, scope.workspaceId, timestamp, current.id, userId, timestamp),
+      productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId: userId, action: 'subscription.cancel_scheduled', entityType: 'workspace_subscription', entityId: current.id, before: { cancelAtPeriodEnd: false }, after: { cancelAtPeriodEnd: true, currentPeriodEnd: current.current_period_end }, createdAt: timestamp }, "EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ? AND cancel_at_period_end = 1 AND updated_at = ?)", current.id, timestamp),
     ]);
     if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("SUBSCRIPTION_UPDATE_CONFLICT", "订阅状态已变化，请刷新后重试");
     return { cancelled: true, currentPeriodEnd: current.current_period_end };
@@ -138,6 +141,7 @@ export class ProductionSubscriptionRepository {
         SELECT ?, NULL, ?, 'subscription.checkout_proof_uploaded', 'saas_checkout_request', ?, ?, ?, ?, ?, ?
         WHERE EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending' AND proof_object_key = ?)`)
         .bind(crypto.randomUUID(), userId, requestId, scope.tenantId, scope.workspaceId, JSON.stringify({ hasProof: existing.proof_object_key !== null }), JSON.stringify({ hasProof: true }), timestamp, requestId, scope.tenantId, scope.workspaceId, objectKey),
+      productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId: userId, action: 'subscription.checkout_proof_uploaded', entityType: 'saas_checkout_request', entityId: requestId, before: { hasProof: existing.proof_object_key !== null }, after: { hasProof: true }, createdAt: timestamp }, "EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND proof_object_key = ?)", requestId, scope.tenantId, scope.workspaceId, objectKey),
     ]);
     if ((results[0]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_PROOF_CONFLICT", "订阅申请状态已变化，请刷新后重试");
     if ((results[1]?.meta?.changes ?? 0) !== 1) throw new Error("CHECKOUT_PROOF_AUDIT_WRITE_FAILED");
@@ -337,6 +341,7 @@ export class ProductionSubscriptionRepository {
           WHERE EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND status = 'rejected' AND reviewed_by = ? AND reviewed_at = ?)
           AND NOT EXISTS (SELECT 1 FROM saas_platform_audit_events WHERE entity_type = 'saas_checkout_request' AND entity_id = ? AND action = 'subscription.checkout_rejected')`)
           .bind(crypto.randomUUID(), adminTelegramId, requestId, request.tenant_id, request.workspace_id, JSON.stringify({ status: "pending" }), JSON.stringify({ status: "rejected", note: note ?? null }), timestamp, requestId, adminTelegramId, timestamp, requestId),
+        productionAuditStatement(this.db, { tenantId: request.tenant_id, workspaceId: request.workspace_id, actorUserId: null, action: 'subscription.checkout_rejected', entityType: 'saas_checkout_request', entityId: requestId, before: { status: 'pending' }, after: { status: 'rejected', note: note ?? null }, source: 'platform_admin', createdAt: timestamp }, "EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND status = 'rejected' AND reviewed_at = ?)", requestId, timestamp),
       ]);
       if ((results[0]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_ALREADY_REVIEWED", "订阅申请已由其他管理员处理");
       return { requestId, status: "rejected" };
@@ -365,6 +370,7 @@ export class ProductionSubscriptionRepository {
           AND EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ?)
           AND NOT EXISTS (SELECT 1 FROM saas_financial_ledger_entries WHERE checkout_request_id = ?)`)
         .bind(crypto.randomUUID(), request.tenant_id, request.workspace_id, subscriptionId, requestId, request.amount_minor, request.currency, adminTelegramId, timestamp, timestamp, requestId, adminTelegramId, timestamp, subscriptionId, requestId),
+      productionAuditStatement(this.db, { tenantId: request.tenant_id, workspaceId: request.workspace_id, actorUserId: null, action: 'subscription.checkout_approved', entityType: 'saas_checkout_request', entityId: requestId, before: { status: 'pending' }, after: { status: 'approved', subscriptionId, planCode: request.code }, source: 'platform_admin', createdAt: timestamp }, "EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND status = 'paid' AND reviewed_at = ?) AND EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ?)", requestId, timestamp, subscriptionId),
     ]);
     if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[3]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_ALREADY_REVIEWED", "订阅申请已由其他管理员处理");
     return { requestId, status: "approved", subscriptionId };
@@ -403,6 +409,7 @@ export class ProductionSubscriptionRepository {
               AND EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ? AND status = ? AND updated_at = ?)
               AND NOT EXISTS (SELECT 1 FROM workspace_subscriptions WHERE tenant_id = ? AND workspace_id = ? AND status IN ('trialing', 'active', 'past_due', 'frozen'))`)
             .bind(crypto.randomUUID(), row.tenant_id, row.workspace_id, now.toISOString(), nextFreeEnd, now.toISOString(), now.toISOString(), row.id, status, now.toISOString(), row.tenant_id, row.workspace_id),
+          productionAuditStatement(this.db, { tenantId: row.tenant_id, workspaceId: row.workspace_id, action: row.cancel_at_period_end ? 'subscription.cancelled' : 'subscription.expired', entityType: 'workspace_subscription', entityId: row.id, before: { status: row.code, currentPeriodEnd: row.current_period_end }, after: { status }, createdAt: now.toISOString() }, "EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ? AND status = ? AND updated_at = ?)", row.id, status, now.toISOString()),
         ]);
         if ((expired[0]?.meta?.changes ?? 0) === 1 && (expired[1]?.meta?.changes ?? 0) === 1) result.expired += 1;
       }

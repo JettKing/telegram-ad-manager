@@ -14,6 +14,7 @@ function mockDb(status: string, progressJson?: string) {
       };
       return statement;
     },
+    async batch(batchStatements: Array<unknown>) { return batchStatements.map(() => ({ meta: { changes: 1 } })); },
   } as never;
   return { db, queries, runs };
 }
