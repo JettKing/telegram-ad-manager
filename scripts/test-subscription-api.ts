@@ -78,7 +78,7 @@ function setup() {
     database,
     proofObjects,
     db: d1 as unknown as D1Like,
-    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, TELEGRAM_BOT_TOKEN: BOT_TOKEN, D1_SCHEMA_CONTRACT: "production-0009", PLATFORM_ADMIN_TELEGRAM_IDS: "111", R2_BUCKET: r2 },
+    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, TELEGRAM_BOT_TOKEN: BOT_TOKEN, D1_SCHEMA_CONTRACT: "production-0024", PLATFORM_ADMIN_TELEGRAM_IDS: "111", R2_BUCKET: r2 },
   };
 }
 async function token(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {

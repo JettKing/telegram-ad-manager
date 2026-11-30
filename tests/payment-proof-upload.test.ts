@@ -58,7 +58,7 @@ async function submitUpload(options: { activationChanges?: number; failPut?: boo
     headers: { Authorization: `Bearer ${token}` },
     body: form,
   }, {
-    DB: db, D1_SCHEMA_CONTRACT: "production-0009", SESSION_SECRET: "session-secret", R2_BUCKET: bucket,
+    DB: db, D1_SCHEMA_CONTRACT: "production-0024", SESSION_SECRET: "session-secret", R2_BUCKET: bucket,
   } as never);
   return { response, events, statements };
 }

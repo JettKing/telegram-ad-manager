@@ -22,6 +22,7 @@ import { enqueueCustomerNotification } from "./production-customer-notifications
 import { parseCheckoutInput, parseCheckoutReviewInput, SubscriptionRepository } from "./subscription.js";
 import { ProductionAdminRepository, writeProductionAudit } from "./production-admin.js";
 import { ProductionSubscriptionRepository } from "./production-subscription.js";
+import { isProductionSchemaContract } from "./production-contract.js";
 import { renderTelegramDataCommand, type TelegramDataCommand } from "./telegram-bot-commands.js";
 import { isPlatformAdminTelegramId, issuePlatformAdminSession, readPlatformAdminSession, revokePlatformAdminSession, type PlatformAdminIdentity } from "./platform-admin-auth.js";
 
@@ -70,7 +71,7 @@ function runtimeEnv(bindings: ApiBindings | undefined): ApiBindings {
   return { ...fallback, ...current, DATABASE_URL: current.DATABASE_URL ?? (current.DB ? "d1-binding" : fallback.DATABASE_URL) };
 }
 
-function productionContract(env: ApiBindings): boolean { return env.D1_SCHEMA_CONTRACT === "production-0009"; }
+function productionContract(env: ApiBindings): boolean { return isProductionSchemaContract(env.D1_SCHEMA_CONTRACT); }
 function provisionIdentity(db: D1Like, user: Parameters<typeof provisionTelegramIdentity>[1], env: ApiBindings) { return productionContract(env) ? provisionProductionTelegramIdentity(db, user) : provisionTelegramIdentity(db, user); }
 function issueSession(db: D1Like, identity: Awaited<ReturnType<typeof provisionTelegramIdentity>>, secret: string, ttl: number, env: ApiBindings) { return productionContract(env) ? issueProductionPlatformSession(db, identity, secret, ttl) : issuePlatformSession(db, identity, secret, ttl); }
 function readSession(db: D1Like, token: string | undefined, secret: string, env: ApiBindings) { return productionContract(env) ? readProductionPlatformSession(db, token, secret) : readPlatformSession(db, token, secret); }

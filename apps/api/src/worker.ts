@@ -3,7 +3,8 @@ import { processDuePublishTasks } from "./publishing.js";
 import { enqueueDueProductionPublishTasks, processProductionDuePublishTasks, processProductionQueueTask } from "./production-publishing.js";
 import { processNotificationOutbox, recordProductionCronSnapshot } from "./production-operations.js";
 import { processCustomerNotificationOutbox } from "./production-customer-notifications.js";
-import { SubscriptionRepository } from "./subscription.js";
+import { ProductionSubscriptionRepository } from "./production-subscription.js";
+import { isProductionSchemaContract } from "./production-contract.js";
 
 interface ScheduledEvent {
   scheduledTime: number;
@@ -26,7 +27,7 @@ interface QueueBatch {
 }
 
 function processScheduledPublishTasks(env: ApiBindings) {
-  if (env.D1_SCHEMA_CONTRACT !== "production-0009") return processDuePublishTasks(env);
+  if (!isProductionSchemaContract(env.D1_SCHEMA_CONTRACT)) return processDuePublishTasks(env);
   const dispatch = env.PUBLISH_QUEUE
     ? enqueueDueProductionPublishTasks(env).then((count) => {
       if (count > 0) console.info("production_publish_queue_dispatched", { count });
@@ -39,8 +40,9 @@ function processScheduledPublishTasks(env: ApiBindings) {
 }
 
 function processScheduledSubscriptions(env: ApiBindings) {
-  if (!env.DB || env.D1_SCHEMA_CONTRACT === "production-0009") return Promise.resolve({ renewed: 0, expired: 0 });
-  return new SubscriptionRepository(env.DB).processDueSubscriptions();
+  if (!env.DB) return Promise.resolve({ renewed: 0, expired: 0 });
+  if (isProductionSchemaContract(env.D1_SCHEMA_CONTRACT)) return new ProductionSubscriptionRepository(env.DB).processDueSubscriptions();
+  return Promise.resolve({ renewed: 0, expired: 0 });
 }
 
 function parseQueueTask(body: unknown): string | null {
@@ -56,17 +58,17 @@ export default {
   scheduled(_event: ScheduledEvent, env: ApiBindings, context: WorkerExecutionContext) {
     const startedAt = Date.now();
     context.waitUntil(Promise.all([processScheduledPublishTasks(env), processScheduledSubscriptions(env)]).then(async ([publish, subscriptions]) => {
-      const notifications = env.D1_SCHEMA_CONTRACT === "production-0009" ? await processNotificationOutbox(env.DB, env.TELEGRAM_BOT_TOKEN) : { sent: 0, failed: 0 }; const customerNotifications = env.D1_SCHEMA_CONTRACT === "production-0009" ? await processCustomerNotificationOutbox(env.DB, env.TELEGRAM_BOT_TOKEN) : { sent: 0, failed: 0 };
+      const notifications = isProductionSchemaContract(env.D1_SCHEMA_CONTRACT) ? await processNotificationOutbox(env.DB, env.TELEGRAM_BOT_TOKEN) : { sent: 0, failed: 0 }; const customerNotifications = isProductionSchemaContract(env.D1_SCHEMA_CONTRACT) ? await processCustomerNotificationOutbox(env.DB, env.TELEGRAM_BOT_TOKEN) : { sent: 0, failed: 0 };
       const details = { schemaContract: env.D1_SCHEMA_CONTRACT ?? "legacy", publish, subscriptions, notifications, customerNotifications, durationMs: Date.now() - startedAt };
       console.info("scheduled_cron_completed", details);
-      if (env.D1_SCHEMA_CONTRACT === "production-0009") {
+      if (isProductionSchemaContract(env.D1_SCHEMA_CONTRACT)) {
         const publishResult = publish as { failed?: number; retried?: number; expirationFailed?: number };
         await recordProductionCronSnapshot(env.DB, publishResult.failed || publishResult.retried || publishResult.expirationFailed || notifications.failed || customerNotifications.failed ? "degraded" : "ok", details);
       }
     }).catch(async (error) => {
       const details = { schemaContract: env.D1_SCHEMA_CONTRACT ?? "legacy", error: error instanceof Error ? error.message : "unknown", durationMs: Date.now() - startedAt };
       console.error("scheduled_cron_failed", details);
-      if (env.D1_SCHEMA_CONTRACT === "production-0009") await recordProductionCronSnapshot(env.DB, "down", details);
+      if (isProductionSchemaContract(env.D1_SCHEMA_CONTRACT)) await recordProductionCronSnapshot(env.DB, "down", details);
     }));
   },
   async queue(batch: QueueBatch, env: ApiBindings) {
@@ -77,7 +79,7 @@ export default {
         message.ack();
         return;
       }
-      if (env.D1_SCHEMA_CONTRACT !== "production-0009") {
+      if (!isProductionSchemaContract(env.D1_SCHEMA_CONTRACT)) {
         console.error("production_publish_queue_schema_mismatch", { queue: batch.queue });
         message.ack();
         return;

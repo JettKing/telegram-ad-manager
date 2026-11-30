@@ -1,4 +1,4 @@
-# Production Integration — Stage 9–14 / production-0009
+# Production Integration — Stage 9–14 / production-0024
 
 > 历史阶段记录：本页的账户、Worker、D1 表数及部署状态来自较早时间点，不代表当前线上状态。请以 `PROJECT_STATUS.md` 的 2026-11-27 Cloudflare 只读核验、`TODO.md` 和最近部署记录为准；本页原始历史结论保留用于追溯。
 
@@ -14,7 +14,7 @@ Cloudflare 账户 `bf9869d76a7fcbd9f75aefc5f98f3fbb` 的目标 D1 为 `tg-ad-man
 
 ## 阶段 11 已接入
 
-在 `D1_SCHEMA_CONTRACT=production-0009` 下，API 现在按环境选择 production adapter：
+在 `D1_SCHEMA_CONTRACT=production-0024` 下，API 现在按环境选择 production adapter：
 
 - identity/session：`users.telegram_username`、tenant/workspace membership、`user_sessions.token_hash`。
 - channels：`telegram_channels` 和 `telegram_channel_permissions`。

@@ -59,7 +59,7 @@ function setup() {
       VALUES ('charge-1', 'tenant-1', 'workspace-1', 'subscription-1', 'subscription_charge', 'credit', 10000, 'CNY', 'posted', 'fixture_charge', '${now}', '${now}');
   `);
   const db = new SqliteD1Adapter(database);
-  return { database, db: db as unknown as D1Like, env: { DB: db as unknown as D1Like, SESSION_SECRET: SECRET, D1_SCHEMA_CONTRACT: "production-0009", PLATFORM_ADMIN_TELEGRAM_IDS: "111" } };
+  return { database, db: db as unknown as D1Like, env: { DB: db as unknown as D1Like, SESSION_SECRET: SECRET, D1_SCHEMA_CONTRACT: "production-0024", PLATFORM_ADMIN_TELEGRAM_IDS: "111" } };
 }
 
 async function session(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {

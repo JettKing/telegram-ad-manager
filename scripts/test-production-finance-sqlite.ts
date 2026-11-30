@@ -130,6 +130,12 @@ async function testProductionSubscriptionLifecycle() {
   database.exec("DROP TRIGGER reject_expiry_event;");
   assert.equal((await repo.processDueSubscriptions(expiredAt)).expired, 1);
   assert.equal((await repo.ensureFreeSubscription(scope, expiredAt)).code, "free");
+  const freeRenewalScope = { tenantId: "tenant-free", workspaceId: "workspace-free-renewal" };
+  const freeSubscription = await repo.ensureFreeSubscription(freeRenewalScope, now);
+  database.prepare("UPDATE workspace_subscriptions SET current_period_end = ? WHERE id = ?").run("2026-11-30T00:00:00.000Z", freeSubscription.id);
+  assert.deepEqual(await repo.processDueSubscriptions(expiredAt), { renewed: 1, expired: 0 });
+  assert.deepEqual(await repo.processDueSubscriptions(expiredAt), { renewed: 0, expired: 0 });
+  assert.equal((database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE subscription_id = ? AND event_type = 'free_renewed'").get(freeSubscription.id) as { count: number }).count, 1);
   const limitedScope = { tenantId: "tenant-b", workspaceId: "workspace-limits" };
   for (let index = 0; index < 5; index += 1) await repo.recordEntitlementUsage(limitedScope, "monthly_orders", `order-${index}`, 1, now);
   assert.equal((await repo.recordEntitlementUsage(limitedScope, "monthly_orders", "order-4", 1, now)).used, 5);
