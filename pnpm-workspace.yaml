@@ -6,6 +6,9 @@ allowBuilds:
   esbuild: true
   workerd: true
 
+overrides:
+  tinypool: ^2.1.2
+
 minimumReleaseAgeExclude:
   - '@cloudflare/workerd-darwin-64@1.20261117.1'
   - '@cloudflare/workerd-darwin-arm64@1.20261117.1'

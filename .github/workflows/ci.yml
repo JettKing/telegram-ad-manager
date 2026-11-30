@@ -18,6 +18,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Audit high and critical dependency vulnerabilities
+        run: pnpm security:audit
       - run: pnpm cf:config:check
       - run: pnpm db:check
       - run: pnpm typecheck
