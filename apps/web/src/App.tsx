@@ -89,7 +89,7 @@ function WorkspaceApp() {
   }, [mobileOpen]);
 
   if (loading) return <div className="center-state"><div className="loader" /><strong>正在连接 TG Ad Manager</strong><span>验证 Telegram 身份并加载工作空间…</span></div>;
-  if (!auth) return <div className="center-state auth-state"><div className="brand-mark">TG</div><h1>TG Ad Manager</h1><p>{error || "请从 Telegram Bot 的“进入广告管理”按钮打开此 Mini App。"}</p><button className="primary-button" onClick={() => window.location.reload()}>重新连接</button></div>;
+  if (!auth) return <div className="center-state auth-state"><div className="brand-mark">TG</div><h1>TG Ad Manager</h1><p>{error || "请发送 /app 或点击 Open 按钮打开此 Mini App。"}</p><button className="primary-button" onClick={() => window.location.reload()}>重新连接</button></div>;
 
   const current = nav.find((item) => item.id === page) ?? nav[0];
   const choose = (id: Page) => { setPage(id); setMobileOpen(false); window.history.replaceState({}, "", id === "overview" ? "/" : `/${id}`); };
