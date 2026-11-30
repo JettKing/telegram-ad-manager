@@ -81,7 +81,7 @@ function setup() {
   };
 }
 async function token(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {
-  return (await issueProductionPlatformSession(fixture.db, identity, SECRET, 3600, new Date(NOW))).token;
+  return (await issueProductionPlatformSession(fixture.db, identity, SECRET, 3600)).token;
 }
 async function responseData(response: Response) {
   return await response.json() as { ok: boolean; data?: any; error?: { code: string } };

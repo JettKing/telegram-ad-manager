@@ -5,7 +5,7 @@ import { issueProductionPlatformSession } from "../apps/api/src/production-ident
 import type { ProvisionedIdentity, Role } from "../apps/api/src/identity";
 
 const SECRET = "workspace-api-test-secret";
-const NOW = new Date("2026-11-30T00:00:00.000Z");
+const NOW = new Date();
 const IDENTITY: ProvisionedIdentity = {
   userId: "user-1", telegramUserId: "123", displayName: "Test User",
   tenantId: "tenant-1", tenantName: "Tenant One", workspaceId: "workspace-1",
