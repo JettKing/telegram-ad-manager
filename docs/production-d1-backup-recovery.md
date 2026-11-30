@@ -17,7 +17,7 @@
 - 已成功完成的备份 workflow run ID；
 - 精确输入 `RESTORE_DRILL`。
 
-恢复演练只下载备份并恢复到临时 SQLite，不会执行生产 D1 写操作。演练成功只能证明 SQL 备份可被解析和恢复，不能替代真正的 Cloudflare D1 生产恢复审批。
+恢复演练会先在临时 SQLite 中校验备份，然后通过 Cloudflare D1 import API 创建带有 run ID 的隔离 D1，将备份导入其中，并执行对象数量、关键表存在性和 `PRAGMA foreign_key_check` 校验。工作流无论成功还是失败都会删除临时 D1，不会执行生产 D1 写操作。该演练证明了 Cloudflare D1 到 Cloudflare D1 的恢复链路，但不能替代真正的 Cloudflare D1 生产恢复审批。
 
 ## 生产恢复边界
 

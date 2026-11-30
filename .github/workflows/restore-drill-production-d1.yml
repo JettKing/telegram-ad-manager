@@ -19,6 +19,7 @@ permissions:
 jobs:
   restore-drill:
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - uses: actions/checkout@v4
 
@@ -40,8 +41,103 @@ jobs:
             --dir restore
           test "$(find restore -maxdepth 1 -name '*.sql' | wc -l)" -eq 1
 
-      - name: Restore into temporary SQLite and validate
+      - name: Validate backup before Cloudflare import
         run: python3 scripts/validate-d1-backup.py "$(find restore -maxdepth 1 -name '*.sql' -print -quit)"
 
+      - name: Restore into isolated Cloudflare D1 and validate
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SOURCE_DATABASE_ID: d9a4ad54-d504-40d6-abd5-a3e978a8ff5a
+        run: |
+          set -euo pipefail
+          backup_file="$(find restore -maxdepth 1 -name '*.sql' -print -quit)"
+          etag="$(md5sum "$backup_file" | awk '{print $1}')"
+          api="https://api.cloudflare.com/client/v4"
+          temp_name="tg-ad-manager-recovery-drill-${GITHUB_RUN_ID}"
+          temp_id=""
+
+          cf_post() {
+            curl --fail --silent --show-error \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              -H 'Content-Type: application/json' \
+              -X POST "$1" \
+              --data "$2"
+          }
+
+          cleanup() {
+            if [ -n "$temp_id" ]; then
+              curl --fail --silent --show-error \
+                -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+                -X DELETE "$api/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${temp_id}" \
+                >/tmp/recovery-delete.json
+              jq -e '.success == true' /tmp/recovery-delete.json >/dev/null
+            fi
+          }
+          trap cleanup EXIT
+
+          create_response="$(cf_post \
+            "$api/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database" \
+            "$(jq -cn --arg name "$temp_name" '{name:$name,primary_location_hint:"enam"}')")"
+          printf '%s' "$create_response" > /tmp/recovery-create.json
+          jq -e '.success == true' /tmp/recovery-create.json >/dev/null
+          temp_id="$(jq -r '.result.uuid' /tmp/recovery-create.json)"
+          test -n "$temp_id" && test "$temp_id" != "null"
+
+          init_response="$(cf_post \
+            "$api/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${temp_id}/import" \
+            "$(jq -cn --arg etag "$etag" '{action:"init",etag:$etag}')")"
+          printf '%s' "$init_response" > /tmp/recovery-init.json
+          jq -e '.success == true' /tmp/recovery-init.json >/dev/null
+          upload_url="$(jq -r '.result.upload_url' /tmp/recovery-init.json)"
+          upload_filename="$(jq -r '.result.filename' /tmp/recovery-init.json)"
+          test -n "$upload_url" && test "$upload_url" != "null"
+
+          curl --fail --silent --show-error --upload-file "$backup_file" "$upload_url"
+
+          ingest_response="$(cf_post \
+            "$api/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${temp_id}/import" \
+            "$(jq -cn --arg etag "$etag" --arg filename "$upload_filename" '{action:"ingest",etag:$etag,filename:$filename}')")"
+          printf '%s' "$ingest_response" > /tmp/recovery-ingest.json
+          jq -e '.success == true' /tmp/recovery-ingest.json >/dev/null
+          status="$(jq -r '.result.status' /tmp/recovery-ingest.json)"
+          bookmark="$(jq -r '.result.at_bookmark // empty' /tmp/recovery-ingest.json)"
+
+          for attempt in $(seq 1 30); do
+            [ "$status" = "complete" ] && break
+            test "$status" = "active"
+            test -n "$bookmark"
+            sleep 2
+            poll_response="$(cf_post \
+              "$api/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${temp_id}/import" \
+              "$(jq -cn --arg bookmark "$bookmark" '{action:"poll",current_bookmark:$bookmark}')")"
+            printf '%s' "$poll_response" > /tmp/recovery-poll.json
+            jq -e '.success == true' /tmp/recovery-poll.json >/dev/null
+            status="$(jq -r '.result.status' /tmp/recovery-poll.json)"
+            bookmark="$(jq -r '.result.at_bookmark // empty' /tmp/recovery-poll.json)"
+          done
+          test "$status" = "complete"
+
+          raw_query() {
+            curl --fail --silent --show-error \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              -H 'Content-Type: application/json' \
+              -X POST "$api/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${temp_id}/raw" \
+              --data "$1"
+          }
+
+          fk_response="$(raw_query '{"sql":"PRAGMA foreign_key_check"}')"
+          printf '%s' "$fk_response" > /tmp/recovery-fk.json
+          jq -e '.success == true and (.result[0].results.rows | length == 0)' /tmp/recovery-fk.json >/dev/null
+
+          object_response="$(raw_query '{"sql":"SELECT type, COUNT(*) AS count FROM sqlite_master WHERE name NOT LIKE '\''sqlite_%'\'' GROUP BY type ORDER BY type"}')"
+          printf '%s' "$object_response" > /tmp/recovery-objects.json
+          jq -e '.success == true and ([.result[0].results.rows[] | select(.[0] == "table" and .[1] >= 58)] | length == 1) and ([.result[0].results.rows[] | select(.[0] == "index" and .[1] >= 69)] | length == 1)' /tmp/recovery-objects.json >/dev/null
+
+          required_response="$(raw_query '{"sql":"SELECT COUNT(*) FROM users; SELECT COUNT(*) FROM tenants; SELECT COUNT(*) FROM workspaces; SELECT COUNT(*) FROM workspace_subscriptions; SELECT COUNT(*) FROM ad_orders; SELECT COUNT(*) FROM payment_submissions; SELECT COUNT(*) FROM ad_order_refunds; SELECT COUNT(*) FROM publish_tasks"}')"
+          printf '%s' "$required_response" > /tmp/recovery-required.json
+          jq -e '.success == true and (.result | length == 8)' /tmp/recovery-required.json >/dev/null
+          echo "Cloudflare D1 recovery drill passed; temporary database will be deleted by cleanup."
+
       - name: Report safe drill boundary
-        run: echo "Recovery drill completed in temporary SQLite; production D1 was not modified."
+        run: echo "Recovery drill completed in isolated Cloudflare D1; production D1 was not modified."
