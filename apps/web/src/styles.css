@@ -614,6 +614,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .platform-admin-identity .secondary-button { flex: 0 0 auto; }
   .platform-admin-intro { flex-direction: row; align-items: flex-start; gap: 10px; }
   .platform-admin-intro > div:first-child { min-width: 0; flex: 1; }
+  .platform-admin-intro p { font-size: 11px; }
   .platform-admin-intro > .toolbar-action-button { align-self: flex-start; flex: 0 0 auto; min-width: 96px; width: auto; min-height: 44px; margin-top: 18px; padding: 10px 13px; font-size: 11px; }
   .platform-mobile-tabs { justify-content: stretch; overflow-x: auto; }
   .platform-mobile-tab { flex: 1 1 0; min-width: 58px; padding-right: 4px; padding-left: 4px; gap: 4px; }
@@ -625,7 +626,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .platform-admin-identity { color: #69768a; }
 .platform-admin-identity svg { color: var(--blue); }
 .platform-admin-intro h2 { color: #17243a; }
-.platform-admin-intro p { color: #79869a; }
+.platform-admin-intro p { color: #79869a; white-space: nowrap; }
 .platform-metric, .panel.platform-panel { border-color: rgba(32,51,81,.075); background: var(--surface); box-shadow: var(--shadow-card); }
 .platform-metric svg, .platform-panel-heading svg { color: #1979e6; }
 .platform-metric > span { color: #7a879a; }
