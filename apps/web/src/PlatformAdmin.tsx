@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, ArrowLeft, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban, LayoutDashboard, ReceiptText, UsersRound, FileClock, ChevronRight, Menu, X } from "lucide-react";
+import { Activity, ArrowLeft, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban, LayoutDashboard, ReceiptText, UsersRound, FileClock } from "lucide-react";
 import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, getPlatformAdminSubscriptions, managePlatformAdminSubscription, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, logoutPlatformAdmin, setPlatformAdminUserStatus } from "./lib/api";
 import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest, PlatformSaasSubscription, PlatformSubscriptionAction } from "./lib/api";
 
@@ -19,7 +19,6 @@ export default function PlatformAdmin() {
   const [subscriptionPlans, setSubscriptionPlans] = useState<Record<string, string>>({});
   const [userQuery, setUserQuery] = useState("");
   const [workspaceQuery, setWorkspaceQuery] = useState("");
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyUser, setBusyUser] = useState<string | null>(null);
   const [busyCheckout, setBusyCheckout] = useState<string | null>(null);
@@ -54,15 +53,6 @@ export default function PlatformAdmin() {
     })();
     return () => { active = false; };
   }, []);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("mobile-drawer-open", mobileOpen);
-    document.body.classList.toggle("mobile-drawer-open", mobileOpen);
-    return () => {
-      document.documentElement.classList.remove("mobile-drawer-open");
-      document.body.classList.remove("mobile-drawer-open");
-    };
-  }, [mobileOpen]);
 
   async function refresh() {
     setNotice("");
@@ -134,24 +124,14 @@ export default function PlatformAdmin() {
   }
 
   if (loading) return <div className="platform-admin-state"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
-  return <div className="app-shell platform-admin-shell">
-    <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
-      <div className="brand-block"><div className="brand-mark">TG</div><div><div className="brand-name">TG Ad Manager</div><div className="brand-caption">平台运营控制台</div></div><button className="icon-button mobile-close" onClick={() => setMobileOpen(false)} aria-label="关闭导航"><X size={18} /></button></div>
-      <div className="workspace-switcher"><div className="workspace-avatar"><ShieldCheck size={16} /></div><div className="workspace-copy"><strong>平台管理</strong><span>受限管理员空间</span></div></div>
-      <nav className="main-nav" aria-label="平台管理导航">
-        <PlatformNavItem active={activeSection === "overview"} icon={LayoutDashboard} label="概览" onClick={() => { setActiveSection("overview"); setMobileOpen(false); }} />
-        <PlatformNavItem active={activeSection === "reviews"} icon={ReceiptText} label="付款审核" count={checkoutRequests.length} onClick={() => { setActiveSection("reviews"); setMobileOpen(false); }} />
-        <PlatformNavItem active={activeSection === "subscriptions"} icon={CalendarPlus} label="订阅管理" count={subscriptions.length} onClick={() => { setActiveSection("subscriptions"); setMobileOpen(false); }} />
-        <PlatformNavItem active={activeSection === "directory"} icon={UsersRound} label="用户与空间" onClick={() => { setActiveSection("directory"); setMobileOpen(false); }} />
-        <PlatformNavItem active={activeSection === "audit"} icon={FileClock} label="操作审计" onClick={() => { setActiveSection("audit"); setMobileOpen(false); }} />
-      </nav>
-      <div className="sidebar-footer"><a className="nav-item muted" href="/"><ArrowLeft size={17} /><span>返回运营工作台</span></a><div className="operator-card"><div className="operator-avatar">{(auth?.admin.displayName ?? "管").slice(0, 1)}</div><div><strong>{auth?.admin.displayName ?? "平台管理员"}</strong><span>已认证 · restricted</span></div></div><button className="nav-item muted" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}><ShieldCheck size={17} /><span>退出管理员</span></button></div>
-    </aside>
-    {mobileOpen && <button className="mobile-backdrop" onClick={() => setMobileOpen(false)} aria-label="关闭导航" />}
-    <main className="main-content">
-      <header className="topbar"><button className="icon-button mobile-menu" onClick={() => setMobileOpen(true)} aria-label="打开导航"><Menu size={20} /></button><div className="breadcrumb"><span>平台控制台</span><ChevronRight size={15} /><strong>{platformSectionLabel(activeSection)}</strong></div><div className="topbar-actions"><div className="connection-pill"><span className="status-dot online" />管理员会话</div><div className="profile-chip">{(auth?.admin.displayName ?? "管").slice(0, 1)}</div></div></header>
-      <div className="content-wrap">
-      <section className="page-heading platform-admin-intro"><div><div className="eyebrow">PLATFORM ADMIN</div><h1>{platformSectionLabel(activeSection)}</h1><p>{platformSectionDescription(activeSection)}</p></div><button className="secondary-button toolbar-action-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
+  return <div className="platform-admin-shell">
+    <header className="platform-admin-header">
+      <a className="platform-back-link" href="/"><ArrowLeft size={16} />返回 TG Ad Manager</a>
+      <div className="platform-brand"><div className="brand-mark">TG</div><div><div className="platform-kicker">LIMITED CONTROL PLANE · V1</div><h1>平台控制台</h1></div></div>
+      <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.admin.displayName ?? "未认证"}</span><button className="secondary-button small" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}>退出</button></div>
+    </header>
+    <main className="platform-admin-content">
+      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN</div><h2>运营总览</h2><p>审核付款、管理订阅、处理账户状态，并追踪平台上的关键变更。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
       <nav className="platform-mobile-tabs" aria-label="平台管理模块"><MobileTab active={activeSection === "overview"} icon={LayoutDashboard} label="概览" onClick={() => setActiveSection("overview")} /><MobileTab active={activeSection === "reviews"} icon={ReceiptText} label="审核" count={checkoutRequests.length} onClick={() => setActiveSection("reviews")} /><MobileTab active={activeSection === "subscriptions"} icon={CalendarPlus} label="订阅" count={subscriptions.length} onClick={() => setActiveSection("subscriptions")} /><MobileTab active={activeSection === "directory"} icon={UsersRound} label="目录" onClick={() => setActiveSection("directory")} /><MobileTab active={activeSection === "audit"} icon={FileClock} label="审计" onClick={() => setActiveSection("audit")} /></nav>
       <details className="platform-limit-details"><summary>查看人工核账边界</summary><div className="platform-limit-note" role="note">付款凭证只能辅助核验，不能证明资金已到账；批准前必须通过系统外方式核实。暂停、恢复、延长、改计划及取消会记录订阅事件和平台审计。</div></details>
       {error && <div className="error-banner" role="alert">{error}</div>}
@@ -210,7 +190,6 @@ export default function PlatformAdmin() {
         {events.length ? <div className="platform-list">{events.map((event) => <div className="platform-row" key={event.id}><div className="platform-row-copy"><strong>{event.action}</strong><span>{event.entityType} · {event.entityId}{event.tenantId ? ` · tenant ${event.tenantId}` : ""}</span><small>操作者 Telegram ID：{event.actorAdminId ?? event.actorUserId ?? "系统"} · {formatDate(event.createdAt)}</small></div><div className="platform-row-copy"><small>变更前：{event.before ?? "—"}</small><small>变更后：{event.after ?? "—"}</small></div></div>)}</div> : <Empty text="平台审计事件会显示在这里。" />}
       </section>
       <footer className="platform-admin-footer">后台使用受限 API；页面数据与按钮状态不构成授权依据，所有读写操作均由服务端校验并留痕。</footer>
-      </div>
     </main>
   </div>;
 }
@@ -221,15 +200,10 @@ function Metric({ icon: Icon, label, value, hint }: { icon: typeof Users; label:
 function MobileTab({ active, icon: Icon, label, count, onClick }: { active: boolean; icon: typeof Users; label: string; count?: number; onClick: () => void }) {
   return <button className={`platform-mobile-tab ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={onClick}><Icon size={16} /><span>{label}</span>{typeof count === "number" && <small>{count}</small>}</button>;
 }
-function PlatformNavItem({ active, icon: Icon, label, count, onClick }: { active: boolean; icon: typeof Users; label: string; count?: number; onClick: () => void }) {
-  return <button className={`nav-item ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={onClick}><Icon size={17} /><span>{label}</span>{typeof count === "number" && <small className="platform-nav-count">{count}</small>}{active && <span className="active-pip" />}</button>;
-}
 function PanelHeading({ icon: Icon, title, detail }: { icon: typeof Users; title: string; detail: string }) {
   return <div className="platform-panel-heading"><div><Icon size={17} /><h3>{title}</h3></div><span>{detail}</span></div>;
 }
 function Empty({ text }: { text: string }) { return <div className="platform-empty">{text}</div>; }
-function platformSectionLabel(section: "overview" | "reviews" | "subscriptions" | "directory" | "audit") { return ({ overview: "概览", reviews: "付款审核", subscriptions: "订阅管理", directory: "用户与空间", audit: "操作审计" } as const)[section]; }
-function platformSectionDescription(section: "overview" | "reviews" | "subscriptions" | "directory" | "audit") { return ({ overview: "查看平台规模、活跃订阅和当前需要处理的后台事项。", reviews: "核验系统外到账凭据，批准或驳回订阅付款申请。", subscriptions: "管理订阅周期、计划、暂停恢复和取消操作。", directory: "查看 SaaS 用户、租户和工作空间的当前状态。", audit: "追踪平台管理员和系统产生的关键变更记录。" } as const)[section]; }
 function formatDate(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN"); }
 function formatMinor(amountMinor: number, currency: string) { return `${(amountMinor / 100).toFixed(2)} ${currency}`; }
 function checkoutStatusLabel(status: string) { return status === "pending" ? "待人工核账" : status === "paid" ? "已批准 / 已入账" : status === "rejected" ? "已驳回" : status === "cancelled" ? "已取消" : status; }
