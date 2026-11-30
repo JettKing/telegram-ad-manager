@@ -83,8 +83,9 @@
 
 此文档记录的是审计快照。任何外部运行/部署状态须附新的日期、commit 和可核实证据后更新。
 
-## 6. 2026-11-30 增量审计：订阅人工生命周期（代码完成，部署待执行）
+## 6. 2026-11-30 增量审计：订阅人工生命周期（已部署，项目整体仍 PARTIAL）
 
 - 平台管理员 API 已增补订阅 current/all 列表，以及延长、改计划、暂停、恢复、取消的受限操作；所有修改强制填写操作原因，利用条件更新/`updated_at` 乐观并发检查，并将 subscription event 与 platform audit 和订阅修改置于同一 D1 batch。FREE 订阅拒绝取消，同计划变更及无效周期/状态拒绝；当前无新增 migration。
 - 平台管理员 SPA 已加入订阅列表、原因输入、按当前状态可用的按钮和二次确认；立即取消明确提示不代表退款。凭证预览状态文案同步修正。专项 Hono/SQLite 测试覆盖未认证和 workspace-only 会话拒绝、合法/非法动作、延长边界、计划变化、暂停/恢复/期末取消撤销、FREE 取消保护、并发冲突，以及事件或审计写入失败时回滚。
-- 本地门禁：25 个 Vitest 文件/152 项及 finance/member invitation/subscription 三套 SQLite/Hono 集成、typecheck、lint、build、migration continuity、Cloudflare configuration 与 diff 检查均通过。CI/production backend workflow 尚未触发；此代码未证明 Cloudflare D1 行为或真实用户流程。即使后续 Worker 部署成功，项目总体仍为 PARTIAL；真实 Telegram 登录、真实凭证传输/收款、pre-0009 baseline 和 staging compatibility 仍需单独验收。
+- 本地门禁：25 个 Vitest 文件/152 项及 finance/member invitation/subscription 三套 SQLite/Hono 集成、typecheck、lint、build、migration continuity、Cloudflare configuration 与 diff 检查均通过。commit `06424bd7f7119bdb4fb12d184bfc58e822eb6896` 已推送功能分支；backend run `46328357054` success，生产 D1 预迁移备份验证 60 张表、integrity=ok，artifact `15336554539`，active migration apply 两次均为 `No migrations to apply`，Worker version `7ed68c7f-3240-400c-92b5-5d21af1107cf`；Pages run `46328360232` success，deployment URL `https://343b4212.telegram-ad-manager.pages.dev`，前端 bundle 包含订阅生命周期面板。
+- 部署后的只读探针：初次访问出现 Cloudflare 1010，重试后 `/health/ready` HTTP 200、`ready=true`、`blocking=[]`，未认证订阅列表 HTTP 401 / `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`，Pages 首页与发布 bundle HTTP 200。未认证 lifecycle POST 探针仍遇 Cloudflare 1010，故不记为线上路由拒绝验收；只依据本地 Hono/SQLite 测试覆盖该写路由授权。真实 Telegram 登录、真实凭证传输/收款、pre-0009 schema baseline 和 staging compatibility 仍需单独验收。
