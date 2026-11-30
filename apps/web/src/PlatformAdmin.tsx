@@ -127,12 +127,12 @@ export default function PlatformAdmin() {
   return <div className="platform-admin-shell">
     <header className="platform-admin-header">
       <a className="platform-back-link" href="/"><ArrowLeft size={16} />返回 TG Ad Manager</a>
-      <div className="platform-brand"><div className="brand-mark">TG</div><div><div className="platform-kicker">LIMITED CONTROL PLANE · V1</div><h1>平台管理（基础版）</h1></div></div>
+      <div className="platform-brand"><div className="brand-mark">TG</div><div><div className="platform-kicker">LIMITED CONTROL PLANE · V1</div><h1>平台控制台</h1></div></div>
       <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.admin.displayName ?? "未认证"}</span><button className="secondary-button small" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}>退出</button></div>
     </header>
     <main className="platform-admin-content">
-      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN</div><h2>平台管理</h2><p>处理订阅审核、账户状态和平台审计。所有写操作都会经过服务端权限校验。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新</button></section>
-      <nav className="platform-mobile-tabs" aria-label="平台管理模块"><MobileTab active={activeSection === "overview"} icon={LayoutDashboard} label="概览" onClick={() => setActiveSection("overview")} /><MobileTab active={activeSection === "reviews"} icon={ReceiptText} label="审核" count={checkoutRequests.length} onClick={() => setActiveSection("reviews")} /><MobileTab active={activeSection === "subscriptions"} icon={CalendarPlus} label="订阅" count={subscriptions.length} onClick={() => setActiveSection("subscriptions")} /><MobileTab active={activeSection === "directory"} icon={UsersRound} label="用户与空间" onClick={() => setActiveSection("directory")} /><MobileTab active={activeSection === "audit"} icon={FileClock} label="审计" onClick={() => setActiveSection("audit")} /></nav>
+      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN</div><h2>运营总览</h2><p>审核付款、管理订阅、处理账户状态，并追踪平台上的关键变更。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
+      <nav className="platform-mobile-tabs" aria-label="平台管理模块"><MobileTab active={activeSection === "overview"} icon={LayoutDashboard} label="概览" onClick={() => setActiveSection("overview")} /><MobileTab active={activeSection === "reviews"} icon={ReceiptText} label="审核" count={checkoutRequests.length} onClick={() => setActiveSection("reviews")} /><MobileTab active={activeSection === "subscriptions"} icon={CalendarPlus} label="订阅" count={subscriptions.length} onClick={() => setActiveSection("subscriptions")} /><MobileTab active={activeSection === "directory"} icon={UsersRound} label="目录" onClick={() => setActiveSection("directory")} /><MobileTab active={activeSection === "audit"} icon={FileClock} label="审计" onClick={() => setActiveSection("audit")} /></nav>
       <details className="platform-limit-details"><summary>查看人工核账边界</summary><div className="platform-limit-note" role="note">付款凭证只能辅助核验，不能证明资金已到账；批准前必须通过系统外方式核实。暂停、恢复、延长、改计划及取消会记录订阅事件和平台审计。</div></details>
       {error && <div className="error-banner" role="alert">{error}</div>}
       {notice && <div className="platform-notice" role="status">{notice}</div>}
@@ -154,14 +154,14 @@ export default function PlatformAdmin() {
       <section className={`panel platform-panel platform-checkout-panel platform-mobile-section ${activeSection === "subscriptions" ? "is-mobile-active" : ""}`} data-mobile-section="subscriptions">
         <PanelHeading icon={CalendarPlus} title="订阅生命周期管理" detail={`${subscriptions.length} 条结果`} />
         <div className="platform-checkout-toolbar"><label>订阅范围<select aria-label="筛选订阅范围" value={subscriptionFilter} onChange={(event) => { const status = event.target.value as "current" | "all"; setSubscriptionFilter(status); void loadData(userQuery, workspaceQuery, checkoutFilter, status).catch((reason) => setError(reason instanceof Error ? reason.message : "订阅列表加载失败")); }}><option value="current">当前订阅</option><option value="all">全部订阅</option></select></label><span>每项操作均需填写原因并写入审计</span></div>
-        {subscriptions.length ? <div className="platform-checkout-list">{subscriptions.map((subscription) => {
+          {subscriptions.length ? <div className="platform-checkout-list">{subscriptions.map((subscription) => {
           const status = subscription.status.toLowerCase();
           const canPause = ["active", "trialing", "past_due"].includes(status);
           const canResume = ["paused", "frozen", "past_due"].includes(status) || (status === "active" && subscription.cancelAtPeriodEnd === 1);
           const busy = busySubscription !== null;
           return <article className="platform-checkout-item" key={subscription.subscriptionId}>
             <div className="platform-checkout-head"><div className="platform-row-copy"><strong>{subscription.planName} · {subscription.planCode.toUpperCase()}</strong><span>{subscription.workspaceName ?? subscription.workspaceId} · {subscription.tenantName ?? subscription.tenantId}</span><small>状态：{status} · 周期结束：{formatDate(subscription.currentPeriodEnd)}{subscription.cancelAtPeriodEnd ? " · 期末取消" : ""}</small></div><span className={`platform-status ${status}`}>{status}</span></div>
-            <textarea className="platform-checkout-note" aria-label={`订阅操作原因 ${subscription.subscriptionId}`} value={subscriptionNotes[subscription.subscriptionId] ?? ""} onChange={(event) => setSubscriptionNotes((current) => ({ ...current, [subscription.subscriptionId]: event.target.value }))} maxLength={500} placeholder="必填：人工操作原因（最多 500 字）" />
+            <details className="platform-subscription-actions"><summary><span>管理订阅</span><small>填写原因后执行操作</small></summary><div className="platform-subscription-action-body"><textarea className="platform-checkout-note" aria-label={`订阅操作原因 ${subscription.subscriptionId}`} value={subscriptionNotes[subscription.subscriptionId] ?? ""} onChange={(event) => setSubscriptionNotes((current) => ({ ...current, [subscription.subscriptionId]: event.target.value }))} maxLength={500} placeholder="必填：人工操作原因（最多 500 字）" />
             <div className="platform-review-actions">
               <button className="secondary-button small" disabled={busy} onClick={() => void manageSubscription(subscription, { action: "extend", days: 30 })}><CalendarPlus size={14} />延长 30 天</button>
               <label>改为<select aria-label={`订阅计划 ${subscription.subscriptionId}`} value={subscriptionPlans[subscription.subscriptionId] ?? "pro"} onChange={(event) => setSubscriptionPlans((current) => ({ ...current, [subscription.subscriptionId]: event.target.value }))}><option value="free">FREE</option><option value="pro">PRO</option><option value="business">BUSINESS</option></select></label>
@@ -169,7 +169,7 @@ export default function PlatformAdmin() {
               {canPause && <button className="secondary-button small" disabled={busy} onClick={() => void manageSubscription(subscription, { action: "pause" })}><Pause size={14} />暂停</button>}
               {canResume && <button className="secondary-button small" disabled={busy} onClick={() => void manageSubscription(subscription, { action: "resume" })}><Play size={14} />恢复</button>}
               {status !== "cancelled" && status !== "canceled" && <button className="secondary-button small platform-reject-button" disabled={busy} onClick={() => void manageSubscription(subscription, { action: "cancel" })}><Ban size={14} />立即取消</button>}
-            </div>
+            </div></div></details>
           </article>;
         })}</div> : <Empty text={subscriptionFilter === "current" ? "当前没有可管理的订阅。" : "没有订阅记录。"} />}
       </section>
