@@ -2,6 +2,20 @@ name: deploy-backend
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "packages/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "wrangler.production.jsonc"
+      - ".github/workflows/deploy-backend.yml"
+
+concurrency:
+  group: production-backend-deploy
+  cancel-in-progress: false
 
 permissions:
   contents: read
