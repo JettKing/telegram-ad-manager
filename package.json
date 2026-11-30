@@ -13,6 +13,7 @@
     "lint": "pnpm -r lint",
     "test": "vitest run && tsx scripts/test-production-finance-sqlite.ts && tsx scripts/test-member-invitation-api.ts && tsx scripts/test-subscription-api.ts",
     "db:check": "tsx scripts/check-migrations.ts",
+    "db:baseline:check": "tsx scripts/validate-production-baseline.ts",
     "cf:config:check": "tsx scripts/validate-production-config.ts"
   },
   "devDependencies": {
