@@ -648,9 +648,11 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .platform-subscription-actions[open] > summary { border-bottom-color: var(--line); }
 .platform-subscription-actions > summary small { color: #8a95a6; }
 .platform-empty, .platform-admin-footer { color: #8490a2; }
-.platform-admin-header { display: flex; align-items: center; justify-content: space-between; }
-.platform-back-link { justify-self: auto; text-decoration: none; }
-.platform-admin-identity { justify-self: auto; min-width: 0; max-width: 100%; text-align: center; }
+.platform-admin-header { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; }
+.platform-header-button { min-height: 34px; padding: 7px 10px; color: #43536c; font-size: 9px; font-weight: 670; }
+.platform-back-link { justify-self: start; text-decoration: none; }
+.platform-admin-identity { justify-self: center; min-width: 0; max-width: 100%; text-align: center; }
+.platform-logout-button { justify-self: end; }
 
 @media (max-width: 560px) {
   .platform-admin-shell { background: var(--canvas); }
@@ -660,11 +662,12 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .platform-metric { background: var(--surface); box-shadow: var(--shadow-card); }
   .platform-checkout-item { background: transparent; }
   .platform-subscription-actions { background: var(--surface-soft); }
-  .platform-admin-header { gap: 8px; padding: 9px 14px; }
-  .platform-back-link { width: auto; min-height: 32px; padding: 6px 9px; overflow: visible; gap: 5px; font-size: 10px; }
-  .platform-back-link svg { width: 14px; height: 14px; }
+  .platform-admin-header { grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; padding: 9px 14px; }
+  .platform-header-button { min-height: 32px; padding: 6px 9px; font-size: 10px; }
+  .platform-back-link { width: auto; overflow: visible; }
   .platform-admin-identity { gap: 5px; font-size: 10px; }
   .platform-admin-identity > span { max-width: none; overflow: visible; text-align: center; white-space: normal; }
+  .platform-logout-button { justify-self: end; }
 }
 
 /* Workspace subscription and entitlement experience */
