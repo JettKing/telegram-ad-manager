@@ -119,6 +119,18 @@ describe("production workspace API", () => {
     expect(response.status).toBe(401);
   });
 
+  it("reveals the platform-admin menu entry only when the authenticated Telegram ID is allowlisted", async () => {
+    const allowed = await loggedIn(fixture(), IDENTITY, { PLATFORM_ADMIN_TELEGRAM_IDS: "456,123" });
+    const denied = await loggedIn(fixture(), IDENTITY, { PLATFORM_ADMIN_TELEGRAM_IDS: "999" });
+    const allowedResponse = await app.request("/api/v1/admin/platform/entry", { headers: { Authorization: `Bearer ${allowed.token}` } }, allowed.env);
+    const deniedResponse = await app.request("/api/v1/admin/platform/entry", { headers: { Authorization: `Bearer ${denied.token}` } }, denied.env);
+    expect(allowedResponse.status).toBe(200);
+    expect((await json(allowedResponse)).data).toEqual({ authorized: true });
+    expect(deniedResponse.status).toBe(200);
+    expect((await json(deniedResponse)).data).toEqual({ authorized: false });
+    expect((await app.request("/api/v1/admin/platform/entry", {}, allowed.env)).status).toBe(401);
+  });
+
   it("does not inherit platform-admin access from workspace roles or a workspace session", async () => {
     const viewer = { ...IDENTITY, role: "viewer" as Role };
     const membership = [{ ...workspaces[0], role: "viewer" as Role }];

@@ -306,6 +306,10 @@ app.get("/api/v1/auth/me", requireAuth(), (context) => {
   const auth = context.get("auth");
   return context.json(success({ authenticated: true, sessionId: auth?.sessionId, userId: auth?.userId, telegramUserId: auth?.telegramUserId, tenantId: auth?.tenantId, workspaceId: auth?.workspaceId, role: auth?.role, expiresAt: auth?.expiresAt }, requestId(context)));
 });
+app.get("/api/v1/admin/platform/entry", requireAuth(), (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  return context.json(success({ authorized: Boolean(auth && isPlatformAdminTelegramId(auth.telegramUserId, env.PLATFORM_ADMIN_TELEGRAM_IDS ?? "")) }, requestId(context)));
+});
 
 app.post("/api/v1/auth/logout", requireAuth(), async (context) => {
   const env = runtimeEnv(context.env);
