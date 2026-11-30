@@ -611,7 +611,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .platform-admin-identity .secondary-button { flex: 0 0 auto; }
   .platform-admin-intro { flex-direction: row; align-items: flex-start; gap: 10px; }
   .platform-admin-intro > div:first-child { min-width: 0; flex: 1; }
-  .platform-admin-intro > .toolbar-action-button { align-self: flex-start; flex: 0 0 42px; min-width: 42px; width: 42px; margin-top: 18px; }
+  .platform-admin-intro > .toolbar-action-button { align-self: flex-start; flex: 0 0 auto; min-width: 96px; width: auto; min-height: 44px; margin-top: 18px; padding: 10px 13px; font-size: 11px; }
   .platform-mobile-tabs { justify-content: stretch; overflow-x: hidden; }
   .platform-mobile-tab { flex: 1 1 0; min-width: 0; padding-right: 4px; padding-left: 4px; gap: 4px; }
 }
