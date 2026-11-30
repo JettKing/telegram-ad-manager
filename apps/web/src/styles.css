@@ -326,9 +326,38 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .table-panel { overflow: hidden; }
   .data-table { margin-right: -4px; margin-left: -4px; border-radius: 13px; }
   .data-table:not(.finance-table) .table-head, .data-table:not(.finance-table) .table-row { min-width: 560px; }
-  .data-table.channel-table .table-head, .data-table.channel-table .table-row { min-width: 820px; }
-  .data-table.customer-table .table-head, .data-table.customer-table .table-row { min-width: 780px; }
-  .finance-table .table-head, .finance-table .table-row { min-width: 680px; }
+  .data-table.channel-table .table-head, .data-table.channel-table .table-row, .data-table.customer-table .table-head, .data-table.customer-table .table-row { min-width: 0; }
+  .data-table.channel-table .table-head, .data-table.customer-table .table-head { display: none; }
+  .data-table.channel-table .table-row, .data-table.customer-table .table-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; padding: 14px; }
+  .data-table.channel-table .table-row > strong, .data-table.customer-table .table-row > strong { font-size: 12px; }
+  .data-table.channel-table .table-row > span, .data-table.customer-table .table-row > span { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+  .data-table.channel-table .table-row > span::before, .data-table.customer-table .table-row > span::before, .data-table.channel-table .table-row > .button-row::before, .data-table.customer-table .table-row > .button-row::before { flex: 0 0 auto; color: #8b96a8; font-size: 9px; font-weight: 700; }
+  .data-table.channel-table .table-row > span:nth-child(2)::before { content: "状态"; }
+  .data-table.channel-table .table-row > span:nth-child(3)::before { content: "发布"; }
+  .data-table.channel-table .table-row > span:nth-child(4)::before { content: "权限"; }
+  .data-table.customer-table .table-row > span:nth-child(2)::before { content: "联系方式"; }
+  .data-table.customer-table .table-row > span:nth-child(3)::before { content: "状态"; }
+  .data-table.customer-table .table-row > span:nth-child(4)::before { content: "累计消费"; }
+  .data-table.channel-table .table-row > .button-row, .data-table.customer-table .table-row > .button-row { display: flex; align-items: center; gap: 7px; padding-top: 4px; border-top: 1px solid var(--line); }
+  .data-table.channel-table .table-row > .button-row::before, .data-table.customer-table .table-row > .button-row::before { content: "操作"; margin-right: auto; }
+  .data-table.channel-table .table-row > .button-row .secondary-button, .data-table.customer-table .table-row > .button-row .secondary-button { min-height: 38px; }
+  .finance-table .table-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; min-height: 0; padding: 14px; }
+  .finance-table .table-head { display: none; }
+  .finance-table .table-row > strong, .finance-table .table-row > span:not(.row-actions) { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; }
+  .finance-table .table-row > strong::before, .finance-table .table-row > span:not(.row-actions)::before, .finance-table .row-actions::before { flex: 0 0 auto; color: #8b96a8; font-size: 9px; font-weight: 700; }
+  .finance-table .table-row > strong::before { content: "订单"; }
+  .finance-table .table-row > span:nth-child(2)::before { content: "金额"; }
+  .finance-table .table-row > span:nth-child(3)::before { content: "详情"; }
+  .finance-table .table-row > span:nth-child(4)::before { content: "凭证 / 时间"; }
+  .finance-table .row-actions::before { content: "审核操作"; }
+  .finance-table .table-row > span { overflow-wrap: anywhere; }
+  .finance-table .row-actions { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-top: 3px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .finance-table .row-actions::before { margin-bottom: 1px; }
+  .finance-table .row-actions > * { width: 100%; }
+  .timeline-row { align-items: flex-start; }
+  .timeline-row span:not(.timeline-dot) { display: block; overflow-wrap: anywhere; line-height: 1.7; }
+  .package-card p { height: auto; min-height: 0; overflow: visible; }
+  .finance-table .table-head, .finance-table .table-row { min-width: 0; }
   .table-head, .table-row { gap: 9px; }
   .package-grid { grid-template-columns: 1fr; }
   .package-card { padding: 15px; }
