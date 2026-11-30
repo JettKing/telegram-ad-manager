@@ -20,6 +20,7 @@ export default function PlatformAdmin() {
   const [userQuery, setUserQuery] = useState("");
   const [workspaceQuery, setWorkspaceQuery] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [busyUser, setBusyUser] = useState<string | null>(null);
   const [busyCheckout, setBusyCheckout] = useState<string | null>(null);
   const [busySubscription, setBusySubscription] = useState<string | null>(null);
@@ -55,9 +56,12 @@ export default function PlatformAdmin() {
   }, []);
 
   async function refresh() {
+    if (refreshing) return;
+    setRefreshing(true);
     setNotice("");
     try { await loadData(); setNotice("数据已刷新"); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "刷新失败"); }
+    finally { setRefreshing(false); }
   }
 
   async function search() {
@@ -130,7 +134,7 @@ export default function PlatformAdmin() {
       <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.admin.displayName ?? "未认证"}</span><button className="secondary-button small" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}>退出</button></div>
     </header>
     <main className="platform-admin-content">
-      <section className="platform-admin-intro"><div><div className="eyebrow">平台管理员</div><h2>运营总览</h2><p>审核付款、管理订阅、处理账户状态，并追踪平台上的关键变更。</p></div><button className="secondary-button toolbar-action-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
+      <section className="platform-admin-intro"><div><div className="eyebrow">平台管理员</div><h2>运营总览</h2><p>审核付款、管理订阅、处理账户状态，并追踪平台上的关键变更。</p></div><button className="secondary-button toolbar-action-button" disabled={refreshing} onClick={() => void refresh()}><RefreshCw size={15} className={refreshing ? "spin" : undefined} />刷新数据</button></section>
       <nav className="platform-mobile-tabs" aria-label="平台管理模块"><MobileTab active={activeSection === "overview"} icon={LayoutDashboard} label="概览" onClick={() => setActiveSection("overview")} /><MobileTab active={activeSection === "reviews"} icon={ReceiptText} label="审核" count={checkoutRequests.length} onClick={() => setActiveSection("reviews")} /><MobileTab active={activeSection === "subscriptions"} icon={CalendarPlus} label="订阅" count={subscriptions.length} onClick={() => setActiveSection("subscriptions")} /><MobileTab active={activeSection === "directory"} icon={UsersRound} label="用户" onClick={() => setActiveSection("directory")} /><MobileTab active={activeSection === "audit"} icon={FileClock} label="审计" onClick={() => setActiveSection("audit")} /></nav>
       <details className="platform-limit-details"><summary>查看人工核账边界</summary><div className="platform-limit-note" role="note">付款凭证只能辅助核验，不能证明资金已到账；批准前必须通过系统外方式核实。暂停、恢复、延长、改计划及取消会记录订阅事件和平台审计。</div></details>
       {error && <div className="error-banner" role="alert">{error}</div>}
