@@ -1,6 +1,6 @@
 # TG Ad Manager V1.1 任务清单
 
-状态核对日期：2026-11-29（Asia/Shanghai）
+状态核对日期：2026-12-01（Asia/Shanghai）
 
 ## 当前阶段
 
@@ -16,7 +16,7 @@
 - [x] Telegram 媒体接入、素材审核、订单素材选择/预览/替换等核心管理端流程。
 - [x] 成员列表、角色更新、暂停/恢复，以及审计日志查询的 API 和管理端页面；成员邀请和完整成员生命周期仍不在现有 UI 范围内。
 - [x] 客户订单状态通知 outbox/Cron 代码；真实客户会话和消息送达仍待验证。
-- [x] 本地订阅计划/权益代码；生产 contract 仍阻止未接入生产 schema 的订阅接口。
+- [x] 本地订阅计划/权益代码；生产订阅 schema 0019–0025 已应用，`production-0025` 契约下订阅生命周期已启用；付费升级仍只创建 pending checkout，尚未接入真实支付网关。
 - [x] 生产付款额度原子预留、付款/退款审核 D1 batch、付款/退款请求级幂等键、幂等账本、owner 并发保护和发布 uncertain 重试保护已实现；退款批准与实际出款拆分，实际出款要求银行流水号并由操作者确认。生产迁移 0018 与 0019 已应用；Finance 支持 CNY、USD、TON、USDT 和资产精度/网络记账，USDT 仅支持 TON、TRON。Finance UI 已部署，退款行数为 0。迁移前批准退款须人工核对。
 - [x] 前端已完成统一 iOS 风格更新、Telegram Mini App 视口/安全区适配及近期移动表单宽度修复。
 - [x] 当前本地验证：129 项测试、typecheck、db:check、build、lint 和 `git diff --check` 通过。后端修复提交 `be8d85e` 的部署 workflow `46160931633` 成功；readiness HTTP 200、`ready: true`。本批管理功能的部署状态以相应发布 workflow 为准；CI/部署成功不能替代真实生产验收。
@@ -30,8 +30,8 @@
 - [x] 已将历史 0009–0017 迁移归档到 `apps/api/production-migrations/archive/`，生产 Wrangler 仅扫描 `apps/api/production-migrations/active/`。早前 Wrangler local emulator rehearsal 只覆盖当时的 0018；此演练只改本地 `/tmp` 副本，不表示生产已迁移。当前 0018、0019 均已通过受控生产 workflow 应用；当前合并迁移链的本地 emulator rehearsal 尚未重复。
 - [x] 生产 workflow `45921992737` 在迁移前导出、验证并上传 48 表备份后应用 `0018_refund_disbursement.sql`；后续 workflow `45931956483` 再次备份并验证 D1，应用 `0019_multi_currency_finance.sql`、部署 Worker、配置运行 secrets 并验证 Bot identity。未批量重放归档 0009–0017；应用自有 `schema_migrations` 与 Wrangler ledger 不混淆。
 - [x] 已只读统计历史退款存量：在线退款记录 0、迁移前已批准退款 0，因此当前没有历史银行流水需要人工核对；若执行前数据发生变化，必须重新核查。旧审批账本仍不能证明真实转账；将来出现历史批准记录时，需人工流水核对及受审计解锁流程。
-- [ ] 对照生产 adapters 实际 SQL，逐领域核查身份/成员、频道、CRM、订单、付款、退款、排期/发布、媒体、通知和审计所需表及字段；形成差异清单，不在审计步骤中写入或删除生产数据。
-- [ ] 订阅仍受 `SUBSCRIPTION_SCHEMA_NOT_CONFIGURED` 保护；补齐并验证生产订阅 schema 前，不把订阅接口记为生产可用。
+- [x] 对照生产 adapters 实际 SQL，逐领域核查身份/成员、频道、CRM、订单、付款、退款、排期/发布、媒体、通知和审计所需表及字段；形成差异清单，不在审计步骤中写入或删除生产数据。2026-12-01 只读核对：生产库 60 表 / 70 索引，`production-*.ts` 280 条 SQL 中 276 条编译通过，4 条动态片段人工核对；全源码 374 条引用生产表的 SQL 中 334 条通过，失败项均为未接入生产契约的本地开发仓储/类；差异清单为无。详见 `docs/production-schema-audit-2026-12-01.md`。
+- [x] 生产订阅 schema 0019–0025 已应用，`production-0025` 契约下订阅接口已启用；付费升级仍只创建 pending checkout，真实支付网关接入前不得标记为可自动扣费。
 - [ ] 在隔离测试 D1 上覆盖生产 adapters 的读取/写入、付款累计、退款审核、排期、发布 claim/重试和数据隔离；不得用共享生产库做破坏性测试。
 
 ### P0 — Telegram 真实业务链路验收
