@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, ArrowLeft, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban } from "lucide-react";
+import { Activity, ArrowLeft, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban, LayoutDashboard, ReceiptText, UsersRound, FileClock } from "lucide-react";
 import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, getPlatformAdminSubscriptions, managePlatformAdminSubscription, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, logoutPlatformAdmin, setPlatformAdminUserStatus } from "./lib/api";
 import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest, PlatformSaasSubscription, PlatformSubscriptionAction } from "./lib/api";
 
@@ -14,6 +14,7 @@ export default function PlatformAdmin() {
   const [checkoutNotes, setCheckoutNotes] = useState<Record<string, string>>({});
   const [subscriptions, setSubscriptions] = useState<PlatformSaasSubscription[]>([]);
   const [subscriptionFilter, setSubscriptionFilter] = useState<"current" | "all">("current");
+  const [activeSection, setActiveSection] = useState<"overview" | "reviews" | "subscriptions" | "directory" | "audit">("overview");
   const [subscriptionNotes, setSubscriptionNotes] = useState<Record<string, string>>({});
   const [subscriptionPlans, setSubscriptionPlans] = useState<Record<string, string>>({});
   const [userQuery, setUserQuery] = useState("");
@@ -130,17 +131,18 @@ export default function PlatformAdmin() {
       <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.admin.displayName ?? "未认证"}</span><button className="secondary-button small" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}>退出</button></div>
     </header>
     <main className="platform-admin-content">
-      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN · LIMITED SCOPE</div><h2>平台管理基础视图</h2><p>当前提供全局基础指标、用户/工作空间搜索、操作审计、用户停用/恢复、SaaS 订阅人工审核、受控凭证预览及订阅生命周期人工管理。系统错误/API 日志和系统运维状态仍未覆盖。服务端仅依据 Telegram initData 与独立管理员白名单签发短期会话；本认证不创建或依赖任何工作空间成员身份。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
-      <div className="platform-limit-note" role="note"><strong>人工核账边界：</strong>用户可为待审申请上传付款凭证，管理员只可通过独立管理员会话私有预览。凭证不能证明资金已到账；批准前仍必须通过系统外方式核实，批准会激活订阅并写入 SaaS 收入账本。系统不处理真实支付。暂停、恢复、延长、改计划及取消会记录订阅事件和平台审计；系统错误/API 日志及队列/Cron/R2 监控仍未交付。</div>
+      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN</div><h2>平台管理</h2><p>处理订阅审核、账户状态和平台审计。所有写操作都会经过服务端权限校验。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新</button></section>
+      <nav className="platform-mobile-tabs" aria-label="平台管理模块"><MobileTab active={activeSection === "overview"} icon={LayoutDashboard} label="概览" onClick={() => setActiveSection("overview")} /><MobileTab active={activeSection === "reviews"} icon={ReceiptText} label="审核" count={checkoutRequests.length} onClick={() => setActiveSection("reviews")} /><MobileTab active={activeSection === "subscriptions"} icon={CalendarPlus} label="订阅" count={subscriptions.length} onClick={() => setActiveSection("subscriptions")} /><MobileTab active={activeSection === "directory"} icon={UsersRound} label="用户与空间" onClick={() => setActiveSection("directory")} /><MobileTab active={activeSection === "audit"} icon={FileClock} label="审计" onClick={() => setActiveSection("audit")} /></nav>
+      <details className="platform-limit-details"><summary>查看人工核账边界</summary><div className="platform-limit-note" role="note">付款凭证只能辅助核验，不能证明资金已到账；批准前必须通过系统外方式核实。暂停、恢复、延长、改计划及取消会记录订阅事件和平台审计。</div></details>
       {error && <div className="error-banner" role="alert">{error}</div>}
       {notice && <div className="platform-notice" role="status">{notice}</div>}
-      {overview && <section className="platform-metrics">
+      {overview && <section className={`platform-metrics platform-mobile-section ${activeSection === "overview" ? "is-mobile-active" : ""}`} data-mobile-section="overview">
         <Metric icon={Users} label="注册用户" value={overview.totalUsers} hint={`${overview.activeUsers} 个可用账户`} />
         <Metric icon={Building2} label="租户" value={overview.totalTenants} hint="全部 tenant" />
         <Metric icon={Layers3} label="工作空间" value={overview.totalWorkspaces} hint={`${overview.activeWorkspaces} 个活跃`} />
         <Metric icon={Activity} label="有效订阅" value={overview.activeSubscriptionsByPlan.reduce((sum, item) => sum + item.count, 0)} hint={overview.activeSubscriptionsByPlan.map((item) => `${item.planCode.toUpperCase()} ${item.count}`).join(" · ") || "暂无有效订阅"} />
       </section>}
-      <section className="panel platform-panel platform-checkout-panel">
+      <section className={`panel platform-panel platform-checkout-panel platform-mobile-section ${activeSection === "reviews" ? "is-mobile-active" : ""}`} data-mobile-section="reviews">
         <PanelHeading icon={CreditCard} title="订阅付款申请审核" detail={`${checkoutRequests.length} 条结果`} />
         <div className="platform-checkout-toolbar"><label>申请状态<select aria-label="筛选订阅申请状态" value={checkoutFilter} onChange={(event) => { const status = event.target.value as "pending" | "all"; setCheckoutFilter(status); void loadData(userQuery, workspaceQuery, status).catch((reason) => setError(reason instanceof Error ? reason.message : "申请队列加载失败")); }}><option value="pending">待审核</option><option value="all">全部申请</option></select></label><span>仅通过系统外核账后批准</span></div>
         {checkoutRequests.length ? <div className="platform-checkout-list">{checkoutRequests.map((request) => <article className="platform-checkout-item" key={request.requestId}>
@@ -149,7 +151,7 @@ export default function PlatformAdmin() {
           {request.status === "pending" && <><textarea className="platform-checkout-note" aria-label={`审核备注 ${request.requestId}`} value={checkoutNotes[request.requestId] ?? ""} onChange={(event) => setCheckoutNotes((current) => ({ ...current, [request.requestId]: event.target.value }))} maxLength={500} placeholder="必填：记录系统外到账核验依据，或驳回原因（最多 500 字）" /><div className="platform-review-actions"><button className="secondary-button small platform-reject-button" disabled={busyCheckout !== null} onClick={() => void reviewCheckout(request, "rejected")}><XCircle size={14} />驳回</button><button className="secondary-button small platform-approve-button" disabled={busyCheckout !== null} onClick={() => void reviewCheckout(request, "approved")}><CheckCircle2 size={14} />核实到账并开通</button></div></>}
         </article>)}</div> : <Empty text={checkoutFilter === "pending" ? "当前没有待审核的订阅申请。" : "没有订阅申请记录。"} />}
       </section>
-      <section className="panel platform-panel platform-checkout-panel">
+      <section className={`panel platform-panel platform-checkout-panel platform-mobile-section ${activeSection === "subscriptions" ? "is-mobile-active" : ""}`} data-mobile-section="subscriptions">
         <PanelHeading icon={CalendarPlus} title="订阅生命周期管理" detail={`${subscriptions.length} 条结果`} />
         <div className="platform-checkout-toolbar"><label>订阅范围<select aria-label="筛选订阅范围" value={subscriptionFilter} onChange={(event) => { const status = event.target.value as "current" | "all"; setSubscriptionFilter(status); void loadData(userQuery, workspaceQuery, checkoutFilter, status).catch((reason) => setError(reason instanceof Error ? reason.message : "订阅列表加载失败")); }}><option value="current">当前订阅</option><option value="all">全部订阅</option></select></label><span>每项操作均需填写原因并写入审计</span></div>
         {subscriptions.length ? <div className="platform-checkout-list">{subscriptions.map((subscription) => {
@@ -171,7 +173,7 @@ export default function PlatformAdmin() {
           </article>;
         })}</div> : <Empty text={subscriptionFilter === "current" ? "当前没有可管理的订阅。" : "没有订阅记录。"} />}
       </section>
-      <section className="platform-admin-grid">
+      <section className={`platform-admin-grid platform-mobile-section ${activeSection === "directory" ? "is-mobile-active" : ""}`} data-mobile-section="directory">
         <article className="panel platform-panel">
           <PanelHeading icon={Users} title="SaaS 用户" detail={`${users.length} 条结果`} />
           <div className="platform-search"><input aria-label="搜索用户" value={userQuery} onChange={(event) => setUserQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void search(); }} placeholder="Telegram ID、用户名或显示名称" /><button className="secondary-button small" onClick={() => void search()}><Search size={14} />搜索</button></div>
@@ -183,7 +185,7 @@ export default function PlatformAdmin() {
           {workspaces.length ? <div className="platform-list">{workspaces.map((workspace) => <div className="platform-row" key={workspace.workspaceId}><div className="platform-row-copy"><strong>{workspace.workspaceName}</strong><span>{workspace.tenantName} · {workspace.tenantId}</span><small>{workspace.memberCount} 位活跃成员 · {workspace.workspaceStatus === "active" ? "工作空间正常" : workspace.workspaceStatus}</small></div><div className="platform-row-actions"><span className="platform-status">{workspace.planCode?.toUpperCase() ?? "无订阅"}</span><small>{workspace.subscriptionStatus ?? "—"}</small></div></div>)}</div> : <Empty text="没有匹配的工作空间。" />}
         </article>
       </section>
-      <section className="panel platform-panel platform-audit-panel">
+      <section className={`panel platform-panel platform-audit-panel platform-mobile-section ${activeSection === "audit" ? "is-mobile-active" : ""}`} data-mobile-section="audit">
         <PanelHeading icon={History} title="平台操作审计" detail={`最近 ${events.length} 条`} />
         {events.length ? <div className="platform-list">{events.map((event) => <div className="platform-row" key={event.id}><div className="platform-row-copy"><strong>{event.action}</strong><span>{event.entityType} · {event.entityId}{event.tenantId ? ` · tenant ${event.tenantId}` : ""}</span><small>操作者 Telegram ID：{event.actorAdminId ?? event.actorUserId ?? "系统"} · {formatDate(event.createdAt)}</small></div><div className="platform-row-copy"><small>变更前：{event.before ?? "—"}</small><small>变更后：{event.after ?? "—"}</small></div></div>)}</div> : <Empty text="平台审计事件会显示在这里。" />}
       </section>
@@ -194,6 +196,9 @@ export default function PlatformAdmin() {
 
 function Metric({ icon: Icon, label, value, hint }: { icon: typeof Users; label: string; value: number; hint: string }) {
   return <article className="platform-metric"><Icon size={18} /><span>{label}</span><strong>{value.toLocaleString()}</strong><small>{hint}</small></article>;
+}
+function MobileTab({ active, icon: Icon, label, count, onClick }: { active: boolean; icon: typeof Users; label: string; count?: number; onClick: () => void }) {
+  return <button className={`platform-mobile-tab ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={onClick}><Icon size={16} /><span>{label}</span>{typeof count === "number" && <small>{count}</small>}</button>;
 }
 function PanelHeading({ icon: Icon, title, detail }: { icon: typeof Users; title: string; detail: string }) {
   return <div className="platform-panel-heading"><div><Icon size={17} /><h3>{title}</h3></div><span>{detail}</span></div>;
