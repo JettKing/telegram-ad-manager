@@ -62,7 +62,7 @@ function setup() {
 }
 
 async function session(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {
-  const issued = await issueProductionPlatformSession(fixture.db, identity, SECRET, 3600, new Date(now));
+  const issued = await issueProductionPlatformSession(fixture.db, identity, SECRET, 3600, new Date());
   return issued.token;
 }
 async function responseData(response: Response) { return await response.json() as { ok: boolean; data?: any; error?: { code: string } }; }
@@ -94,7 +94,7 @@ async function testMaxMembersAndInviteeAcceptance() {
   assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action IN ('member.invitation_created', 'member.invitation_accepted')").get() as { count: number }).count, 3);
   const financeHeaders = { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json", "Idempotency-Key": "api-refund-ledger-001" };
   const refundPayload = JSON.stringify({ tenantId: "tenant-1", workspaceId: "workspace-1", subscriptionId: "subscription-1", entryType: "refund", direction: "debit", amountMinor: 2500, reason: "verified partial refund" });
-  const adminSession = await issuePlatformAdminSession(f.db, "111", "Platform Admin", 1800, new Date(now));
+  const adminSession = await issuePlatformAdminSession(f.db, "111", "Platform Admin", 3600, new Date());
   const adminHeaders = { Authorization: `Bearer ${adminSession.token}`, "Content-Type": "application/json", "Idempotency-Key": "api-refund-ledger-001" };
   const refund = await app.request("/api/v1/admin/saas-finance/entries", { method: "POST", headers: adminHeaders, body: refundPayload }, f.env);
   assert.equal(refund.status, 201);

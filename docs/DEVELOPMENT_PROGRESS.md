@@ -124,9 +124,10 @@
 - 部署后只读探针在初次访问遇 Cloudflare 1010，重试后 Worker `/health/ready` HTTP 200、`ready=true`、`blocking=[]`；未认证订阅列表 HTTP 401 / `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`；Pages 首页与发布 bundle HTTP 200。独立未认证 lifecycle POST 探针仍被 1010 拦截，未将此项记作生产 API 401 验收；本地 Hono/SQLite 覆盖仍通过。以上不等于真实 Telegram 登录、真实凭证上传下载、真实收付款或 staging compatibility 验收。
 
 
-### 2026-11-30 增量：生产发布 Cloudflare Queue consumer（待部署）
+### 2026-11-30 增量：生产发布 Cloudflare Queue consumer（部署门禁修复中）
 
 - 发现 `wrangler.production.jsonc` 只有发布 Queue producer，没有注册 consumer；Worker 也只有五分钟 Cron 入口。补齐 Wrangler consumer 配置（batch 10、最多重试 5 次）、Worker `queue()` handler 与 Cron 对 due task 的消息派发。Cron 仍保留 D1 轮询，作为 Queue 未配置/派发失败/消息延迟时的恢复路径。
 - `ProductionPublishRepository.claimTaskById()` 对单一消息 taskId 按 `status='queued'`、`available_at<=now` 和原 `attempts` 条件原子认领；重复消息/被 Cron 先认领/尚未到期的消息安全 ack，不会重放发布。有效任务复用原发布进度持久化、Telegram 不确定结果保护、retry/dead-letter 及 lease fencing。缺少执行依赖或处理异常时 Queue 消息按 60 秒延迟重试；畸形 poison message 记录并 ack。
 - 新增 `tests/production-queue-worker.test.ts` 覆盖畸形消息 ack、缺少依赖 retry、重复/未到期认领 no-op；`tests/production-publishing.test.ts` 覆盖 due dispatch、taskId + attempt 条件认领与查询。无 schema/migration 变更。
-- 本地全量门禁通过：26 个 Vitest 文件/157 项，finance/member invitation/subscription 三套 SQLite/Hono 集成，`pnpm typecheck`、`pnpm lint`、`pnpm build`、`pnpm db:check`（生产 active 0018–0024）、`pnpm cf:config:check` 与 `git diff --check`。这些验证不等于生产 Queue 消息实际投递/消费或 Telegram 真实发布验收；本增量尚未提交、推送或部署。
+- 本地完整门禁最初通过：26 个 Vitest 文件/157 项，finance/member invitation/subscription 三套 SQLite/Hono 集成，`pnpm typecheck`、`pnpm lint`、`pnpm build`、`pnpm db:check`（生产 active 0018–0024）、`pnpm cf:config:check`、Wrangler dry-run 与 `git diff --check`。代码 commit `94227f4` 已推送；backend run `46329279876` 因既有 member invitation 集成的管理员 session 按固定 UTC 00:00 签发、30 分钟后在 CI 中过期而失败，未进入 build、备份、migration 或部署阶段。测试现改为用运行时签发 60 分钟 session；针对性集成及修复后的全量 `pnpm test` 通过，修复提交和 backend 重跑待进行。
+- 目前只证明本地 Queue 派发/原子认领/ack-retry 行为与 Worker dry-run 配置可通过；并未证明生产 Queue 实际投递/消费，也未执行 Telegram 真实发布验收。
