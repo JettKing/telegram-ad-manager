@@ -89,3 +89,12 @@
 - 平台管理员 SPA 已加入订阅列表、原因输入、按当前状态可用的按钮和二次确认；立即取消明确提示不代表退款。凭证预览状态文案同步修正。专项 Hono/SQLite 测试覆盖未认证和 workspace-only 会话拒绝、合法/非法动作、延长边界、计划变化、暂停/恢复/期末取消撤销、FREE 取消保护、并发冲突，以及事件或审计写入失败时回滚。
 - 本地门禁：25 个 Vitest 文件/152 项及 finance/member invitation/subscription 三套 SQLite/Hono 集成、typecheck、lint、build、migration continuity、Cloudflare configuration 与 diff 检查均通过。commit `06424bd7f7119bdb4fb12d184bfc58e822eb6896` 已推送功能分支；backend run `46328357054` success，生产 D1 预迁移备份验证 60 张表、integrity=ok，artifact `15336554539`，active migration apply 两次均为 `No migrations to apply`，Worker version `7ed68c7f-3240-400c-92b5-5d21af1107cf`；Pages run `46328360232` success，deployment URL `https://343b4212.telegram-ad-manager.pages.dev`，前端 bundle 包含订阅生命周期面板。
 - 部署后的只读探针：初次访问出现 Cloudflare 1010，重试后 `/health/ready` HTTP 200、`ready=true`、`blocking=[]`，未认证订阅列表 HTTP 401 / `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`，Pages 首页与发布 bundle HTTP 200。未认证 lifecycle POST 探针仍遇 Cloudflare 1010，故不记为线上路由拒绝验收；只依据本地 Hono/SQLite 测试覆盖该写路由授权。真实 Telegram 登录、真实凭证传输/收款、pre-0009 schema baseline 和 staging compatibility 仍需单独验收。
+
+
+## 7. 2026-11-30 统一发布盘点（功能代码全部已上线，项目整体仍 PARTIAL）
+
+以实现代码 SHA `68782eba6b02cc516fb8808d594c6cb1c069417a` 为基准，`feat/v2-workspace-context` 相对 `main` 有 7 个提交，其中 4 个核心功能增量：SaaS checkout 凭证上传/预览、Bot 私聊菜单注册、平台管理员订阅生命周期、Cloudflare Queue consumer。全部已有生产部署证据；`apps/web` 自 Pages SHA `06424bd` 后没有功能代码改动，backend 已部署至 `68782eb`。为统一版本，backend run `46329993050` 和 Pages run `46329995842` 均从 SHA `68782eb` 成功发布。因此截至该功能 SHA，**已完成的前后端功能中未上线数量为 0**。功能分支仍未合并 `main`；统一部署使用功能分支的生产 workflow。
+
+backend 统一发布前导出并验证 D1 备份：60 张表、`integrity=ok`、dump ledger 显示 `0018, 0019`；artifact `15337553543`。当前 active migrations 两次均为 `No migrations to apply`（本次无 migration）。Worker version `4cac75e2-d622-4582-bb26-84244f999002`。部署探针：readiness HTTP 200 / `ready=true` / `blocking=[]`；未认证管理员订阅列表 HTTP 401；Pages 正式域和本次 URL `https://72bc4ac4.telegram-ad-manager.pages.dev` 均 HTTP 200。
+
+“零项未上线”只指当前已经实现的代码，不代表计划书已完成。尚未完成/验收的主要目标仍有 Telegram 媒体类型和相册自动恢复/合法媒体组发布、广告编辑器/完整编辑、日历和重复排期、经营报表、系统运维/错误日志视图、隔离 staging/pre-0009 schema baseline 验证，以及真实 Telegram 登录、Queue 广告发布、R2 凭证传输和真实付款流程。不得将部署成功或只读探针记作这些 E2E 通过。

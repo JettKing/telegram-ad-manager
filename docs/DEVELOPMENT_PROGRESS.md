@@ -4,14 +4,14 @@
 
 ## 当前阶段
 
-**阶段三：SaaS 订阅/权益及 Bot 关键入口持续增量。workspace 级 migrations 0020–0024、订阅及平台管理员 API、`/subscription`、`/platform-admin`、checkout 凭证上传/私有预览、Bot workspace 查询命令、私聊命令菜单和订阅人工生命周期均已由生产 backend workflow 部署。最新 lifecycle commit `06424bd` / backend run `46328357054` 与 Pages run `46328360232` 成功；Worker version `7ed68c7f-3240-400c-92b5-5d21af1107cf`。备份 artifact `15336554539` 已校验；无待应用 active migration。只读探针重试后 `/health/ready` 200/ready，未认证订阅队列 401；Pages 首页与发布 bundle HTTP 200。项目仍 PARTIAL；真实 Telegram 用户登录、真实凭证上传下载、真实收款与隔离 staging 验证尚未完成。**
+**阶段三：SaaS 订阅/权益、Bot 关键入口与生产发布队列持续增量。现有四个功能增量（checkout 凭证 UI/API、Bot 菜单、订阅生命周期、Queue consumer）均已部署。backend run `46329993050` 与 Pages run `46329995842` 从同一 SHA `68782eba6b02cc516fb8808d594c6cb1c069417a` 成功发布；Worker version `4cac75e2-d622-4582-bb26-84244f999002`，Pages deployment `https://72bc4ac4.telegram-ad-manager.pages.dev`。预迁移备份 60 张表、integrity=ok，artifact `15337553543`；active migrations 无待执行项。部署后 `/health/ready` 200/ready、`blocking=[]`，未认证管理员订阅列表 401，正式 Pages 与部署 URL HTTP 200。当前无未部署的已完成前后端功能；项目整体仍 PARTIAL，真实 Telegram 用户登录、真实 Queue 消息/广告发布、真实凭证传输/收款及隔离 staging 验证未完成。**
 
 审计报告：[`PROJECT_AUDIT.md`](./PROJECT_AUDIT.md)
 
 ## 基线信息
 
 - 仓库：`JettKing/telegram-ad-manager`
-- 最新代码：`06424bd7f7119bdb4fb12d184bfc58e822eb6896`（`feat/v2-workspace-context`，已推送远程功能分支；与 `origin/main` 尚未合并）
+- 最新代码：`68782eba6b02cc516fb8808d594c6cb1c069417a`（`feat/v2-workspace-context`，已推送远程功能分支；与 `origin/main` 尚未合并）
 - 本地工作分支：`feat/v2-workspace-context`
 - workspace 会话阶段 commit `2a59393` 已推送 `main`；订阅阶段及本轮平台管理员独立认证已由 production Worker 部署（commit/runs 见本页末），0020–0024 已应用。
 - 已查看 GitHub Actions 部署结果、生产 D1 备份校验摘要及生产 API/Pages 只读健康响应；未读取备份业务数据，未执行 Telegram 真实用户流程。
@@ -124,10 +124,11 @@
 - 部署后只读探针在初次访问遇 Cloudflare 1010，重试后 Worker `/health/ready` HTTP 200、`ready=true`、`blocking=[]`；未认证订阅列表 HTTP 401 / `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`；Pages 首页与发布 bundle HTTP 200。独立未认证 lifecycle POST 探针仍被 1010 拦截，未将此项记作生产 API 401 验收；本地 Hono/SQLite 覆盖仍通过。以上不等于真实 Telegram 登录、真实凭证上传下载、真实收付款或 staging compatibility 验收。
 
 
-### 2026-11-30 增量：生产发布 Cloudflare Queue consumer（部署门禁修复中）
+### 2026-11-30 增量：生产发布 Cloudflare Queue consumer（已部署）
 
 - 发现 `wrangler.production.jsonc` 只有发布 Queue producer，没有注册 consumer；Worker 也只有五分钟 Cron 入口。补齐 Wrangler consumer 配置（batch 10、最多重试 5 次）、Worker `queue()` handler 与 Cron 对 due task 的消息派发。Cron 仍保留 D1 轮询，作为 Queue 未配置/派发失败/消息延迟时的恢复路径。
 - `ProductionPublishRepository.claimTaskById()` 对单一消息 taskId 按 `status='queued'`、`available_at<=now` 和原 `attempts` 条件原子认领；重复消息/被 Cron 先认领/尚未到期的消息安全 ack，不会重放发布。有效任务复用原发布进度持久化、Telegram 不确定结果保护、retry/dead-letter 及 lease fencing。缺少执行依赖或处理异常时 Queue 消息按 60 秒延迟重试；畸形 poison message 记录并 ack。
 - 新增 `tests/production-queue-worker.test.ts` 覆盖畸形消息 ack、缺少依赖 retry、重复/未到期认领 no-op；`tests/production-publishing.test.ts` 覆盖 due dispatch、taskId + attempt 条件认领与查询。无 schema/migration 变更。
-- 本地完整门禁最初通过：26 个 Vitest 文件/157 项，finance/member invitation/subscription 三套 SQLite/Hono 集成，`pnpm typecheck`、`pnpm lint`、`pnpm build`、`pnpm db:check`（生产 active 0018–0024）、`pnpm cf:config:check`、Wrangler dry-run 与 `git diff --check`。代码 commit `94227f4` 已推送；backend run `46329279876` 因既有 member invitation 集成的管理员 session 按固定 UTC 00:00 签发、30 分钟后在 CI 中过期而失败，未进入 build、备份、migration 或部署阶段。测试现改为用运行时签发 60 分钟 session；针对性集成及修复后的全量 `pnpm test` 通过，修复提交和 backend 重跑待进行。
-- 目前只证明本地 Queue 派发/原子认领/ack-retry 行为与 Worker dry-run 配置可通过；并未证明生产 Queue 实际投递/消费，也未执行 Telegram 真实发布验收。
+- 本地完整门禁通过：26 个 Vitest 文件/157 项，finance/member invitation/subscription 三套 SQLite/Hono 集成，`pnpm typecheck`、`pnpm lint`、`pnpm build`、`pnpm db:check`（生产 active 0018–0024）、`pnpm cf:config:check`、Wrangler dry-run 与 `git diff --check`。功能 commit `94227f4` 已推送；首次 backend run `46329279876` 在测试阶段发现管理员 session 固定时间过期竞态，未进入 build/备份/迁移/部署；测试修复 commit `68782eb` 改为运行时签发 60 分钟 session，针对性集成和全量测试通过。
+- 原 backend run [`46329498103`](https://github.com/JettKing/telegram-ad-manager/actions/runs/46329498103) 已将 Queue consumer 部署至生产；为按用户要求统一版本，从同一 SHA `68782eba6b02cc516fb8808d594c6cb1c069417a` 再次触发 backend run [`46329993050`](https://github.com/JettKing/telegram-ad-manager/actions/runs/46329993050) 与 Pages run [`46329995842`](https://github.com/JettKing/telegram-ad-manager/actions/runs/46329995842)，两者均 success。统一 backend 预迁移备份校验 60 张表、integrity=ok，ledger 报告 0018/0019，artifact [`15337553543`](https://github.com/JettKing/telegram-ad-manager/actions/runs/46329993050/artifacts/15337553543)；active migration apply 两次均 `No migrations to apply`；Worker version `4cac75e2-d622-4582-bb26-84244f999002`；Bot identity 与私聊菜单注册成功。Pages 部署 URL 为 `https://72bc4ac4.telegram-ad-manager.pages.dev`，正式 `https://telegram-ad-manager.pages.dev/` 与该部署 URL 均 HTTP 200。无前端/后端功能代码未部署。
+- 统一部署后只读探针：`/health/ready` HTTP 200，`ready=true`、`blocking=[]`；未认证 `GET /api/v1/admin/subscriptions?status=all` HTTP 401 / `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`。未投递真实生产广告任务，故 Queue 真实投递/消费和 Telegram 真实发布仍未验收；真实用户登录、凭证传输、真实收款、staging compatibility 与 pre-0009 schema baseline 仍待完成。
