@@ -40,6 +40,7 @@ export interface ApiBindings {
   D1_SCHEMA_CONTRACT?: string;
   DATABASE_URL?: string;
   R2_BUCKET?: R2BucketLike;
+  PUBLISH_QUEUE?: { send(message: { type: "publish_task"; taskId: string }): Promise<unknown> };
   SESSION_SECRET?: string;
   SESSION_TTL_SECONDS?: string;
   PLATFORM_ADMIN_SESSION_TTL_SECONDS?: string;

@@ -122,3 +122,11 @@
 - 扩展 `scripts/test-subscription-api.ts`，覆盖管理员/工作区/未认证隔离、列表与非法筛选、延长、改计划、FREE 取消保护、暂停/恢复/解除期末取消、取消后状态、原因/天数/计划边界、并发冲突，以及事件表或平台审计写入失败时整批回滚。无新增 migration。
 - 本地全量门禁已通过：25 个 Vitest 文件/152 项、finance/member invitation/subscription 三套 SQLite/Hono 集成脚本、typecheck、lint、build、db:check（active production 0018–0024）、Cloudflare config check、`git diff --check`。代码 commit `06424bd7f7119bdb4fb12d184bfc58e822eb6896` 已推送 `feat/v2-workspace-context`。backend run `46328357054` 成功，生产 D1 备份验证 60 张表、integrity=ok，artifact `15336554539`；active migration apply 两次均报告 `No migrations to apply`（无新增 migration）；Worker version `7ed68c7f-3240-400c-92b5-5d21af1107cf`。Pages run `46328360232` 成功，部署 URL `https://343b4212.telegram-ad-manager.pages.dev`，生产静态 bundle 包含生命周期 UI 文案。
 - 部署后只读探针在初次访问遇 Cloudflare 1010，重试后 Worker `/health/ready` HTTP 200、`ready=true`、`blocking=[]`；未认证订阅列表 HTTP 401 / `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`；Pages 首页与发布 bundle HTTP 200。独立未认证 lifecycle POST 探针仍被 1010 拦截，未将此项记作生产 API 401 验收；本地 Hono/SQLite 覆盖仍通过。以上不等于真实 Telegram 登录、真实凭证上传下载、真实收付款或 staging compatibility 验收。
+
+
+### 2026-11-30 增量：生产发布 Cloudflare Queue consumer（待部署）
+
+- 发现 `wrangler.production.jsonc` 只有发布 Queue producer，没有注册 consumer；Worker 也只有五分钟 Cron 入口。补齐 Wrangler consumer 配置（batch 10、最多重试 5 次）、Worker `queue()` handler 与 Cron 对 due task 的消息派发。Cron 仍保留 D1 轮询，作为 Queue 未配置/派发失败/消息延迟时的恢复路径。
+- `ProductionPublishRepository.claimTaskById()` 对单一消息 taskId 按 `status='queued'`、`available_at<=now` 和原 `attempts` 条件原子认领；重复消息/被 Cron 先认领/尚未到期的消息安全 ack，不会重放发布。有效任务复用原发布进度持久化、Telegram 不确定结果保护、retry/dead-letter 及 lease fencing。缺少执行依赖或处理异常时 Queue 消息按 60 秒延迟重试；畸形 poison message 记录并 ack。
+- 新增 `tests/production-queue-worker.test.ts` 覆盖畸形消息 ack、缺少依赖 retry、重复/未到期认领 no-op；`tests/production-publishing.test.ts` 覆盖 due dispatch、taskId + attempt 条件认领与查询。无 schema/migration 变更。
+- 本地全量门禁通过：26 个 Vitest 文件/157 项，finance/member invitation/subscription 三套 SQLite/Hono 集成，`pnpm typecheck`、`pnpm lint`、`pnpm build`、`pnpm db:check`（生产 active 0018–0024）、`pnpm cf:config:check` 与 `git diff --check`。这些验证不等于生产 Queue 消息实际投递/消费或 Telegram 真实发布验收；本增量尚未提交、推送或部署。

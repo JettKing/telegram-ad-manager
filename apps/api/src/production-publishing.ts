@@ -62,6 +62,10 @@ export interface ProductionPublishRuntimeEnv {
   TELEGRAM_API_BASE_URL?: string;
 }
 
+export interface ProductionPublishQueue {
+  send(message: { type: "publish_task"; taskId: string }): Promise<unknown>;
+}
+
 interface StoredPublishProgress {
   messages: PublishedMessageProgress[];
   legacyMessageIds: number[];
@@ -176,6 +180,20 @@ export class ProductionPublishRepository {
     return null;
   }
 
+  async claimTaskById(taskId: string, now: string): Promise<ProductionTaskRow | null> {
+    const candidate = await this.db.prepare(`SELECT id, tenant_id, workspace_id, order_id, schedule_id, channel_id, status, attempts, max_attempts, available_at, telegram_message_ids_json, idempotency_key, created_at, updated_at
+      FROM publish_tasks WHERE id = ? AND status = 'queued' AND available_at <= ? LIMIT 1`).bind(taskId, now).first<ProductionTaskRow>();
+    if (!candidate) return null;
+    const result = await this.db.prepare("UPDATE publish_tasks SET status = 'processing', locked_at = ?, attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued' AND attempts = ? AND available_at <= ?").bind(now, now, candidate.id, candidate.attempts, now).run();
+    if ((result.meta?.changes ?? 0) === 0) return null;
+    return { ...candidate, status: "processing", attempts: candidate.attempts + 1, updated_at: now };
+  }
+
+  async listDueTaskIds(now: string, limit = 50): Promise<string[]> {
+    const rows = await all<{ id: string }>(this.db, "SELECT id FROM publish_tasks WHERE status = 'queued' AND available_at <= ? ORDER BY available_at ASC, created_at ASC LIMIT ?", now, limit);
+    return rows.map((row) => row.id);
+  }
+
   async payload(taskId: string): Promise<{ task: ProductionTaskRow; payload: ProductionPayload; content: PublishContent; assets: AssetRow[] }> {
     const task = await this.db.prepare(`SELECT id, tenant_id, workspace_id, order_id, schedule_id, channel_id, status, attempts, max_attempts, available_at, telegram_message_ids_json, idempotency_key, created_at, updated_at
       FROM publish_tasks WHERE id = ? LIMIT 1`).bind(taskId).first<ProductionTaskRow>();
@@ -287,6 +305,41 @@ function isAlreadyDeleted(error: unknown): boolean {
   return error instanceof TelegramApiError && error.errorCode === 400 && /message to delete not found/i.test(error.message);
 }
 
+async function publishClaimedTask(repository: ProductionPublishRepository, publisher: TelegramPublisher, task: ProductionTaskRow, now: string): Promise<"succeeded" | "retried" | "failed" | "lease_lost"> {
+  let processingTask = task;
+  try {
+    const data = await repository.payload(task.id);
+    processingTask = data.task;
+    const progress = parseStoredPublishProgress(data.task.telegram_message_ids_json);
+    if (progress.legacyMessageIds.length > 0) throw new PublishError("PUBLISH_PROGRESS_SOURCE_UNKNOWN", "旧版已发送消息无法映射到具体素材，任务需人工核对", false);
+    const messageIds = await publisher.publishMany(data.payload.telegram_chat_id, data.content, data.assets, (messageId, contentKey) => repository.recordPublishedMessage(processingTask, messageId, contentKey, now), progress.messages);
+    await repository.markSucceeded(processingTask, messageIds, now);
+    return "succeeded";
+  } catch (error) {
+    const failure = classifyPublishError(error);
+    const status = await repository.markFailed(processingTask, failure, now);
+    return status === "queued" ? "retried" : status === "lease_lost" ? "lease_lost" : "failed";
+  }
+}
+
+export async function enqueueDueProductionPublishTasks(env: ProductionPublishRuntimeEnv & { PUBLISH_QUEUE?: ProductionPublishQueue }, now = new Date().toISOString()): Promise<number> {
+  if (!env.DB || !env.PUBLISH_QUEUE) return 0;
+  const repository = new ProductionPublishRepository(env.DB);
+  const taskIds = await repository.listDueTaskIds(now, 50);
+  for (const taskId of taskIds) await env.PUBLISH_QUEUE.send({ type: "publish_task", taskId });
+  return taskIds.length;
+}
+
+export async function processProductionQueueTask(env: ProductionPublishRuntimeEnv, taskId: string, now = new Date().toISOString()): Promise<"processed" | "not_due" | "unavailable"> {
+  if (!env.DB || !env.TELEGRAM_BOT_TOKEN) return "unavailable";
+  const repository = new ProductionPublishRepository(env.DB);
+  const task = await repository.claimTaskById(taskId, now);
+  if (!task) return "not_due";
+  const publisher = new TelegramPublisher(new TelegramBotApiClient(env.TELEGRAM_BOT_TOKEN, (input, init) => fetch(input, init), env.TELEGRAM_API_BASE_URL ?? "https://api.telegram.org"));
+  await publishClaimedTask(repository, publisher, task, now);
+  return "processed";
+}
+
 export async function processProductionDuePublishTasks(env: ProductionPublishRuntimeEnv, now = new Date().toISOString()): Promise<{ processed: number; succeeded: number; retried: number; failed: number; expired: number; expirationFailed: number }> {
   if (!env.DB || !env.TELEGRAM_BOT_TOKEN) return { processed: 0, succeeded: 0, retried: 0, failed: 0, expired: 0, expirationFailed: 0 };
   const repository = new ProductionPublishRepository(env.DB);
@@ -297,20 +350,8 @@ export async function processProductionDuePublishTasks(env: ProductionPublishRun
     const task = await repository.claimNextTask(now);
     if (!task) break;
     result.processed += 1;
-    let processingTask = task;
-    try {
-      const data = await repository.payload(task.id);
-      processingTask = data.task;
-      const progress = parseStoredPublishProgress(data.task.telegram_message_ids_json);
-      if (progress.legacyMessageIds.length > 0) throw new PublishError("PUBLISH_PROGRESS_SOURCE_UNKNOWN", "旧版已发送消息无法映射到具体素材，任务需人工核对", false);
-      const messageIds = await publisher.publishMany(data.payload.telegram_chat_id, data.content, data.assets, (messageId, contentKey) => repository.recordPublishedMessage(processingTask, messageId, contentKey, now), progress.messages);
-      await repository.markSucceeded(processingTask, messageIds, now);
-      result.succeeded += 1;
-    } catch (error) {
-      const failure = classifyPublishError(error);
-      const status = await repository.markFailed(processingTask, failure, now);
-      if (status === "queued") result.retried += 1; else if (status !== "lease_lost") result.failed += 1;
-    }
+    const status = await publishClaimedTask(repository, publisher, task, now);
+    if (status === "succeeded") result.succeeded += 1; else if (status === "retried") result.retried += 1; else if (status === "failed") result.failed += 1;
   }
   for (const expiration of await repository.dueExpirations(now)) {
     let messageIds: number[] = [];

@@ -1,6 +1,6 @@
 import { app, type ApiBindings } from "./app.js";
 import { processDuePublishTasks } from "./publishing.js";
-import { processProductionDuePublishTasks } from "./production-publishing.js";
+import { enqueueDueProductionPublishTasks, processProductionDuePublishTasks, processProductionQueueTask } from "./production-publishing.js";
 import { processNotificationOutbox, recordProductionCronSnapshot } from "./production-operations.js";
 import { processCustomerNotificationOutbox } from "./production-customer-notifications.js";
 import { SubscriptionRepository } from "./subscription.js";
@@ -14,15 +14,41 @@ interface WorkerExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
 }
 
+interface QueueMessage {
+  body: unknown;
+  ack(): void;
+  retry(options?: { delaySeconds?: number }): void;
+}
+
+interface QueueBatch {
+  queue: string;
+  messages: QueueMessage[];
+}
+
 function processScheduledPublishTasks(env: ApiBindings) {
-  return env.D1_SCHEMA_CONTRACT === "production-0009"
-    ? processProductionDuePublishTasks(env)
-    : processDuePublishTasks(env);
+  if (env.D1_SCHEMA_CONTRACT !== "production-0009") return processDuePublishTasks(env);
+  const dispatch = env.PUBLISH_QUEUE
+    ? enqueueDueProductionPublishTasks(env).then((count) => {
+      if (count > 0) console.info("production_publish_queue_dispatched", { count });
+    }).catch((error) => {
+      console.error("production_publish_queue_dispatch_failed", { message: error instanceof Error ? error.message : "unknown" });
+    })
+    : Promise.resolve();
+  // The periodic D1 scanner remains the recovery path if a queue send/delivery is delayed or unavailable.
+  return dispatch.then(() => processProductionDuePublishTasks(env));
 }
 
 function processScheduledSubscriptions(env: ApiBindings) {
   if (!env.DB || env.D1_SCHEMA_CONTRACT === "production-0009") return Promise.resolve({ renewed: 0, expired: 0 });
   return new SubscriptionRepository(env.DB).processDueSubscriptions();
+}
+
+function parseQueueTask(body: unknown): string | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const record = body as Record<string, unknown>;
+  return record.type === "publish_task" && typeof record.taskId === "string" && record.taskId.length > 0 && record.taskId.length <= 128
+    ? record.taskId
+    : null;
 }
 
 export default {
@@ -41,6 +67,29 @@ export default {
       const details = { schemaContract: env.D1_SCHEMA_CONTRACT ?? "legacy", error: error instanceof Error ? error.message : "unknown", durationMs: Date.now() - startedAt };
       console.error("scheduled_cron_failed", details);
       if (env.D1_SCHEMA_CONTRACT === "production-0009") await recordProductionCronSnapshot(env.DB, "down", details);
+    }));
+  },
+  async queue(batch: QueueBatch, env: ApiBindings) {
+    await Promise.all(batch.messages.map(async (message) => {
+      const taskId = parseQueueTask(message.body);
+      if (!taskId) {
+        console.error("production_publish_queue_invalid_message", { queue: batch.queue });
+        message.ack();
+        return;
+      }
+      if (env.D1_SCHEMA_CONTRACT !== "production-0009") {
+        console.error("production_publish_queue_schema_mismatch", { queue: batch.queue });
+        message.ack();
+        return;
+      }
+      try {
+        const status = await processProductionQueueTask(env, taskId);
+        if (status === "unavailable") message.retry({ delaySeconds: 60 });
+        else message.ack();
+      } catch (error) {
+        console.error("production_publish_queue_task_failed", { taskId, message: error instanceof Error ? error.message : "unknown" });
+        message.retry({ delaySeconds: 60 });
+      }
     }));
   },
 };

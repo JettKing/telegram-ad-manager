@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseProductionScheduleInput, processProductionDuePublishTasks, ProductionPublishRepository } from "../apps/api/src/production-publishing";
+import { enqueueDueProductionPublishTasks, parseProductionScheduleInput, processProductionDuePublishTasks, ProductionPublishRepository } from "../apps/api/src/production-publishing";
 import { parseScheduleInput } from "../apps/api/src/publishing";
 
 describe("production schema publish adapter", () => {
@@ -24,6 +24,13 @@ describe("production schema publish adapter", () => {
 
   it("does not touch D1 when production dependencies are not configured", async () => {
     await expect(processProductionDuePublishTasks({})).resolves.toEqual({ processed: 0, succeeded: 0, retried: 0, failed: 0, expired: 0, expirationFailed: 0 });
+  });
+
+  it("dispatches only due production tasks to the configured Cloudflare queue", async () => {
+    const sent: Array<{ type: string; taskId: string }> = [];
+    const db = { prepare() { return { bind() { return { async all<T>() { return { results: [{ id: "task-1" }, { id: "task-2" }] as T[] }; } }; } }; } } as never;
+    await expect(enqueueDueProductionPublishTasks({ DB: db, PUBLISH_QUEUE: { async send(message) { sent.push(message); } } }, "2026-11-17T00:01:00.000Z")).resolves.toBe(2);
+    expect(sent).toEqual([{ type: "publish_task", taskId: "task-1" }, { type: "publish_task", taskId: "task-2" }]);
   });
 
   it("reads production schedule and queue field names without legacy table aliases", async () => {
@@ -70,5 +77,28 @@ describe("production schema publish adapter", () => {
     expect(statements[2]).toContain("EXISTS (SELECT 1 FROM publish_tasks");
     firstChanges = 0;
     await expect(repository.markSucceeded(task, [82], "2026-11-17T00:03:00Z")).rejects.toMatchObject({ code: "PUBLISH_TASK_LEASE_LOST" });
+  });
+
+  it("claims only the addressed due task with an attempt fence and lists due queue messages", async () => {
+    const statements: Array<{ sql: string; values: unknown[] }> = [];
+    const row = { id: "task-1", tenant_id: "tenant", workspace_id: "workspace", order_id: "order", schedule_id: "schedule", channel_id: "channel", status: "queued" as const, attempts: 2, max_attempts: 5, available_at: "2026-11-17T00:00:00.000Z", idempotency_key: "key", created_at: "2026-11-16T00:00:00.000Z", updated_at: "2026-11-16T00:00:00.000Z" };
+    const db = {
+      prepare(sql: string) {
+        return { bind(...values: unknown[]) {
+          statements.push({ sql, values });
+          return {
+            async first<T>() { return row as T; },
+            async run() { return { meta: { changes: 1 } }; },
+            async all<T>() { return { results: [{ id: "task-1" }, { id: "task-2" }] as T[] }; },
+          };
+        } };
+      },
+    } as never;
+    const repository = new ProductionPublishRepository(db);
+    await expect(repository.claimTaskById("task-1", "2026-11-17T00:01:00.000Z")).resolves.toMatchObject({ id: "task-1", status: "processing", attempts: 3 });
+    expect(statements[0]?.sql).toContain("id = ? AND status = 'queued' AND available_at <= ?");
+    expect(statements[1]?.sql).toContain("attempts = ? AND available_at <= ?");
+    await expect(repository.listDueTaskIds("2026-11-17T00:01:00.000Z", 50)).resolves.toEqual(["task-1", "task-2"]);
+    expect(statements[2]?.sql).toContain("status = 'queued' AND available_at <= ?");
   });
 });
