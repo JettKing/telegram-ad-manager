@@ -3,10 +3,12 @@ import { join } from "node:path";
 
 /**
  * These are continuity declarations, not claims that production history can
- * bootstrap an empty database. Production's archived chain starts at 0009
- * because the earlier live-schema baseline is external to this repository.
+ * bootstrap an empty database. Production's 0001–0008 baseline is external
+ * to this repository; the archived repository-owned follow-up starts at 0009.
  */
 const DEVELOPMENT_START = 1;
+const PRODUCTION_EXTERNAL_BASELINE_START = 1;
+const PRODUCTION_EXTERNAL_BASELINE_END = 8;
 const PRODUCTION_DECLARED_START = 9;
 const PRODUCTION_ARCHIVE_END = 17;
 const PRODUCTION_ACTIVE_START = PRODUCTION_ARCHIVE_END + 1;
@@ -76,8 +78,9 @@ async function main() {
     throw new Error(`production migration handoff is discontinuous: ${archive.at(-1)!.file} -> ${active[0].file}`);
   }
   console.log(
-    `Production continuity declared from ${String(PRODUCTION_DECLARED_START).padStart(4, "0")}; ` +
-      `pre-${String(PRODUCTION_DECLARED_START).padStart(4, "0")} schema baseline is external and not validated.`,
+    `Production continuity declared from external ${String(PRODUCTION_EXTERNAL_BASELINE_START).padStart(4, "0")}-` +
+      `${String(PRODUCTION_EXTERNAL_BASELINE_END).padStart(4, "0")} baseline through repository migration ` +
+      `${String(PRODUCTION_ACTIVE_END).padStart(4, "0")}; external baseline SQL is not yet validated here.`,
   );
 }
 

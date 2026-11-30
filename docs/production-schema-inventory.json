@@ -1,0 +1,724 @@
+{
+  "generatedAt": "2026-12-01T01:11:07+08:00",
+  "source": "Cloudflare D1 sqlite_master read-only query",
+  "accountId": "bf9869d76a7fcbd9f75aefc5f98f3fbb",
+  "databaseId": "d9a4ad54-d504-40d6-abd5-a3e978a8ff5a",
+  "databaseName": "tg-ad-manager",
+  "dataIncluded": false,
+  "schemaContract": "production-0024",
+  "externalSchemaMigrations": {
+    "table": "schema_migrations",
+    "versions": [
+      "0001",
+      "0002",
+      "0003",
+      "0004",
+      "0005",
+      "0006",
+      "0008",
+      "0007"
+    ],
+    "note": "Historical application ledger; timestamps show 0008 was recorded before 0007."
+  },
+  "wranglerD1Migrations": {
+    "table": "d1_migrations",
+    "rows": [
+      {
+        "applied_at": "2026-11-16 23:43:44",
+        "id": 1,
+        "name": "0001_core_foundation.sql"
+      },
+      {
+        "applied_at": "2026-11-27 01:20:54",
+        "id": 2,
+        "name": "0018_refund_disbursement.sql"
+      },
+      {
+        "applied_at": "2026-11-27 03:04:38",
+        "id": 3,
+        "name": "0019_multi_currency_finance.sql"
+      },
+      {
+        "applied_at": "2026-11-29 23:15:13",
+        "id": 4,
+        "name": "0020_workspace_subscriptions.sql"
+      },
+      {
+        "applied_at": "2026-11-29 23:15:13",
+        "id": 5,
+        "name": "0021_saas_financial_ledger.sql"
+      },
+      {
+        "applied_at": "2026-11-29 23:15:13",
+        "id": 6,
+        "name": "0022_workspace_member_invitations.sql"
+      },
+      {
+        "applied_at": "2026-11-29 23:15:14",
+        "id": 7,
+        "name": "0023_saas_ledger_adjustments.sql"
+      },
+      {
+        "applied_at": "2026-11-29 23:15:14",
+        "id": 8,
+        "name": "0024_platform_admin_sessions.sql"
+      }
+    ]
+  },
+  "objects": {
+    "index": [
+      {
+        "name": "idx_ad_order_refunds_request_idempotency",
+        "table": "ad_order_refunds",
+        "sql": "CREATE UNIQUE INDEX idx_ad_order_refunds_request_idempotency\n  ON ad_order_refunds(tenant_id, workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
+      },
+      {
+        "name": "idx_ad_orders_channel_schedule",
+        "table": "ad_orders",
+        "sql": "CREATE INDEX idx_ad_orders_channel_schedule ON ad_orders(channel_id, scheduled_at, status)"
+      },
+      {
+        "name": "idx_ad_orders_tenant_status",
+        "table": "ad_orders",
+        "sql": "CREATE INDEX idx_ad_orders_tenant_status ON ad_orders(tenant_id, workspace_id, status, created_at)"
+      },
+      {
+        "name": "idx_ad_schedules_channel_window",
+        "table": "ad_schedules",
+        "sql": "CREATE INDEX idx_ad_schedules_channel_window ON ad_schedules(channel_id, start_at, end_at, status)"
+      },
+      {
+        "name": "idx_audit_logs_workspace_created",
+        "table": "audit_logs",
+        "sql": "CREATE INDEX idx_audit_logs_workspace_created ON audit_logs(workspace_id, created_at DESC)"
+      },
+      {
+        "name": "idx_audit_tenant_created",
+        "table": "audit_logs",
+        "sql": "CREATE INDEX idx_audit_tenant_created ON audit_logs(tenant_id, created_at)"
+      },
+      {
+        "name": "idx_binding_attempts_status",
+        "table": "channel_binding_attempts",
+        "sql": "CREATE INDEX idx_binding_attempts_status ON channel_binding_attempts(status, created_at)"
+      },
+      {
+        "name": "idx_binding_attempts_tenant_created",
+        "table": "channel_binding_attempts",
+        "sql": "CREATE INDEX idx_binding_attempts_tenant_created ON channel_binding_attempts(tenant_id, created_at)"
+      },
+      {
+        "name": "idx_bot_identities_telegram_user",
+        "table": "telegram_bot_identities",
+        "sql": "CREATE UNIQUE INDEX idx_bot_identities_telegram_user ON telegram_bot_identities(telegram_user_id)"
+      },
+      {
+        "name": "idx_channels_tenant_workspace",
+        "table": "telegram_channels",
+        "sql": "CREATE INDEX idx_channels_tenant_workspace ON telegram_channels(tenant_id, workspace_id, status)"
+      },
+      {
+        "name": "idx_creative_buttons_scope_creative",
+        "table": "creative_buttons",
+        "sql": "CREATE INDEX idx_creative_buttons_scope_creative ON creative_buttons(tenant_id, workspace_id, creative_id, row_index, sort_order)"
+      },
+      {
+        "name": "idx_creative_media_review",
+        "table": "creative_media",
+        "sql": "CREATE INDEX idx_creative_media_review ON creative_media(tenant_id, workspace_id, review_status, created_at)"
+      },
+      {
+        "name": "idx_creative_media_scope_creative",
+        "table": "creative_media",
+        "sql": "CREATE INDEX idx_creative_media_scope_creative ON creative_media(tenant_id, workspace_id, creative_id, sort_order)"
+      },
+      {
+        "name": "idx_creative_media_telegram_source",
+        "table": "creative_media",
+        "sql": "CREATE UNIQUE INDEX idx_creative_media_telegram_source ON creative_media(bot_identity_id, source_chat_id, telegram_message_id) WHERE bot_identity_id IS NOT NULL AND source_chat_id IS NOT NULL AND telegram_message_id IS NOT NULL"
+      },
+      {
+        "name": "idx_creatives_scope_updated",
+        "table": "ad_creatives",
+        "sql": "CREATE INDEX idx_creatives_scope_updated ON ad_creatives(tenant_id, workspace_id, updated_at)"
+      },
+      {
+        "name": "idx_customer_notification_outbox_due",
+        "table": "customer_notification_outbox",
+        "sql": "CREATE INDEX idx_customer_notification_outbox_due ON customer_notification_outbox(status, available_at, created_at)"
+      },
+      {
+        "name": "idx_customer_notification_outbox_scope",
+        "table": "customer_notification_outbox",
+        "sql": "CREATE INDEX idx_customer_notification_outbox_scope ON customer_notification_outbox(tenant_id, workspace_id, created_at)"
+      },
+      {
+        "name": "idx_customers_tenant_name",
+        "table": "ad_customers",
+        "sql": "CREATE INDEX idx_customers_tenant_name ON ad_customers(tenant_id, workspace_id, status, display_name)"
+      },
+      {
+        "name": "idx_expiration_failures_scope_status",
+        "table": "publish_expiration_failures",
+        "sql": "CREATE INDEX idx_expiration_failures_scope_status ON publish_expiration_failures(tenant_id, workspace_id, status, next_attempt_at)"
+      },
+      {
+        "name": "idx_init_replays_expiry",
+        "table": "telegram_init_data_replays",
+        "sql": "CREATE INDEX idx_init_replays_expiry ON telegram_init_data_replays(expires_at)"
+      },
+      {
+        "name": "idx_job_logs_job_created",
+        "table": "system_job_logs",
+        "sql": "CREATE INDEX idx_job_logs_job_created ON system_job_logs(job_id, created_at)"
+      },
+      {
+        "name": "idx_jobs_status_available",
+        "table": "system_jobs",
+        "sql": "CREATE INDEX idx_jobs_status_available ON system_jobs(status, available_at)"
+      },
+      {
+        "name": "idx_jobs_tenant_type",
+        "table": "system_jobs",
+        "sql": "CREATE INDEX idx_jobs_tenant_type ON system_jobs(tenant_id, job_type, status)"
+      },
+      {
+        "name": "idx_ledger_order",
+        "table": "financial_ledger_entries",
+        "sql": "CREATE INDEX idx_ledger_order ON financial_ledger_entries(order_id, created_at)"
+      },
+      {
+        "name": "idx_ledger_tenant_created",
+        "table": "financial_ledger_entries",
+        "sql": "CREATE INDEX idx_ledger_tenant_created ON financial_ledger_entries(tenant_id, workspace_id, created_at)"
+      },
+      {
+        "name": "idx_media_group_items_message",
+        "table": "media_group_items",
+        "sql": "CREATE INDEX idx_media_group_items_message ON media_group_items(media_group_id, message_id)"
+      },
+      {
+        "name": "idx_media_groups_scope_state",
+        "table": "media_groups",
+        "sql": "CREATE INDEX idx_media_groups_scope_state ON media_groups(tenant_id, workspace_id, state, last_received_at)"
+      },
+      {
+        "name": "idx_ops_alert_active_fingerprint",
+        "table": "ops_alert_events",
+        "sql": "CREATE UNIQUE INDEX idx_ops_alert_active_fingerprint ON ops_alert_events(fingerprint) WHERE status IN ('open', 'acknowledged', 'muted')"
+      },
+      {
+        "name": "idx_ops_alert_status_seen",
+        "table": "ops_alert_events",
+        "sql": "CREATE INDEX idx_ops_alert_status_seen ON ops_alert_events(status, last_seen_at DESC)"
+      },
+      {
+        "name": "idx_ops_alert_tenant_status",
+        "table": "ops_alert_events",
+        "sql": "CREATE INDEX idx_ops_alert_tenant_status ON ops_alert_events(tenant_id, workspace_id, status, last_seen_at DESC)"
+      },
+      {
+        "name": "idx_ops_health_component_checked",
+        "table": "ops_health_snapshots",
+        "sql": "CREATE INDEX idx_ops_health_component_checked ON ops_health_snapshots(component, checked_at DESC)"
+      },
+      {
+        "name": "idx_ops_health_tenant_checked",
+        "table": "ops_health_snapshots",
+        "sql": "CREATE INDEX idx_ops_health_tenant_checked ON ops_health_snapshots(tenant_id, workspace_id, checked_at DESC)"
+      },
+      {
+        "name": "idx_ops_outbox_ready",
+        "table": "ops_notification_outbox",
+        "sql": "CREATE INDEX idx_ops_outbox_ready ON ops_notification_outbox(status, available_at, created_at)"
+      },
+      {
+        "name": "idx_order_events_order_created",
+        "table": "ad_order_events",
+        "sql": "CREATE INDEX idx_order_events_order_created ON ad_order_events(order_id, created_at)"
+      },
+      {
+        "name": "idx_order_refunds_disbursement",
+        "table": "ad_order_refunds",
+        "sql": "CREATE INDEX idx_order_refunds_disbursement ON ad_order_refunds(tenant_id, workspace_id, status, disbursed_at, created_at)"
+      },
+      {
+        "name": "idx_order_refunds_disbursement_ref_unique",
+        "table": "ad_order_refunds",
+        "sql": "CREATE UNIQUE INDEX idx_order_refunds_disbursement_ref_unique\n  ON ad_order_refunds(tenant_id, workspace_id, disbursement_transaction_ref)\n  WHERE disbursement_transaction_ref IS NOT NULL AND TRIM(disbursement_transaction_ref) <> ''"
+      },
+      {
+        "name": "idx_order_refunds_order",
+        "table": "ad_order_refunds",
+        "sql": "CREATE INDEX idx_order_refunds_order ON ad_order_refunds(order_id, created_at)"
+      },
+      {
+        "name": "idx_order_refunds_payment_submission",
+        "table": "ad_order_refunds",
+        "sql": "CREATE INDEX idx_order_refunds_payment_submission ON ad_order_refunds(payment_submission_id, status)"
+      },
+      {
+        "name": "idx_order_refunds_scope_status",
+        "table": "ad_order_refunds",
+        "sql": "CREATE INDEX idx_order_refunds_scope_status ON ad_order_refunds(tenant_id, workspace_id, status, created_at)"
+      },
+      {
+        "name": "idx_orders_customer_payment",
+        "table": "ad_orders",
+        "sql": "CREATE INDEX idx_orders_customer_payment ON ad_orders(tenant_id, workspace_id, customer_id, payment_status, created_at)"
+      },
+      {
+        "name": "idx_packages_public",
+        "table": "ad_packages",
+        "sql": "CREATE INDEX idx_packages_public ON ad_packages(tenant_id, workspace_id, status, is_public)"
+      },
+      {
+        "name": "idx_payment_proof_uploads_scope",
+        "table": "payment_proof_uploads",
+        "sql": "CREATE INDEX idx_payment_proof_uploads_scope ON payment_proof_uploads(tenant_id, workspace_id, status, created_at)"
+      },
+      {
+        "name": "idx_payment_submissions_request_idempotency",
+        "table": "payment_submissions",
+        "sql": "CREATE UNIQUE INDEX idx_payment_submissions_request_idempotency\n  ON payment_submissions(tenant_id, workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
+      },
+      {
+        "name": "idx_payment_submissions_transaction_unique",
+        "table": "payment_submissions",
+        "sql": "CREATE UNIQUE INDEX idx_payment_submissions_transaction_unique ON payment_submissions(tenant_id, workspace_id, transaction_no) WHERE transaction_no IS NOT NULL AND TRIM(transaction_no) <> ''"
+      },
+      {
+        "name": "idx_payments_order_status",
+        "table": "payment_submissions",
+        "sql": "CREATE INDEX idx_payments_order_status ON payment_submissions(tenant_id, workspace_id, order_id, status, created_at)"
+      },
+      {
+        "name": "idx_platform_admin_sessions_active",
+        "table": "platform_admin_sessions",
+        "sql": "CREATE INDEX idx_platform_admin_sessions_active\n  ON platform_admin_sessions(telegram_user_id, expires_at, revoked_at)"
+      },
+      {
+        "name": "idx_portal_tokens_lookup",
+        "table": "customer_portal_tokens",
+        "sql": "CREATE INDEX idx_portal_tokens_lookup ON customer_portal_tokens(token_hash, revoked_at, expires_at)"
+      },
+      {
+        "name": "idx_publish_tasks_dispatch_ready",
+        "table": "publish_tasks",
+        "sql": "CREATE INDEX idx_publish_tasks_dispatch_ready ON publish_tasks(status, available_at, queue_dispatched_at, created_at)"
+      },
+      {
+        "name": "idx_publish_tasks_ready",
+        "table": "publish_tasks",
+        "sql": "CREATE INDEX idx_publish_tasks_ready ON publish_tasks(status, available_at, created_at)"
+      },
+      {
+        "name": "idx_publish_tasks_tenant_status",
+        "table": "publish_tasks",
+        "sql": "CREATE INDEX idx_publish_tasks_tenant_status ON publish_tasks(tenant_id, workspace_id, status, created_at)"
+      },
+      {
+        "name": "idx_saas_checkout_workspace_status",
+        "table": "saas_checkout_requests",
+        "sql": "CREATE INDEX idx_saas_checkout_workspace_status\n  ON saas_checkout_requests(tenant_id, workspace_id, status, created_at)"
+      },
+      {
+        "name": "idx_saas_financial_ledger_idempotency",
+        "table": "saas_financial_ledger_entries",
+        "sql": "CREATE UNIQUE INDEX idx_saas_financial_ledger_idempotency\n  ON saas_financial_ledger_entries(idempotency_key)\n  WHERE idempotency_key IS NOT NULL"
+      },
+      {
+        "name": "idx_saas_financial_ledger_scope_time",
+        "table": "saas_financial_ledger_entries",
+        "sql": "CREATE INDEX idx_saas_financial_ledger_scope_time\n  ON saas_financial_ledger_entries(tenant_id, workspace_id, occurred_at)"
+      },
+      {
+        "name": "idx_saas_financial_ledger_type_time",
+        "table": "saas_financial_ledger_entries",
+        "sql": "CREATE INDEX idx_saas_financial_ledger_type_time\n  ON saas_financial_ledger_entries(entry_type, direction, status, occurred_at)"
+      },
+      {
+        "name": "idx_saas_platform_audit_scope",
+        "table": "saas_platform_audit_events",
+        "sql": "CREATE INDEX idx_saas_platform_audit_scope\n  ON saas_platform_audit_events(tenant_id, workspace_id, created_at)"
+      },
+      {
+        "name": "idx_saas_subscription_events_workspace",
+        "table": "saas_subscription_events",
+        "sql": "CREATE INDEX idx_saas_subscription_events_workspace\n  ON saas_subscription_events(tenant_id, workspace_id, created_at)"
+      },
+      {
+        "name": "idx_schedules_repeat_window",
+        "table": "ad_schedules",
+        "sql": "CREATE INDEX idx_schedules_repeat_window ON ad_schedules(tenant_id, workspace_id, repeat_until, status)"
+      },
+      {
+        "name": "idx_template_usage_template",
+        "table": "template_usage",
+        "sql": "CREATE INDEX idx_template_usage_template ON template_usage(tenant_id, workspace_id, template_id, created_at)"
+      },
+      {
+        "name": "idx_templates_scope_updated",
+        "table": "ad_templates",
+        "sql": "CREATE INDEX idx_templates_scope_updated ON ad_templates(tenant_id, workspace_id, updated_at)"
+      },
+      {
+        "name": "idx_tenant_members_user",
+        "table": "tenant_members",
+        "sql": "CREATE INDEX idx_tenant_members_user ON tenant_members(user_id)"
+      },
+      {
+        "name": "idx_updates_status",
+        "table": "telegram_updates",
+        "sql": "CREATE INDEX idx_updates_status ON telegram_updates(processing_status, received_at)"
+      },
+      {
+        "name": "idx_webhook_logs_created",
+        "table": "telegram_webhook_logs",
+        "sql": "CREATE INDEX idx_webhook_logs_created ON telegram_webhook_logs(created_at)"
+      },
+      {
+        "name": "idx_workspace_current_saas_subscription",
+        "table": "workspace_subscriptions",
+        "sql": "CREATE UNIQUE INDEX idx_workspace_current_saas_subscription\n  ON workspace_subscriptions(tenant_id, workspace_id)\n  WHERE status IN ('trialing', 'active', 'past_due', 'frozen')"
+      },
+      {
+        "name": "idx_workspace_invites_status_expiry",
+        "table": "workspace_member_invitations",
+        "sql": "CREATE INDEX idx_workspace_invites_status_expiry\n  ON workspace_member_invitations(tenant_id, workspace_id, status, expires_at)"
+      },
+      {
+        "name": "idx_workspace_members_tenant_user",
+        "table": "workspace_members",
+        "sql": "CREATE INDEX idx_workspace_members_tenant_user ON workspace_members(tenant_id, user_id)"
+      },
+      {
+        "name": "idx_workspace_pending_invite_target",
+        "table": "workspace_member_invitations",
+        "sql": "CREATE UNIQUE INDEX idx_workspace_pending_invite_target\n  ON workspace_member_invitations(tenant_id, workspace_id, invited_telegram_user_id)\n  WHERE status = 'pending'"
+      },
+      {
+        "name": "idx_workspace_saas_usage_period",
+        "table": "workspace_subscription_usage_events",
+        "sql": "CREATE INDEX idx_workspace_saas_usage_period\n  ON workspace_subscription_usage_events(tenant_id, workspace_id, period_key, entitlement_key)"
+      },
+      {
+        "name": "idx_workspace_subscription_expiry",
+        "table": "workspace_subscriptions",
+        "sql": "CREATE INDEX idx_workspace_subscription_expiry\n  ON workspace_subscriptions(status, current_period_end)"
+      },
+      {
+        "name": "idx_workspaces_tenant_status",
+        "table": "workspaces",
+        "sql": "CREATE INDEX idx_workspaces_tenant_status ON workspaces(tenant_id, status)"
+      }
+    ],
+    "table": [
+      {
+        "name": "_cf_KV",
+        "table": "_cf_KV",
+        "sql": "CREATE TABLE _cf_KV (\n        key TEXT PRIMARY KEY,\n        value BLOB\n      ) WITHOUT ROWID"
+      },
+      {
+        "name": "ad_creatives",
+        "table": "ad_creatives",
+        "sql": "CREATE TABLE ad_creatives (\n  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, name TEXT NOT NULL, title TEXT,\n  content_text TEXT NOT NULL DEFAULT '', content_format TEXT NOT NULL DEFAULT 'plain' CHECK (content_format IN ('plain', 'html', 'markdownv2')),\n  media_type TEXT NOT NULL DEFAULT 'text' CHECK (media_type IN ('text', 'photo', 'video', 'document', 'animation', 'media_group')),\n  parse_mode TEXT CHECK (parse_mode IN ('HTML', 'MarkdownV2') OR parse_mode IS NULL), reply_markup_json TEXT,\n  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'ready', 'archived')), version INTEGER NOT NULL DEFAULT 1,\n  created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT, FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "ad_customers",
+        "table": "ad_customers",
+        "sql": "CREATE TABLE ad_customers (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  display_name TEXT NOT NULL,\n  telegram_user_id TEXT,\n  telegram_username TEXT,\n  contact TEXT,\n  source TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'telegram', 'portal', 'import')),\n  notes TEXT,\n  tags_json TEXT NOT NULL DEFAULT '[]',\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'archived')),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  UNIQUE (tenant_id, workspace_id, telegram_user_id),\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "ad_order_events",
+        "table": "ad_order_events",
+        "sql": "CREATE TABLE ad_order_events (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  order_id TEXT NOT NULL,\n  actor_user_id TEXT,\n  from_status TEXT,\n  to_status TEXT NOT NULL,\n  reason TEXT,\n  created_at TEXT NOT NULL,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (order_id) REFERENCES ad_orders(id) ON DELETE CASCADE,\n  FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "ad_order_refunds",
+        "table": "ad_order_refunds",
+        "sql": "CREATE TABLE ad_order_refunds (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, order_id TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK (amount_minor > 0), reason TEXT NOT NULL, method TEXT, transaction_ref TEXT, status TEXT NOT NULL DEFAULT 'pending_review' CHECK (status IN ('pending_review', 'approved', 'rejected')), requested_by TEXT, reviewed_by TEXT, reviewed_at TEXT, review_note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, idempotency_key TEXT, disbursed_by TEXT REFERENCES users(id) ON DELETE SET NULL, disbursed_at TEXT, disbursement_method TEXT, disbursement_transaction_ref TEXT, disbursement_legacy_inferred INTEGER NOT NULL DEFAULT 0 CHECK (disbursement_legacy_inferred IN (0, 1)), currency TEXT NOT NULL DEFAULT 'CNY', amount_scale INTEGER NOT NULL DEFAULT 2 CHECK (amount_scale BETWEEN 0 AND 12), network TEXT, actual_amount_minor INTEGER, actual_currency TEXT, actual_network TEXT, payment_submission_id TEXT REFERENCES payment_submissions(id), FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT, FOREIGN KEY (order_id) REFERENCES ad_orders(id) ON DELETE RESTRICT, FOREIGN KEY (requested_by) REFERENCES users(id) ON DELETE SET NULL, FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL)"
+      },
+      {
+        "name": "ad_orders",
+        "table": "ad_orders",
+        "sql": "CREATE TABLE \"ad_orders\" (id TEXT PRIMARY KEY, order_no TEXT NOT NULL UNIQUE, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, channel_id TEXT NOT NULL, customer_name TEXT, package_name TEXT, content_text TEXT NOT NULL, content_format TEXT NOT NULL DEFAULT 'plain' CHECK (content_format IN ('plain', 'html', 'markdownv2')), amount_minor INTEGER NOT NULL DEFAULT 0 CHECK (amount_minor >= 0), currency TEXT NOT NULL DEFAULT 'CNY', status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending_payment', 'paid', 'pending_review', 'approved', 'scheduled', 'publishing', 'published', 'completed', 'cancelled', 'refunded', 'partially_refunded', 'failed')), scheduled_at TEXT, published_at TEXT, idempotency_key TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, media_type TEXT NOT NULL DEFAULT 'text' CHECK (media_type IN ('text', 'photo', 'video', 'document', 'animation', 'media_group')), media_file_id TEXT, media_items_json TEXT, reply_markup_json TEXT, parse_mode TEXT CHECK (parse_mode IN ('HTML', 'MarkdownV2') OR parse_mode IS NULL), customer_id TEXT, package_id TEXT, list_price_minor INTEGER NOT NULL DEFAULT 0 CHECK (list_price_minor >= 0), discount_minor INTEGER NOT NULL DEFAULT 0 CHECK (discount_minor >= 0), total_due_minor INTEGER NOT NULL DEFAULT 0 CHECK (total_due_minor >= 0), payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'pending_payment', 'paid', 'partially_paid', 'refunded', 'partially_refunded')), creative_id TEXT REFERENCES ad_creatives(id) ON DELETE SET NULL, currency_scale INTEGER NOT NULL DEFAULT 2 CHECK (currency_scale BETWEEN 0 AND 12), network TEXT, FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT, FOREIGN KEY (channel_id) REFERENCES telegram_channels(id) ON DELETE RESTRICT)"
+      },
+      {
+        "name": "ad_packages",
+        "table": "ad_packages",
+        "sql": "CREATE TABLE ad_packages (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  name TEXT NOT NULL,\n  package_type TEXT NOT NULL CHECK (package_type IN ('text', 'photo', 'video', 'media_group', 'pinned', 'timed', 'multi_channel', 'custom')),\n  description TEXT,\n  price_minor INTEGER NOT NULL CHECK (price_minor >= 0),\n  currency TEXT NOT NULL DEFAULT 'CNY',\n  display_duration_seconds INTEGER,\n  pin_duration_seconds INTEGER,\n  config_json TEXT NOT NULL DEFAULT '{}',\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft', 'active', 'archived')),\n  is_public INTEGER NOT NULL DEFAULT 1 CHECK (is_public IN (0, 1)),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL, currency_scale INTEGER NOT NULL DEFAULT 2 CHECK (currency_scale BETWEEN 0 AND 12), network TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "ad_schedules",
+        "table": "ad_schedules",
+        "sql": "CREATE TABLE ad_schedules (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  order_id TEXT NOT NULL,\n  channel_id TEXT NOT NULL,\n  schedule_type TEXT NOT NULL DEFAULT 'once' CHECK (schedule_type IN ('once', 'daily', 'weekly', 'custom')),\n  timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai',\n  start_at TEXT NOT NULL,\n  end_at TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'paused', 'cancelled', 'completed')),\n  idempotency_key TEXT NOT NULL UNIQUE,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL, repeat_until TEXT, interval_minutes INTEGER NOT NULL DEFAULT 0, occurrence_limit INTEGER, delay_seconds INTEGER NOT NULL DEFAULT 0, target_channels_json TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (order_id) REFERENCES ad_orders(id) ON DELETE RESTRICT,\n  FOREIGN KEY (channel_id) REFERENCES telegram_channels(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "ad_templates",
+        "table": "ad_templates",
+        "sql": "CREATE TABLE ad_templates (\n  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT, snapshot_json TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')), created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT, FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "audit_logs",
+        "table": "audit_logs",
+        "sql": "CREATE TABLE audit_logs (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT,\n  actor_user_id TEXT,\n  actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'admin', 'system', 'telegram')),\n  action TEXT NOT NULL,\n  object_type TEXT NOT NULL,\n  object_id TEXT,\n  before_summary TEXT,\n  after_summary TEXT,\n  source TEXT,\n  result TEXT NOT NULL CHECK (result IN ('success', 'failure', 'denied')),\n  created_at TEXT NOT NULL, workspace_id TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE SET NULL,\n  FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "channel_binding_attempts",
+        "table": "channel_binding_attempts",
+        "sql": "CREATE TABLE channel_binding_attempts (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  actor_user_id TEXT NOT NULL,\n  bot_identity_id TEXT,\n  requested_chat_id TEXT NOT NULL,\n  resolved_chat_id TEXT,\n  status TEXT NOT NULL CHECK (status IN ('started', 'verified', 'permission_error', 'not_found', 'failed')),\n  requester_is_admin INTEGER NOT NULL DEFAULT 0 CHECK (requester_is_admin IN (0, 1)),\n  bot_is_admin INTEGER NOT NULL DEFAULT 0 CHECK (bot_is_admin IN (0, 1)),\n  can_post_messages INTEGER NOT NULL DEFAULT 0 CHECK (can_post_messages IN (0, 1)),\n  can_pin_messages INTEGER NOT NULL DEFAULT 0 CHECK (can_pin_messages IN (0, 1)),\n  can_delete_messages INTEGER NOT NULL DEFAULT 0 CHECK (can_delete_messages IN (0, 1)),\n  error_code TEXT,\n  error_message TEXT,\n  created_at TEXT NOT NULL,\n  completed_at TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,\n  FOREIGN KEY (bot_identity_id) REFERENCES telegram_bot_identities(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "creative_buttons",
+        "table": "creative_buttons",
+        "sql": "CREATE TABLE creative_buttons (\n  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, creative_id TEXT NOT NULL, label TEXT NOT NULL, url TEXT NOT NULL,\n  row_index INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),\n  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT, FOREIGN KEY (creative_id) REFERENCES ad_creatives(id) ON DELETE CASCADE\n)"
+      },
+      {
+        "name": "creative_media",
+        "table": "creative_media",
+        "sql": "CREATE TABLE creative_media (\n  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, creative_id TEXT NOT NULL, bot_identity_id TEXT,\n  media_type TEXT NOT NULL CHECK (media_type IN ('photo', 'video', 'document', 'animation')), file_id TEXT NOT NULL, file_unique_id TEXT,\n  file_name TEXT, mime_type TEXT, file_size INTEGER, width INTEGER, height INTEGER, duration_seconds INTEGER, thumbnail_file_id TEXT,\n  media_group_id TEXT, caption TEXT, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, telegram_message_id INTEGER, source_chat_id TEXT, review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending', 'approved', 'rejected')), review_note TEXT, reviewed_by TEXT, reviewed_at TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (creative_id) REFERENCES ad_creatives(id) ON DELETE CASCADE, FOREIGN KEY (bot_identity_id) REFERENCES telegram_bot_identities(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "customer_notification_outbox",
+        "table": "customer_notification_outbox",
+        "sql": "CREATE TABLE customer_notification_outbox (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, order_id TEXT NOT NULL, event_type TEXT NOT NULL, destination_ref TEXT NOT NULL, message TEXT NOT NULL, idempotency_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0, available_at TEXT NOT NULL, sent_at TEXT, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (tenant_id, workspace_id, idempotency_key))"
+      },
+      {
+        "name": "customer_portal_tokens",
+        "table": "customer_portal_tokens",
+        "sql": "CREATE TABLE customer_portal_tokens (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  customer_id TEXT NOT NULL,\n  token_hash TEXT NOT NULL UNIQUE,\n  expires_at TEXT NOT NULL,\n  revoked_at TEXT,\n  last_used_at TEXT,\n  created_at TEXT NOT NULL,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (customer_id) REFERENCES ad_customers(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "d1_migrations",
+        "table": "d1_migrations",
+        "sql": "CREATE TABLE \"d1_migrations\"(\n\t\tid         INTEGER PRIMARY KEY AUTOINCREMENT,\n\t\tname       TEXT UNIQUE,\n\t\tapplied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL\n)"
+      },
+      {
+        "name": "financial_ledger_entries",
+        "table": "financial_ledger_entries",
+        "sql": "CREATE TABLE financial_ledger_entries (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  order_id TEXT,\n  payment_submission_id TEXT,\n  entry_type TEXT NOT NULL CHECK (entry_type IN ('charge', 'payment', 'refund', 'reversal', 'adjustment')),\n  direction TEXT NOT NULL CHECK (direction IN ('debit', 'credit')),\n  amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),\n  currency TEXT NOT NULL,\n  original_entry_id TEXT,\n  reason TEXT NOT NULL,\n  actor_user_id TEXT,\n  created_at TEXT NOT NULL, amount_scale INTEGER NOT NULL DEFAULT 2 CHECK (amount_scale BETWEEN 0 AND 12), network TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (order_id) REFERENCES ad_orders(id) ON DELETE RESTRICT,\n  FOREIGN KEY (payment_submission_id) REFERENCES payment_submissions(id) ON DELETE RESTRICT,\n  FOREIGN KEY (original_entry_id) REFERENCES financial_ledger_entries(id) ON DELETE RESTRICT,\n  FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "media_group_items",
+        "table": "media_group_items",
+        "sql": "CREATE TABLE media_group_items (media_group_id TEXT NOT NULL, media_asset_id TEXT NOT NULL, message_id INTEGER NOT NULL, received_at TEXT NOT NULL, PRIMARY KEY (media_group_id, media_asset_id), FOREIGN KEY (media_group_id) REFERENCES media_groups(id) ON DELETE CASCADE, FOREIGN KEY (media_asset_id) REFERENCES creative_media(id) ON DELETE CASCADE)"
+      },
+      {
+        "name": "media_groups",
+        "table": "media_groups",
+        "sql": "CREATE TABLE media_groups (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, bot_identity_id TEXT NOT NULL, telegram_media_group_id TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'collecting' CHECK (state IN ('collecting', 'settling', 'pending_confirmation', 'completed', 'failed')), version INTEGER NOT NULL DEFAULT 1, last_received_at TEXT NOT NULL, completed_at TEXT, created_at TEXT NOT NULL, UNIQUE (bot_identity_id, telegram_media_group_id), FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT, FOREIGN KEY (bot_identity_id) REFERENCES telegram_bot_identities(id) ON DELETE RESTRICT)"
+      },
+      {
+        "name": "ops_alert_events",
+        "table": "ops_alert_events",
+        "sql": "CREATE TABLE ops_alert_events (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT,\n  workspace_id TEXT,\n  fingerprint TEXT NOT NULL,\n  component TEXT NOT NULL,\n  severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'critical')),\n  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'acknowledged', 'resolved', 'muted')),\n  title TEXT NOT NULL,\n  message TEXT NOT NULL,\n  details_json TEXT NOT NULL DEFAULT '{}',\n  occurrence_count INTEGER NOT NULL DEFAULT 1,\n  first_seen_at TEXT NOT NULL,\n  last_seen_at TEXT NOT NULL,\n  acknowledged_by TEXT,\n  acknowledged_at TEXT,\n  resolved_by TEXT,\n  resolved_at TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE SET NULL,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE SET NULL,\n  FOREIGN KEY (acknowledged_by) REFERENCES users(id) ON DELETE SET NULL,\n  FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "ops_health_snapshots",
+        "table": "ops_health_snapshots",
+        "sql": "CREATE TABLE ops_health_snapshots (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT,\n  workspace_id TEXT,\n  component TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('ok', 'degraded', 'down', 'not_configured')),\n  latency_ms INTEGER,\n  details_json TEXT NOT NULL DEFAULT '{}',\n  checked_at TEXT NOT NULL,\n  source TEXT NOT NULL DEFAULT 'monitor' CHECK (source IN ('monitor', 'request', 'worker', 'cron')),\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE SET NULL,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "ops_notification_channels",
+        "table": "ops_notification_channels",
+        "sql": "CREATE TABLE ops_notification_channels (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT,\n  workspace_id TEXT,\n  channel_type TEXT NOT NULL CHECK (channel_type IN ('telegram', 'email', 'webhook')),\n  destination_ref TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'not_configured' CHECK (status IN ('active', 'disabled', 'not_configured')),\n  secret_ref TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  UNIQUE (tenant_id, workspace_id, channel_type, destination_ref),\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE SET NULL,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "ops_notification_outbox",
+        "table": "ops_notification_outbox",
+        "sql": "CREATE TABLE ops_notification_outbox (\n  id TEXT PRIMARY KEY,\n  alert_id TEXT NOT NULL,\n  channel_id TEXT,\n  event_type TEXT NOT NULL CHECK (event_type IN ('triggered', 'recovered', 'test')),\n  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processing', 'sent', 'failed', 'cancelled')),\n  attempts INTEGER NOT NULL DEFAULT 0,\n  available_at TEXT NOT NULL,\n  sent_at TEXT,\n  last_error TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  FOREIGN KEY (alert_id) REFERENCES ops_alert_events(id) ON DELETE CASCADE,\n  FOREIGN KEY (channel_id) REFERENCES ops_notification_channels(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "payment_proof_uploads",
+        "table": "payment_proof_uploads",
+        "sql": "CREATE TABLE payment_proof_uploads (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, object_key TEXT NOT NULL UNIQUE, file_name TEXT NOT NULL, mime_type TEXT NOT NULL, file_size INTEGER NOT NULL CHECK (file_size > 0 AND file_size <= 10485760), status TEXT NOT NULL DEFAULT 'ready' CHECK (status IN ('ready', 'deleted')), uploaded_by TEXT NOT NULL, created_at TEXT NOT NULL)"
+      },
+      {
+        "name": "payment_submissions",
+        "table": "payment_submissions",
+        "sql": "CREATE TABLE payment_submissions (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  order_id TEXT NOT NULL,\n  customer_id TEXT NOT NULL,\n  amount_minor INTEGER NOT NULL CHECK (amount_minor >= 0),\n  currency TEXT NOT NULL,\n  payment_method TEXT NOT NULL CHECK (payment_method IN ('bank_transfer', 'alipay', 'wechat', 'cash', 'crypto', 'other')),\n  transaction_no TEXT,\n  proof_file_ref TEXT,\n  paid_at TEXT,\n  note TEXT,\n  status TEXT NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'approved', 'rejected')),\n  reviewed_by TEXT,\n  reviewed_at TEXT,\n  review_note TEXT,\n  idempotency_key TEXT NOT NULL UNIQUE,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL, amount_scale INTEGER NOT NULL DEFAULT 2 CHECK (amount_scale BETWEEN 0 AND 12), network TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (order_id) REFERENCES ad_orders(id) ON DELETE RESTRICT,\n  FOREIGN KEY (customer_id) REFERENCES ad_customers(id) ON DELETE RESTRICT,\n  FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "permissions",
+        "table": "permissions",
+        "sql": "CREATE TABLE permissions (\n  id TEXT PRIMARY KEY,\n  key TEXT NOT NULL UNIQUE,\n  description TEXT NOT NULL,\n  created_at TEXT NOT NULL\n)"
+      },
+      {
+        "name": "platform_admin_sessions",
+        "table": "platform_admin_sessions",
+        "sql": "CREATE TABLE platform_admin_sessions (\n  id TEXT PRIMARY KEY,\n  telegram_user_id TEXT NOT NULL,\n  display_name TEXT NOT NULL,\n  token_hash TEXT NOT NULL UNIQUE,\n  expires_at TEXT NOT NULL,\n  revoked_at TEXT,\n  created_at TEXT NOT NULL,\n  last_seen_at TEXT NOT NULL,\n  CHECK (length(telegram_user_id) > 0),\n  CHECK (length(display_name) <= 160)\n)"
+      },
+      {
+        "name": "publish_expiration_failures",
+        "table": "publish_expiration_failures",
+        "sql": "CREATE TABLE publish_expiration_failures (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, order_id TEXT NOT NULL, task_id TEXT NOT NULL UNIQUE, channel_id TEXT NOT NULL, telegram_chat_id TEXT NOT NULL, message_ids_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'retrying', 'succeeded', 'acknowledged')), attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT NOT NULL, last_error TEXT, first_failed_at TEXT NOT NULL, last_attempt_at TEXT, resolved_at TEXT, resolved_by TEXT, resolution_note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT, FOREIGN KEY (order_id) REFERENCES ad_orders(id) ON DELETE RESTRICT, FOREIGN KEY (task_id) REFERENCES publish_tasks(id) ON DELETE CASCADE, FOREIGN KEY (channel_id) REFERENCES telegram_channels(id) ON DELETE RESTRICT, FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL)"
+      },
+      {
+        "name": "publish_task_logs",
+        "table": "publish_task_logs",
+        "sql": "CREATE TABLE publish_task_logs (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  task_id TEXT NOT NULL,\n  attempt INTEGER NOT NULL,\n  status TEXT NOT NULL,\n  message TEXT,\n  duration_ms INTEGER,\n  created_at TEXT NOT NULL,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (task_id) REFERENCES publish_tasks(id) ON DELETE CASCADE\n)"
+      },
+      {
+        "name": "publish_tasks",
+        "table": "publish_tasks",
+        "sql": "CREATE TABLE publish_tasks (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  order_id TEXT NOT NULL,\n  schedule_id TEXT NOT NULL,\n  channel_id TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processing', 'succeeded', 'failed', 'uncertain', 'cancelled', 'dead_letter')),\n  attempts INTEGER NOT NULL DEFAULT 0,\n  max_attempts INTEGER NOT NULL DEFAULT 5,\n  available_at TEXT NOT NULL,\n  locked_at TEXT,\n  completed_at TEXT,\n  telegram_message_ids_json TEXT,\n  last_error_code TEXT,\n  last_error_message TEXT,\n  idempotency_key TEXT NOT NULL UNIQUE,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL, queue_dispatched_at TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (order_id) REFERENCES ad_orders(id) ON DELETE RESTRICT,\n  FOREIGN KEY (schedule_id) REFERENCES ad_schedules(id) ON DELETE RESTRICT,\n  FOREIGN KEY (channel_id) REFERENCES telegram_channels(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "role_permissions",
+        "table": "role_permissions",
+        "sql": "CREATE TABLE role_permissions (\n  role_id TEXT NOT NULL,\n  permission_id TEXT NOT NULL,\n  PRIMARY KEY (role_id, permission_id),\n  FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE,\n  FOREIGN KEY (permission_id) REFERENCES permissions(id) ON DELETE CASCADE\n)"
+      },
+      {
+        "name": "roles",
+        "table": "roles",
+        "sql": "CREATE TABLE roles (\n  id TEXT PRIMARY KEY,\n  name TEXT NOT NULL UNIQUE,\n  scope TEXT NOT NULL CHECK (scope IN ('platform', 'tenant', 'workspace')),\n  description TEXT,\n  created_at TEXT NOT NULL\n)"
+      },
+      {
+        "name": "saas_checkout_requests",
+        "table": "saas_checkout_requests",
+        "sql": "CREATE TABLE saas_checkout_requests (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  plan_id TEXT NOT NULL REFERENCES saas_subscription_plans(id) ON DELETE RESTRICT,\n  billing_period TEXT NOT NULL CHECK (billing_period IN ('monthly', 'yearly', 'lifetime')),\n  amount_minor INTEGER NOT NULL CHECK (amount_minor >= 0),\n  currency TEXT NOT NULL DEFAULT 'CNY' CHECK (length(currency) = 3),\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'rejected', 'cancelled')),\n  idempotency_key TEXT NOT NULL,\n  payment_reference TEXT,\n  proof_object_key TEXT,\n  requested_by TEXT,\n  reviewed_by TEXT,\n  reviewed_at TEXT,\n  review_note TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  UNIQUE (tenant_id, workspace_id, idempotency_key)\n)"
+      },
+      {
+        "name": "saas_financial_ledger_entries",
+        "table": "saas_financial_ledger_entries",
+        "sql": "CREATE TABLE saas_financial_ledger_entries (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  subscription_id TEXT NOT NULL REFERENCES workspace_subscriptions(id) ON DELETE RESTRICT,\n  checkout_request_id TEXT UNIQUE REFERENCES saas_checkout_requests(id) ON DELETE RESTRICT,\n  entry_type TEXT NOT NULL CHECK (entry_type IN ('subscription_charge', 'refund', 'adjustment')),\n  direction TEXT NOT NULL CHECK (direction IN ('credit', 'debit')),\n  amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),\n  currency TEXT NOT NULL CHECK (length(currency) = 3),\n  status TEXT NOT NULL DEFAULT 'posted' CHECK (status IN ('posted', 'voided')),\n  reason TEXT NOT NULL,\n  actor_admin_id TEXT,\n  actor_user_id TEXT,\n  occurred_at TEXT NOT NULL,\n  created_at TEXT NOT NULL, idempotency_key TEXT,\n  CHECK (length(tenant_id) > 0 AND length(workspace_id) > 0)\n)"
+      },
+      {
+        "name": "saas_plan_entitlements",
+        "table": "saas_plan_entitlements",
+        "sql": "CREATE TABLE saas_plan_entitlements (\n  plan_id TEXT NOT NULL REFERENCES saas_subscription_plans(id) ON DELETE RESTRICT,\n  entitlement_key TEXT NOT NULL,\n  limit_value INTEGER CHECK (limit_value IS NULL OR limit_value >= 0),\n  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),\n  PRIMARY KEY (plan_id, entitlement_key)\n)"
+      },
+      {
+        "name": "saas_platform_audit_events",
+        "table": "saas_platform_audit_events",
+        "sql": "CREATE TABLE saas_platform_audit_events (\n  id TEXT PRIMARY KEY,\n  actor_admin_id TEXT,\n  actor_user_id TEXT,\n  action TEXT NOT NULL,\n  entity_type TEXT NOT NULL,\n  entity_id TEXT NOT NULL,\n  tenant_id TEXT,\n  workspace_id TEXT,\n  before_json TEXT,\n  after_json TEXT,\n  created_at TEXT NOT NULL\n)"
+      },
+      {
+        "name": "saas_subscription_events",
+        "table": "saas_subscription_events",
+        "sql": "CREATE TABLE saas_subscription_events (\n  id TEXT PRIMARY KEY,\n  subscription_id TEXT NOT NULL REFERENCES workspace_subscriptions(id) ON DELETE RESTRICT,\n  checkout_request_id TEXT UNIQUE REFERENCES saas_checkout_requests(id) ON DELETE RESTRICT,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  event_type TEXT NOT NULL,\n  before_json TEXT,\n  after_json TEXT,\n  actor_user_id TEXT,\n  actor_admin_id TEXT,\n  created_at TEXT NOT NULL\n)"
+      },
+      {
+        "name": "saas_subscription_plans",
+        "table": "saas_subscription_plans",
+        "sql": "CREATE TABLE saas_subscription_plans (\n  id TEXT PRIMARY KEY,\n  code TEXT NOT NULL UNIQUE,\n  name TEXT NOT NULL,\n  description TEXT NOT NULL DEFAULT '',\n  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),\n  version INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n)"
+      },
+      {
+        "name": "saas_subscription_prices",
+        "table": "saas_subscription_prices",
+        "sql": "CREATE TABLE saas_subscription_prices (\n  plan_id TEXT NOT NULL REFERENCES saas_subscription_plans(id) ON DELETE RESTRICT,\n  billing_period TEXT NOT NULL CHECK (billing_period IN ('monthly', 'yearly', 'lifetime')),\n  amount_minor INTEGER NOT NULL CHECK (amount_minor >= 0),\n  currency TEXT NOT NULL DEFAULT 'CNY' CHECK (length(currency) = 3),\n  PRIMARY KEY (plan_id, billing_period)\n)"
+      },
+      {
+        "name": "schema_migrations",
+        "table": "schema_migrations",
+        "sql": "CREATE TABLE schema_migrations (\n  version TEXT PRIMARY KEY,\n  applied_at TEXT NOT NULL\n)"
+      },
+      {
+        "name": "sqlite_sequence",
+        "table": "sqlite_sequence",
+        "sql": "CREATE TABLE sqlite_sequence(name,seq)"
+      },
+      {
+        "name": "system_job_logs",
+        "table": "system_job_logs",
+        "sql": "CREATE TABLE system_job_logs (\n  id TEXT PRIMARY KEY,\n  job_id TEXT NOT NULL,\n  tenant_id TEXT,\n  attempt INTEGER NOT NULL,\n  status TEXT NOT NULL,\n  message TEXT,\n  duration_ms INTEGER,\n  created_at TEXT NOT NULL,\n  FOREIGN KEY (job_id) REFERENCES system_jobs(id) ON DELETE CASCADE,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "system_jobs",
+        "table": "system_jobs",
+        "sql": "CREATE TABLE system_jobs (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT,\n  job_type TEXT NOT NULL,\n  idempotency_key TEXT NOT NULL UNIQUE,\n  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processing', 'succeeded', 'failed', 'uncertain', 'cancelled', 'dead_letter')),\n  attempts INTEGER NOT NULL DEFAULT 0,\n  max_attempts INTEGER NOT NULL DEFAULT 5,\n  available_at TEXT NOT NULL,\n  locked_at TEXT,\n  completed_at TEXT,\n  last_error_code TEXT,\n  last_error_message TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "system_settings",
+        "table": "system_settings",
+        "sql": "CREATE TABLE system_settings (\n  id TEXT PRIMARY KEY,\n  scope TEXT NOT NULL CHECK (scope IN ('platform', 'tenant')),\n  tenant_id TEXT,\n  setting_key TEXT NOT NULL,\n  value_json TEXT NOT NULL,\n  is_sensitive INTEGER NOT NULL DEFAULT 0 CHECK (is_sensitive IN (0, 1)),\n  updated_at TEXT NOT NULL,\n  UNIQUE (scope, tenant_id, setting_key),\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE\n)"
+      },
+      {
+        "name": "telegram_bot_identities",
+        "table": "telegram_bot_identities",
+        "sql": "CREATE TABLE telegram_bot_identities (\n  id TEXT PRIMARY KEY,\n  display_name TEXT NOT NULL,\n  username TEXT,\n  status TEXT NOT NULL DEFAULT 'not_configured' CHECK (status IN ('active', 'disabled', 'not_configured')),\n  token_secret_name TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n, telegram_user_id TEXT)"
+      },
+      {
+        "name": "telegram_channel_permissions",
+        "table": "telegram_channel_permissions",
+        "sql": "CREATE TABLE telegram_channel_permissions (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  channel_id TEXT NOT NULL,\n  can_post_messages INTEGER NOT NULL DEFAULT 0 CHECK (can_post_messages IN (0, 1)),\n  can_pin_messages INTEGER NOT NULL DEFAULT 0 CHECK (can_pin_messages IN (0, 1)),\n  can_delete_messages INTEGER NOT NULL DEFAULT 0 CHECK (can_delete_messages IN (0, 1)),\n  checked_at TEXT NOT NULL,\n  error_code TEXT,\n  error_message TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (channel_id) REFERENCES telegram_channels(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "telegram_channels",
+        "table": "telegram_channels",
+        "sql": "CREATE TABLE telegram_channels (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  bot_identity_id TEXT NOT NULL,\n  telegram_chat_id TEXT NOT NULL,\n  username TEXT,\n  title TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'pending_verification' CHECK (status IN ('pending_verification', 'active', 'permission_error', 'unbound', 'archived')),\n  last_verified_at TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  UNIQUE (bot_identity_id, telegram_chat_id),\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (bot_identity_id) REFERENCES telegram_bot_identities(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "telegram_init_data_replays",
+        "table": "telegram_init_data_replays",
+        "sql": "CREATE TABLE telegram_init_data_replays (replay_key TEXT PRIMARY KEY, telegram_user_id TEXT NOT NULL, auth_date INTEGER NOT NULL, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)"
+      },
+      {
+        "name": "telegram_updates",
+        "table": "telegram_updates",
+        "sql": "CREATE TABLE telegram_updates (\n  id TEXT PRIMARY KEY,\n  bot_identity_id TEXT NOT NULL,\n  update_id INTEGER NOT NULL,\n  payload_json TEXT NOT NULL,\n  processing_status TEXT NOT NULL DEFAULT 'received' CHECK (processing_status IN ('received', 'processing', 'processed', 'failed')),\n  error_message TEXT,\n  received_at TEXT NOT NULL,\n  processed_at TEXT,\n  UNIQUE (bot_identity_id, update_id),\n  FOREIGN KEY (bot_identity_id) REFERENCES telegram_bot_identities(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "telegram_webhook_logs",
+        "table": "telegram_webhook_logs",
+        "sql": "CREATE TABLE telegram_webhook_logs (\n  id TEXT PRIMARY KEY,\n  bot_identity_id TEXT,\n  update_id INTEGER,\n  request_id TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('accepted', 'rejected', 'failed')),\n  response_code INTEGER NOT NULL,\n  error_code TEXT,\n  duration_ms INTEGER,\n  created_at TEXT NOT NULL,\n  FOREIGN KEY (bot_identity_id) REFERENCES telegram_bot_identities(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "template_usage",
+        "table": "template_usage",
+        "sql": "CREATE TABLE template_usage (\n  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, template_id TEXT NOT NULL, creative_id TEXT, actor_user_id TEXT, created_at TEXT NOT NULL,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT, FOREIGN KEY (template_id) REFERENCES ad_templates(id) ON DELETE RESTRICT, FOREIGN KEY (creative_id) REFERENCES ad_creatives(id) ON DELETE SET NULL, FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "tenant_members",
+        "table": "tenant_members",
+        "sql": "CREATE TABLE tenant_members (\n  tenant_id TEXT NOT NULL,\n  user_id TEXT NOT NULL,\n  role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'manager', 'editor', 'finance', 'viewer')),\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'invited', 'suspended')),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  PRIMARY KEY (tenant_id, user_id),\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "tenants",
+        "table": "tenants",
+        "sql": "CREATE TABLE tenants (\n  id TEXT PRIMARY KEY,\n  name TEXT NOT NULL,\n  slug TEXT NOT NULL UNIQUE,\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'frozen', 'deleted')),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n)"
+      },
+      {
+        "name": "user_sessions",
+        "table": "user_sessions",
+        "sql": "CREATE TABLE user_sessions (\n  id TEXT PRIMARY KEY,\n  user_id TEXT NOT NULL,\n  tenant_id TEXT,\n  token_hash TEXT NOT NULL UNIQUE,\n  expires_at TEXT NOT NULL,\n  revoked_at TEXT,\n  created_at TEXT NOT NULL,\n  last_seen_at TEXT NOT NULL,\n  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "users",
+        "table": "users",
+        "sql": "CREATE TABLE users (\n  id TEXT PRIMARY KEY,\n  telegram_user_id TEXT NOT NULL UNIQUE,\n  telegram_username TEXT,\n  display_name TEXT NOT NULL,\n  language_code TEXT,\n  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n)"
+      },
+      {
+        "name": "workspace_member_invitations",
+        "table": "workspace_member_invitations",
+        "sql": "CREATE TABLE workspace_member_invitations (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  invited_telegram_user_id TEXT NOT NULL,\n  role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'manager', 'editor', 'finance', 'viewer')),\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'revoked', 'expired')),\n  invited_by_user_id TEXT NOT NULL,\n  accepted_by_user_id TEXT,\n  expires_at TEXT NOT NULL,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  CHECK (length(tenant_id) > 0 AND length(workspace_id) > 0 AND length(invited_telegram_user_id) > 0)\n)"
+      },
+      {
+        "name": "workspace_members",
+        "table": "workspace_members",
+        "sql": "CREATE TABLE workspace_members (\n  workspace_id TEXT NOT NULL,\n  tenant_id TEXT NOT NULL,\n  user_id TEXT NOT NULL,\n  role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'manager', 'editor', 'finance', 'viewer')),\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'invited', 'suspended')),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  PRIMARY KEY (workspace_id, user_id),\n  FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,\n  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "workspace_subscription_usage",
+        "table": "workspace_subscription_usage",
+        "sql": "CREATE TABLE workspace_subscription_usage (\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  period_key TEXT NOT NULL,\n  entitlement_key TEXT NOT NULL,\n  used_value INTEGER NOT NULL DEFAULT 0 CHECK (used_value >= 0),\n  updated_at TEXT NOT NULL,\n  PRIMARY KEY (tenant_id, workspace_id, period_key, entitlement_key)\n)"
+      },
+      {
+        "name": "workspace_subscription_usage_events",
+        "table": "workspace_subscription_usage_events",
+        "sql": "CREATE TABLE workspace_subscription_usage_events (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  event_key TEXT NOT NULL,\n  period_key TEXT NOT NULL,\n  entitlement_key TEXT NOT NULL,\n  amount INTEGER NOT NULL CHECK (amount > 0),\n  created_at TEXT NOT NULL,\n  UNIQUE (tenant_id, workspace_id, event_key)\n)"
+      },
+      {
+        "name": "workspace_subscriptions",
+        "table": "workspace_subscriptions",
+        "sql": "CREATE TABLE workspace_subscriptions (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  plan_id TEXT NOT NULL REFERENCES saas_subscription_plans(id) ON DELETE RESTRICT,\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('trialing', 'active', 'past_due', 'frozen', 'expired', 'cancelled')),\n  current_period_start TEXT NOT NULL,\n  current_period_end TEXT NOT NULL,\n  cancel_at_period_end INTEGER NOT NULL DEFAULT 0 CHECK (cancel_at_period_end IN (0, 1)),\n  read_only_after_expiry INTEGER NOT NULL DEFAULT 1 CHECK (read_only_after_expiry IN (0, 1)),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  CHECK (length(tenant_id) > 0 AND length(workspace_id) > 0)\n)"
+      },
+      {
+        "name": "workspaces",
+        "table": "workspaces",
+        "sql": "CREATE TABLE workspaces (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  name TEXT NOT NULL,\n  slug TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  UNIQUE (tenant_id, slug),\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT\n)"
+      }
+    ]
+  }
+}
