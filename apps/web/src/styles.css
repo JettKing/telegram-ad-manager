@@ -288,7 +288,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .mobile-menu { flex: 0 0 42px; width: 42px; height: 42px; margin-right: 7px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.72); }
   .mobile-backdrop { position: fixed; inset: 0; z-index: 25; width: 100%; height: var(--tg-height); padding: 0; border: 0; background: rgba(20,31,48,.28); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
   .main-content { width: 100%; }
-  .topbar { position: sticky; z-index: 15; height: 60px; padding: 0 15px; }
+  .topbar { position: sticky; z-index: 15; height: auto; min-height: 60px; padding: max(9px, env(safe-area-inset-top, 0px), var(--app-safe-area-top, 0px)) 15px 9px; }
   .breadcrumb { flex: 1; gap: 5px; font-size: 10px; }
   .breadcrumb strong { font-size: 11px; }
   .topbar-actions { gap: 8px; }
@@ -480,6 +480,8 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .platform-status { flex: 0 0 auto; font-size: 9px; }
   .platform-checkout-note { min-height: 78px; margin-top: 9px; font-size: 13px; }
   .platform-review-actions { display: grid; grid-template-columns: 1fr 1fr; justify-content: stretch; gap: 7px; }
+  .finance-table .row-actions { display: flex; width: 100%; flex-direction: column; align-items: stretch; gap: 8px; }
+  .finance-table .row-actions > * { width: 100%; min-width: 0; }
   .platform-review-actions .secondary-button, .platform-review-actions .platform-approve-button { width: 100%; min-height: 42px; padding: 8px 7px; font-size: 10px; }
   .platform-admin-grid { gap: 11px; margin-top: 0; }
   .platform-search { margin: 11px 0; }
@@ -612,8 +614,8 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .platform-admin-intro { flex-direction: row; align-items: flex-start; gap: 10px; }
   .platform-admin-intro > div:first-child { min-width: 0; flex: 1; }
   .platform-admin-intro > .toolbar-action-button { align-self: flex-start; flex: 0 0 auto; min-width: 96px; width: auto; min-height: 44px; margin-top: 18px; padding: 10px 13px; font-size: 11px; }
-  .platform-mobile-tabs { justify-content: stretch; overflow-x: hidden; }
-  .platform-mobile-tab { flex: 1 1 0; min-width: 0; padding-right: 4px; padding-left: 4px; gap: 4px; }
+  .platform-mobile-tabs { justify-content: stretch; overflow-x: auto; }
+  .platform-mobile-tab { flex: 1 1 0; min-width: 58px; padding-right: 4px; padding-left: 4px; gap: 4px; }
 }
 
 /* Keep the standalone platform page on the same neutral workspace palette. */
@@ -651,21 +653,21 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .platform-admin-header { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; }
 .platform-header-button { min-height: 34px; padding: 7px 10px; color: #43536c; font-size: 9px; font-weight: 670; }
 .platform-back-link { justify-self: start; text-decoration: none; }
-.platform-admin-identity { justify-self: center; min-width: 0; max-width: 100%; text-align: center; }
+.platform-admin-identity { justify-self: center; min-width: 0; max-width: min(52vw, 420px); text-align: center; }
 .platform-logout-button { justify-self: end; }
 
 @media (max-width: 560px) {
   .platform-admin-shell { background: var(--canvas); }
   .platform-admin-header { background: rgba(248,249,252,.9); }
-  .platform-mobile-tabs { border-top-color: var(--line); border-bottom-color: var(--line); background: rgba(248,249,252,.9); box-shadow: none; }
+  .platform-mobile-tabs { top: calc(58px + max(env(safe-area-inset-top, 0px), var(--app-safe-area-top, 0px))); border-top-color: var(--line); border-bottom-color: var(--line); background: rgba(248,249,252,.9); box-shadow: none; }
   .platform-metric, .panel.platform-panel { border-radius: 19px; }
   .platform-metric { background: var(--surface); box-shadow: var(--shadow-card); }
   .platform-checkout-item { background: transparent; }
   .platform-subscription-actions { background: var(--surface-soft); }
-  .platform-admin-header { grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; padding: 9px 14px; }
+  .platform-admin-header { grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; min-height: calc(58px + max(env(safe-area-inset-top, 0px), var(--app-safe-area-top, 0px))); padding: max(9px, env(safe-area-inset-top, 0px), var(--app-safe-area-top, 0px)) 14px 9px; }
   .platform-header-button { min-height: 32px; padding: 6px 9px; font-size: 10px; }
   .platform-back-link { width: auto; overflow: visible; }
-  .platform-admin-identity { gap: 5px; font-size: 10px; }
+  .platform-admin-identity { max-width: min(52vw, 220px); gap: 5px; font-size: 10px; }
   .platform-admin-identity > span { max-width: none; overflow: visible; text-align: center; white-space: normal; }
   .platform-logout-button { justify-self: end; }
 }
