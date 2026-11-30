@@ -59,7 +59,7 @@ export default function PlatformAdmin() {
     if (refreshing) return;
     setRefreshing(true);
     setNotice("");
-    try { await loadData(); setNotice("数据已刷新"); }
+    try { await loadData(); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "刷新失败"); }
     finally { setRefreshing(false); }
   }
