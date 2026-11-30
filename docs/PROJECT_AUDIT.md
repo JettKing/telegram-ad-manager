@@ -82,3 +82,9 @@
 4. 最后做 staging、真实 Telegram/Cloudflare 验收与最终交付。
 
 此文档记录的是审计快照。任何外部运行/部署状态须附新的日期、commit 和可核实证据后更新。
+
+## 6. 2026-11-30 增量审计：订阅人工生命周期（代码完成，部署待执行）
+
+- 平台管理员 API 已增补订阅 current/all 列表，以及延长、改计划、暂停、恢复、取消的受限操作；所有修改强制填写操作原因，利用条件更新/`updated_at` 乐观并发检查，并将 subscription event 与 platform audit 和订阅修改置于同一 D1 batch。FREE 订阅拒绝取消，同计划变更及无效周期/状态拒绝；当前无新增 migration。
+- 平台管理员 SPA 已加入订阅列表、原因输入、按当前状态可用的按钮和二次确认；立即取消明确提示不代表退款。凭证预览状态文案同步修正。专项 Hono/SQLite 测试覆盖未认证和 workspace-only 会话拒绝、合法/非法动作、延长边界、计划变化、暂停/恢复/期末取消撤销、FREE 取消保护、并发冲突，以及事件或审计写入失败时回滚。
+- 本地门禁：25 个 Vitest 文件/152 项及 finance/member invitation/subscription 三套 SQLite/Hono 集成、typecheck、lint、build、migration continuity、Cloudflare configuration 与 diff 检查均通过。CI/production backend workflow 尚未触发；此代码未证明 Cloudflare D1 行为或真实用户流程。即使后续 Worker 部署成功，项目总体仍为 PARTIAL；真实 Telegram 登录、真实凭证传输/收款、pre-0009 baseline 和 staging compatibility 仍需单独验收。

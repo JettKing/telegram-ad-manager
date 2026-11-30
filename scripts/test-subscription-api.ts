@@ -392,10 +392,114 @@ async function testPlatformAdminApi() {
   f.database.close();
 }
 
+async function testPlatformSubscriptionLifecycle() {
+  const f = setup();
+  const { body: login } = await loginPlatformAdmin(f);
+  assert.equal(login.ok, true);
+  const headers = { Authorization: `Bearer ${login.data.session.token}`, "Content-Type": "application/json" };
+  const actionPath = "/api/v1/admin/subscriptions/subscription-1/lifecycle";
+  const postAction = (body: Record<string, unknown>, env = f.env) => app.request(actionPath, { method: "POST", headers, body: JSON.stringify(body) }, env);
+
+  assert.equal((await app.request("/api/v1/admin/subscriptions", {}, f.env)).status, 401);
+  const workspaceSession = await token(f, OWNER);
+  const workspaceDenied = await app.request(actionPath, { method: "POST", headers: { Authorization: `Bearer ${workspaceSession}`, "Content-Type": "application/json" }, body: JSON.stringify({ action: "pause", note: "workspace session" }) }, f.env);
+  assert.equal(workspaceDenied.status, 401);
+  const unauthenticatedAction = await app.request(actionPath, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "pause", note: "no session" }) }, f.env);
+  assert.equal(unauthenticatedAction.status, 401);
+  const invalidList = await app.request("/api/v1/admin/subscriptions?status=bad", { headers }, f.env);
+  assert.equal(invalidList.status, 400);
+  assert.equal((await responseData(invalidList)).error?.code, "INVALID_SUBSCRIPTION_QUEUE_STATUS");
+  const list = await app.request("/api/v1/admin/subscriptions?status=current&limit=200", { headers }, f.env);
+  assert.equal(list.status, 200);
+  const subscriptions = (await responseData(list)).data?.subscriptions as Array<{ subscriptionId: string; planCode: string }>;
+  assert.ok(subscriptions.some((subscription) => subscription.subscriptionId === "subscription-1" && subscription.planCode === "pro"));
+
+  const missingNote = await postAction({ action: "pause", note: "  " });
+  assert.equal(missingNote.status, 400);
+  const invalidDays = await postAction({ action: "extend", days: 0, note: "invalid" });
+  assert.equal(invalidDays.status, 400);
+  assert.equal((await responseData(invalidDays)).error?.code, "INVALID_SUBSCRIPTION_EXTENSION");
+  const samePlan = await postAction({ action: "change_plan", planCode: "pro", note: "same plan" });
+  assert.equal(samePlan.status, 400);
+  assert.equal((await responseData(samePlan)).error?.code, "SUBSCRIPTION_PLAN_UNCHANGED");
+  const badPlan = await postAction({ action: "change_plan", planCode: "unknown", note: "bad plan" });
+  assert.equal((await responseData(badPlan)).error?.code, "PLAN_NOT_FOUND");
+
+  const oldEnd = "2027-11-30T00:00:00.000Z";
+  const extended = await postAction({ action: "extend", days: 30, note: "goodwill extension" });
+  assert.equal(extended.status, 200);
+  const extendedData = (await responseData(extended)).data;
+  assert.equal(extendedData?.currentPeriodEnd, "2027-12-30T00:00:00.000Z");
+  assert.notEqual(extendedData?.currentPeriodEnd, oldEnd);
+  const changedPlan = await postAction({ action: "change_plan", planCode: "business", note: "approved upgrade" });
+  assert.equal(changedPlan.status, 200);
+  assert.equal((await responseData(changedPlan)).data?.planCode, "business");
+  const pause = await postAction({ action: "pause", note: "billing review" });
+  assert.equal(pause.status, 200);
+  assert.equal((await responseData(pause)).data?.status, "frozen");
+  const resume = await postAction({ action: "resume", note: "review resolved" });
+  assert.equal(resume.status, 200);
+  assert.equal((await responseData(resume)).data?.status, "active");
+
+  f.database.prepare("UPDATE workspace_subscriptions SET cancel_at_period_end = 1 WHERE id = 'subscription-1'").run();
+  const resumeScheduledCancellation = await postAction({ action: "resume", note: "retain account" });
+  assert.equal(resumeScheduledCancellation.status, 200);
+  assert.equal((f.database.prepare("SELECT cancel_at_period_end FROM workspace_subscriptions WHERE id = 'subscription-1'").get() as { cancel_at_period_end: number }).cancel_at_period_end, 0);
+  const cancel = await postAction({ action: "cancel", note: "customer account closure" });
+  assert.equal(cancel.status, 200);
+  assert.equal((await responseData(cancel)).data?.status, "cancelled");
+  const duplicateCancel = await postAction({ action: "cancel", note: "again" });
+  assert.equal(duplicateCancel.status, 400);
+  assert.equal((await responseData(duplicateCancel)).error?.code, "SUBSCRIPTION_CANNOT_CANCEL");
+  const all = await app.request("/api/v1/admin/subscriptions?status=all", { headers }, f.env);
+  const allRows = (await responseData(all)).data?.subscriptions as Array<{ subscriptionId: string; status: string }>;
+  assert.equal(allRows.find((row) => row.subscriptionId === "subscription-1")?.status, "cancelled");
+  const freeCancel = await app.request("/api/v1/admin/subscriptions/subscription-2/lifecycle", { method: "POST", headers, body: JSON.stringify({ action: "cancel", note: "free cancellation should be rejected" }) }, f.env);
+  assert.equal(freeCancel.status, 400);
+  assert.equal((await responseData(freeCancel)).error?.code, "FREE_SUBSCRIPTION_CANNOT_CANCEL");
+  assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE subscription_id = 'subscription-1'").get() as { count: number }).count, 6);
+  assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_platform_audit_events WHERE entity_id = 'subscription-1'").get() as { count: number }).count, 6);
+  f.database.close();
+}
+
+async function testSubscriptionLifecycleRollbackAndConcurrency() {
+  for (const failingTable of ["saas_subscription_events", "saas_platform_audit_events"]) {
+    const f = setup();
+    const { body: login } = await loginPlatformAdmin(f);
+    const headers = { Authorization: `Bearer ${login.data.session.token}`, "Content-Type": "application/json" };
+    f.database.exec(`CREATE TRIGGER fail_lifecycle_write BEFORE INSERT ON ${failingTable} BEGIN SELECT RAISE(ABORT, 'simulated ${failingTable} failure'); END;`);
+    const response = await app.request("/api/v1/admin/subscriptions/subscription-1/lifecycle", { method: "POST", headers, body: JSON.stringify({ action: "pause", note: "must roll back" }) }, f.env);
+    assert.equal(response.status, 503);
+    assert.equal((f.database.prepare("SELECT status FROM workspace_subscriptions WHERE id = 'subscription-1'").get() as { status: string }).status, "active");
+    assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE subscription_id = 'subscription-1'").get() as { count: number }).count, 0);
+    assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_platform_audit_events WHERE entity_id = 'subscription-1'").get() as { count: number }).count, 0);
+    f.database.close();
+  }
+
+  const f = setup();
+  const { body: login } = await loginPlatformAdmin(f);
+  const headers = { Authorization: `Bearer ${login.data.session.token}`, "Content-Type": "application/json" };
+  const racingDb = {
+    prepare: (sql: string) => f.db.prepare(sql),
+    async batch(statements: Parameters<NonNullable<D1Like["batch"]>>[0]) {
+      f.database.prepare("UPDATE workspace_subscriptions SET status = 'frozen', updated_at = ? WHERE id = 'subscription-1'").run("2026-11-30T00:00:01.000Z");
+      return f.db.batch!(statements);
+    },
+  } as unknown as D1Like;
+  const conflict = await app.request("/api/v1/admin/subscriptions/subscription-1/lifecycle", { method: "POST", headers, body: JSON.stringify({ action: "cancel", note: "stale update" }) }, { ...f.env, DB: racingDb });
+  assert.equal(conflict.status, 409);
+  assert.equal((await responseData(conflict)).error?.code, "SUBSCRIPTION_UPDATE_CONFLICT");
+  assert.equal((f.database.prepare("SELECT status FROM workspace_subscriptions WHERE id = 'subscription-1'").get() as { status: string }).status, "frozen");
+  assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_subscription_events WHERE subscription_id = 'subscription-1'").get() as { count: number }).count, 0);
+  f.database.close();
+}
+
 async function main() {
   await testProductionSubscriptionRoutes();
   await testCheckoutProofAuditFailureCompensation();
   await testPlatformAdminApi();
-  console.log("Subscription/API integration passed: production subscription routes and platform-admin APIs, idempotency, workspace scoping, allowlist isolation, user status audit, and session revocation.");
+  await testPlatformSubscriptionLifecycle();
+  await testSubscriptionLifecycleRollbackAndConcurrency();
+  console.log("Subscription/API integration passed: checkout/proof flows, platform-admin authentication and audit, lifecycle actions, concurrent conflict detection, and atomic event/audit rollback.");
 }
 main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });

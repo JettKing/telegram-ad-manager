@@ -521,6 +521,34 @@ app.get("/api/v1/subscription/history", requireAuth("workspace:read"), async (co
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
+app.get("/api/v1/admin/subscriptions", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
+  try {
+    const status = context.req.query("status") ?? "current";
+    if (status !== "current" && status !== "all") throw new BusinessValidationError("INVALID_SUBSCRIPTION_QUEUE_STATUS", "status 必须是 current 或 all");
+    const requested = Number(context.req.query("limit") ?? 100);
+    const subscriptions = await new ProductionSubscriptionRepository(env.DB).platformSubscriptions(status, Number.isFinite(requested) ? requested : 100);
+    return context.json(success({ subscriptions }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.post("/api/v1/admin/subscriptions/:subscriptionId/lifecycle", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
+  try {
+    const body = await context.req.json<Record<string, unknown>>();
+    if (typeof body.note !== "string") throw new BusinessValidationError("INVALID_SUBSCRIPTION_ADMIN_NOTE", "请填写人工操作原因");
+    let input: { action: "extend"; days: number } | { action: "change_plan"; planCode: string } | { action: "pause" | "resume" | "cancel" };
+    if (body.action === "extend" && Number.isSafeInteger(body.days)) input = { action: "extend", days: Number(body.days) };
+    else if (body.action === "change_plan" && typeof body.planCode === "string") input = { action: "change_plan", planCode: body.planCode };
+    else if (body.action === "pause" || body.action === "resume" || body.action === "cancel") input = { action: body.action };
+    else throw new BusinessValidationError("INVALID_SUBSCRIPTION_ADMIN_ACTION", "订阅管理操作或参数无效");
+    const result = await new ProductionSubscriptionRepository(env.DB).managePlatformSubscription(context.req.param("subscriptionId"), input, body.note, auth.telegramUserId);
+    return context.json(success(result, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
 app.get("/api/v1/admin/subscriptions/checkouts", requirePlatformAdmin(), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);

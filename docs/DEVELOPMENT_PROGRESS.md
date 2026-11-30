@@ -114,3 +114,10 @@
 - 添加共享命令清单（`/start`、`/app`、`/help`、`/channels`、`/orders`、`/media`、`/plan`、`/account`）、通过 Telegram `setMyCommands` 注册私聊菜单的安全脚本，以及覆盖命令集合/请求范围/失败 fail-closed 的测试。生产 backend workflow 在 Bot identity 核验后执行注册，不输出 token。
 - commit `a1181adf4b0f40aa886c75521f22bb16d1ee91c3` 已推送功能分支；全量门禁通过：25 个 Vitest 文件/152 项、finance/member invitation/subscription 三套 SQLite/Hono 集成脚本、typecheck、build、lint、db:check、Cloudflare config check 和 `git diff --check`。
 - backend run `46327201667` 成功：生产预迁移备份校验并上传 artifact `15336775299`；active migrations 无待应用项；Worker version `37313c37-d4e5-4131-b429-604510c71e4a`；Telegram Bot identity 核验成功，`setMyCommands` 返回成功并完成私聊菜单注册。无独立 Telegram 客户端真实用户验收，通知、媒体/相册及业务发布闭环仍未完成。
+
+### 2026-11-30 增量：平台管理员 SaaS 订阅人工生命周期（代码完成，部署待执行）
+
+- 新增独立平台管理员保护的当前/全部 SaaS 订阅列表和人工操作 API，支持延长 1–3650 天、变更为已启用计划、暂停、恢复（包括撤销期末取消）与立即取消。操作需要 1–500 字原因，订阅事件和平台审计与条件更新在同一 D1 batch；校验过期/无效状态、FREE 不可取消、同计划变更、计划/时长边界，并用原 `updated_at` 做乐观并发控制。
+- `/platform-admin` 加入筛选及操作面板；各动作须填原因，操作前二次确认，立即取消文案明确不等于退款。付款凭证行的旧“当前不可预览”提示已修正。UI 显示恢复按钮也覆盖已安排期末取消的 active 订阅。
+- 扩展 `scripts/test-subscription-api.ts`，覆盖管理员/工作区/未认证隔离、列表与非法筛选、延长、改计划、FREE 取消保护、暂停/恢复/解除期末取消、取消后状态、原因/天数/计划边界、并发冲突，以及事件表或平台审计写入失败时整批回滚。无新增 migration。
+- 本地全量门禁已通过：25 个 Vitest 文件/152 项、finance/member invitation/subscription 三套 SQLite/Hono 集成脚本、typecheck、lint、build、db:check（active production 0018–0024）、Cloudflare config check、`git diff --check`。其中 SQLite/Hono 是测试 fixture；生产发布、真实 Telegram 登录及 staging schema compatibility 尚未验收。

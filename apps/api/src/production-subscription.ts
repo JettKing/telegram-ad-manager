@@ -155,6 +155,98 @@ export class ProductionSubscriptionRepository {
       ${statusFilter} ORDER BY request.created_at DESC LIMIT ${boundedLimit}`);
   }
 
+  async platformSubscriptions(status: "current" | "all" = "current", limit = 100): Promise<Array<{ subscriptionId: string; tenantId: string; tenantName: string | null; workspaceId: string; workspaceName: string | null; planCode: string; planName: string; status: string; currentPeriodStart: string; currentPeriodEnd: string; cancelAtPeriodEnd: number; updatedAt: string }>> {
+    const boundedLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+    const filter = status === "current" ? "WHERE ws.status IN ('trialing', 'active', 'past_due', 'frozen')" : "";
+    return all(this.db, `SELECT ws.id AS subscriptionId, ws.tenant_id AS tenantId, tenant.name AS tenantName,
+        ws.workspace_id AS workspaceId, workspace.name AS workspaceName, plan.code AS planCode, plan.name AS planName,
+        ws.status, ws.current_period_start AS currentPeriodStart, ws.current_period_end AS currentPeriodEnd,
+        ws.cancel_at_period_end AS cancelAtPeriodEnd, ws.updated_at AS updatedAt
+      FROM workspace_subscriptions ws JOIN saas_subscription_plans plan ON plan.id = ws.plan_id
+      LEFT JOIN tenants tenant ON tenant.id = ws.tenant_id
+      LEFT JOIN workspaces workspace ON workspace.id = ws.workspace_id AND workspace.tenant_id = ws.tenant_id
+      ${filter} ORDER BY ws.updated_at DESC, ws.id LIMIT ${boundedLimit}`);
+  }
+
+  async managePlatformSubscription(
+    subscriptionId: string,
+    input: { action: "extend"; days: number } | { action: "change_plan"; planCode: string } | { action: "pause" | "resume" | "cancel" },
+    note: string,
+    adminTelegramId: string,
+    now = new Date(),
+  ): Promise<{ subscriptionId: string; action: string; status: string; planCode: string; currentPeriodEnd: string; duplicate: false }> {
+    const reason = note.trim();
+    if (!reason || reason.length > 500) throw new BusinessValidationError("INVALID_SUBSCRIPTION_ADMIN_NOTE", "请填写不超过 500 字的人工操作原因");
+    const current = await this.db.prepare(`SELECT ws.id, ws.tenant_id, ws.workspace_id, ws.plan_id, plan.code AS plan_code,
+        ws.status, ws.current_period_start, ws.current_period_end, ws.cancel_at_period_end, ws.updated_at
+      FROM workspace_subscriptions ws JOIN saas_subscription_plans plan ON plan.id = ws.plan_id WHERE ws.id = ? LIMIT 1`)
+      .bind(subscriptionId).first<{ id: string; tenant_id: string; workspace_id: string; plan_id: string; plan_code: string; status: string; current_period_start: string; current_period_end: string; cancel_at_period_end: number; updated_at: string }>();
+    if (!current) throw new BusinessValidationError("SUBSCRIPTION_NOT_FOUND", "订阅记录不存在");
+
+    let nextPlanId = current.plan_id;
+    let nextStatus = current.status;
+    let nextEnd = current.current_period_end;
+    let nextCancel = current.cancel_at_period_end;
+    let planCode = current.plan_code;
+    const timestamp = now.toISOString();
+    const liveStatuses = ["trialing", "active", "past_due", "frozen"];
+
+    if (input.action === "extend") {
+      if (!Number.isSafeInteger(input.days) || input.days < 1 || input.days > 3650) throw new BusinessValidationError("INVALID_SUBSCRIPTION_EXTENSION", "延长天数必须为 1 至 3650 的整数");
+      if (!liveStatuses.includes(current.status)) throw new BusinessValidationError("SUBSCRIPTION_NOT_CURRENT", "只能延长当前有效或冻结中的订阅");
+      const currentEnd = Date.parse(current.current_period_end);
+      if (!Number.isFinite(currentEnd)) throw new BusinessValidationError("SUBSCRIPTION_PERIOD_INVALID", "订阅周期结束时间无效");
+      nextEnd = new Date(Math.max(currentEnd, now.getTime()) + input.days * 86_400_000).toISOString();
+      nextCancel = 0;
+    } else if (input.action === "change_plan") {
+      if (!liveStatuses.includes(current.status)) throw new BusinessValidationError("SUBSCRIPTION_NOT_CURRENT", "只能调整当前有效或冻结中的订阅");
+      const plan = await this.db.prepare("SELECT id, code FROM saas_subscription_plans WHERE code = ? AND is_active = 1 LIMIT 1").bind(input.planCode.trim().toLowerCase()).first<{ id: string; code: string }>();
+      if (!plan) throw new BusinessValidationError("PLAN_NOT_FOUND", "目标订阅计划不存在或未启用");
+      if (plan.id === current.plan_id) throw new BusinessValidationError("SUBSCRIPTION_PLAN_UNCHANGED", "目标计划与当前计划相同，无需修改");
+      nextPlanId = plan.id;
+      planCode = plan.code;
+      nextCancel = 0;
+    } else if (input.action === "pause") {
+      if (!["trialing", "active", "past_due"].includes(current.status)) throw new BusinessValidationError("SUBSCRIPTION_CANNOT_PAUSE", "当前订阅状态不能暂停");
+      nextStatus = "frozen";
+      nextCancel = 0;
+    } else if (input.action === "resume") {
+      if (current.status === "frozen" || current.status === "past_due") {
+        if (Date.parse(current.current_period_end) <= now.getTime()) throw new BusinessValidationError("SUBSCRIPTION_PERIOD_EXPIRED", "订阅已到期，不能直接恢复；请先通过正式审核开通或续费");
+        nextStatus = "active";
+        nextCancel = 0;
+      } else if (current.status === "active" && current.cancel_at_period_end === 1) nextCancel = 0;
+      else throw new BusinessValidationError("SUBSCRIPTION_CANNOT_RESUME", "当前订阅无需恢复");
+    } else if (input.action === "cancel") {
+      if (!liveStatuses.includes(current.status)) throw new BusinessValidationError("SUBSCRIPTION_CANNOT_CANCEL", "当前订阅状态不能取消");
+      if (current.plan_code === "free") throw new BusinessValidationError("FREE_SUBSCRIPTION_CANNOT_CANCEL", "免费订阅不能取消；如需冻结工作空间，请使用暂停操作");
+      nextStatus = "cancelled";
+      nextCancel = 0;
+    }
+
+    const before = { planCode: current.plan_code, status: current.status, currentPeriodStart: current.current_period_start, currentPeriodEnd: current.current_period_end, cancelAtPeriodEnd: current.cancel_at_period_end };
+    const after = { action: input.action, planCode, status: nextStatus, currentPeriodStart: current.current_period_start, currentPeriodEnd: nextEnd, cancelAtPeriodEnd: nextCancel, note: reason };
+    const eventType = `admin_${input.action}`;
+    const auditAction = `subscription.admin_${input.action}`;
+    const eventId = crypto.randomUUID();
+    const auditId = crypto.randomUUID();
+    if (!this.db.batch) throw new Error("ATOMIC_SUBSCRIPTION_ADMIN_BATCH_UNAVAILABLE");
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE workspace_subscriptions SET plan_id = ?, status = ?, current_period_end = ?, cancel_at_period_end = ?, updated_at = ?
+        WHERE id = ? AND plan_id = ? AND status = ? AND current_period_start = ? AND current_period_end = ? AND cancel_at_period_end = ? AND updated_at = ?`)
+        .bind(nextPlanId, nextStatus, nextEnd, nextCancel, timestamp, current.id, current.plan_id, current.status, current.current_period_start, current.current_period_end, current.cancel_at_period_end, current.updated_at),
+      this.db.prepare(`INSERT INTO saas_subscription_events (id, subscription_id, tenant_id, workspace_id, event_type, before_json, after_json, actor_admin_id, created_at)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM workspace_subscriptions WHERE id = ? AND updated_at = ? AND plan_id = ? AND status = ? AND current_period_end = ? AND cancel_at_period_end = ?)`)
+        .bind(eventId, current.id, current.tenant_id, current.workspace_id, eventType, JSON.stringify(before), JSON.stringify(after), adminTelegramId, timestamp, current.id, timestamp, nextPlanId, nextStatus, nextEnd, nextCancel),
+      this.db.prepare(`INSERT INTO saas_platform_audit_events (id, actor_admin_id, actor_user_id, action, entity_type, entity_id, tenant_id, workspace_id, before_json, after_json, created_at)
+        SELECT ?, ?, NULL, ?, 'workspace_subscription', ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM saas_subscription_events WHERE id = ?) `)
+        .bind(auditId, adminTelegramId, auditAction, current.id, current.tenant_id, current.workspace_id, JSON.stringify(before), JSON.stringify(after), timestamp, eventId),
+    ]);
+    if ((results[0]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("SUBSCRIPTION_UPDATE_CONFLICT", "订阅状态已变化，请刷新后重试");
+    if ((results[1]?.meta?.changes ?? 0) !== 1 || (results[2]?.meta?.changes ?? 0) !== 1) throw new Error("SUBSCRIPTION_ADMIN_AUDIT_WRITE_FAILED");
+    return { subscriptionId: current.id, action: input.action, status: nextStatus, planCode, currentPeriodEnd: nextEnd, duplicate: false };
+  }
+
   async history(scope: Scope, limit = 50): Promise<Array<{ id: string; event_type: string; before_json: string | null; after_json: string | null; actor_user_id: string | null; actor_admin_id: string | null; created_at: string }>> {
     const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
     const [events, cancellations] = await Promise.all([

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Activity, ArrowLeft, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle } from "lucide-react";
-import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, logoutPlatformAdmin, setPlatformAdminUserStatus } from "./lib/api";
-import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest } from "./lib/api";
+import { Activity, ArrowLeft, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban } from "lucide-react";
+import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, getPlatformAdminSubscriptions, managePlatformAdminSubscription, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, logoutPlatformAdmin, setPlatformAdminUserStatus } from "./lib/api";
+import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest, PlatformSaasSubscription, PlatformSubscriptionAction } from "./lib/api";
 
 export default function PlatformAdmin() {
   const [auth, setAuth] = useState<PlatformAdminAuth | null>(null);
@@ -12,24 +12,30 @@ export default function PlatformAdmin() {
   const [checkoutRequests, setCheckoutRequests] = useState<PlatformCheckoutRequest[]>([]);
   const [checkoutFilter, setCheckoutFilter] = useState<"pending" | "all">("pending");
   const [checkoutNotes, setCheckoutNotes] = useState<Record<string, string>>({});
+  const [subscriptions, setSubscriptions] = useState<PlatformSaasSubscription[]>([]);
+  const [subscriptionFilter, setSubscriptionFilter] = useState<"current" | "all">("current");
+  const [subscriptionNotes, setSubscriptionNotes] = useState<Record<string, string>>({});
+  const [subscriptionPlans, setSubscriptionPlans] = useState<Record<string, string>>({});
   const [userQuery, setUserQuery] = useState("");
   const [workspaceQuery, setWorkspaceQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyUser, setBusyUser] = useState<string | null>(null);
   const [busyCheckout, setBusyCheckout] = useState<string | null>(null);
+  const [busySubscription, setBusySubscription] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  async function loadData(userSearch = userQuery, workspaceSearch = workspaceQuery, checkoutStatus = checkoutFilter) {
+  async function loadData(userSearch = userQuery, workspaceSearch = workspaceQuery, checkoutStatus = checkoutFilter, subscriptionsStatus = subscriptionFilter) {
     setError("");
-    const [summary, userList, workspaceList, audit, checkoutQueue] = await Promise.all([
-      getPlatformAdminOverview(), getPlatformAdminUsers(userSearch), getPlatformAdminWorkspaces(workspaceSearch), getPlatformAdminAudit(100), getPlatformAdminCheckoutRequests(checkoutStatus, 100),
+    const [summary, userList, workspaceList, audit, checkoutQueue, subscriptionQueue] = await Promise.all([
+      getPlatformAdminOverview(), getPlatformAdminUsers(userSearch), getPlatformAdminWorkspaces(workspaceSearch), getPlatformAdminAudit(100), getPlatformAdminCheckoutRequests(checkoutStatus, 100), getPlatformAdminSubscriptions(subscriptionsStatus, 200),
     ]);
     setOverview(summary);
     setUsers(userList.users);
     setWorkspaces(workspaceList.workspaces);
     setEvents(audit.events);
     setCheckoutRequests(checkoutQueue.requests);
+    setSubscriptions(subscriptionQueue.subscriptions);
   }
 
   useEffect(() => {
@@ -98,6 +104,24 @@ export default function PlatformAdmin() {
     catch (reason) { setError(reason instanceof ApiError ? `[${reason.code}] ${reason.message}` : reason instanceof Error ? reason.message : "付款凭证预览失败"); }
   }
 
+  async function manageSubscription(subscription: PlatformSaasSubscription, action: PlatformSubscriptionAction) {
+    const note = (subscriptionNotes[subscription.subscriptionId] ?? "").trim();
+    if (!note) { setError("请填写订阅人工操作原因；该原因将进入订阅事件和平台审计。"); return; }
+    const actionLabel = action.action === "extend" ? `延长 ${action.days} 天` : action.action === "change_plan" ? `调整为 ${action.planCode.toUpperCase()} 计划` : action.action === "pause" ? "暂停订阅并冻结权益" : action.action === "resume" ? "恢复订阅" : "立即取消订阅";
+    const prompt = action.action === "cancel"
+      ? `确认立即取消 ${subscription.workspaceName ?? subscription.workspaceId} 的 ${subscription.planCode.toUpperCase()} 订阅？这不是退款，已收费用不会自动退回。`
+      : `确认${actionLabel}：${subscription.workspaceName ?? subscription.workspaceId}（${subscription.planCode.toUpperCase()}）？`;
+    if (!window.confirm(prompt)) return;
+    setBusySubscription(subscription.subscriptionId); setError(""); setNotice("");
+    try {
+      await managePlatformAdminSubscription(subscription.subscriptionId, action, note);
+      await loadData(userQuery, workspaceQuery, checkoutFilter, subscriptionFilter);
+      setSubscriptionNotes((current) => ({ ...current, [subscription.subscriptionId]: "" }));
+      setNotice(`订阅人工操作已完成：${actionLabel}；已写入订阅事件与平台审计。`);
+    } catch (reason) { setError(reason instanceof ApiError ? `[${reason.code}] ${reason.message}` : reason instanceof Error ? reason.message : "订阅人工操作失败"); }
+    finally { setBusySubscription(null); }
+  }
+
   if (loading) return <div className="platform-admin-state"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
   return <div className="platform-admin-shell">
     <header className="platform-admin-header">
@@ -106,8 +130,8 @@ export default function PlatformAdmin() {
       <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth?.admin.displayName ?? "未认证"}</span><button className="secondary-button small" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}>退出</button></div>
     </header>
     <main className="platform-admin-content">
-      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN · LIMITED SCOPE</div><h2>平台管理基础视图</h2><p>当前提供全局基础指标、用户/工作空间搜索、操作审计、用户停用/恢复、SaaS 订阅人工审核队列及受控凭证预览。后台仍未覆盖完整订阅生命周期管理、系统错误/API 日志和系统运维状态。服务端仅依据 Telegram initData 与独立管理员白名单签发短期会话；本认证不创建或依赖任何工作空间成员身份。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
-      <div className="platform-limit-note" role="note"><strong>人工核账边界：</strong>用户可为待审申请上传付款凭证，管理员只可通过独立管理员会话私有预览。凭证不能证明资金已到账；批准前仍必须通过系统外方式核实，批准会激活订阅并写入 SaaS 收入账本。系统不处理真实支付。系统错误/API 日志、队列/Cron/R2 监控与完整订阅生命周期管理仍未交付。</div>
+      <section className="platform-admin-intro"><div><div className="platform-kicker">PLATFORM ADMIN · LIMITED SCOPE</div><h2>平台管理基础视图</h2><p>当前提供全局基础指标、用户/工作空间搜索、操作审计、用户停用/恢复、SaaS 订阅人工审核、受控凭证预览及订阅生命周期人工管理。系统错误/API 日志和系统运维状态仍未覆盖。服务端仅依据 Telegram initData 与独立管理员白名单签发短期会话；本认证不创建或依赖任何工作空间成员身份。</p></div><button className="secondary-button" onClick={() => void refresh()}><RefreshCw size={15} />刷新数据</button></section>
+      <div className="platform-limit-note" role="note"><strong>人工核账边界：</strong>用户可为待审申请上传付款凭证，管理员只可通过独立管理员会话私有预览。凭证不能证明资金已到账；批准前仍必须通过系统外方式核实，批准会激活订阅并写入 SaaS 收入账本。系统不处理真实支付。暂停、恢复、延长、改计划及取消会记录订阅事件和平台审计；系统错误/API 日志及队列/Cron/R2 监控仍未交付。</div>
       {error && <div className="error-banner" role="alert">{error}</div>}
       {notice && <div className="platform-notice" role="status">{notice}</div>}
       {overview && <section className="platform-metrics">
@@ -120,10 +144,32 @@ export default function PlatformAdmin() {
         <PanelHeading icon={CreditCard} title="订阅付款申请审核" detail={`${checkoutRequests.length} 条结果`} />
         <div className="platform-checkout-toolbar"><label>申请状态<select aria-label="筛选订阅申请状态" value={checkoutFilter} onChange={(event) => { const status = event.target.value as "pending" | "all"; setCheckoutFilter(status); void loadData(userQuery, workspaceQuery, status).catch((reason) => setError(reason instanceof Error ? reason.message : "申请队列加载失败")); }}><option value="pending">待审核</option><option value="all">全部申请</option></select></label><span>仅通过系统外核账后批准</span></div>
         {checkoutRequests.length ? <div className="platform-checkout-list">{checkoutRequests.map((request) => <article className="platform-checkout-item" key={request.requestId}>
-          <div className="platform-checkout-head"><div className="platform-row-copy"><strong>{request.planName} · {formatMinor(request.amountMinor, request.currency)}</strong><span>{request.workspaceName ?? request.workspaceId} · {request.tenantName ?? request.tenantId}</span><small>{request.billingPeriod === "yearly" ? "年付" : request.billingPeriod === "lifetime" ? "终身" : "月付"} · 申请人：{request.requesterDisplayName ?? "未知用户"}{request.requesterTelegramUserId ? `（Telegram ID ${request.requesterTelegramUserId}）` : ""} · {formatDate(request.createdAt)}</small><small>付款参考：{request.paymentReference ?? "未提交"} · 凭证记录：{request.hasProof ? "有（当前不可预览）" : "无"}</small>{request.reviewNote && <small>审核备注：{request.reviewNote}</small>}</div><span className={`platform-status ${request.status === "pending" ? "pending" : request.status}`}>{checkoutStatusLabel(request.status)}</span></div>
+          <div className="platform-checkout-head"><div className="platform-row-copy"><strong>{request.planName} · {formatMinor(request.amountMinor, request.currency)}</strong><span>{request.workspaceName ?? request.workspaceId} · {request.tenantName ?? request.tenantId}</span><small>{request.billingPeriod === "yearly" ? "年付" : request.billingPeriod === "lifetime" ? "终身" : "月付"} · 申请人：{request.requesterDisplayName ?? "未知用户"}{request.requesterTelegramUserId ? `（Telegram ID ${request.requesterTelegramUserId}）` : ""} · {formatDate(request.createdAt)}</small><small>付款参考：{request.paymentReference ?? "未提交"} · 凭证记录：{request.hasProof ? "已提交（仅平台管理员可预览）" : "无"}</small>{request.reviewNote && <small>审核备注：{request.reviewNote}</small>}</div><span className={`platform-status ${request.status === "pending" ? "pending" : request.status}`}>{checkoutStatusLabel(request.status)}</span></div>
           {request.hasProof === 1 && <div className="platform-review-actions"><button className="secondary-button small" onClick={() => void previewCheckoutProof(request)}><Eye size={14} />查看付款凭证</button></div>}
           {request.status === "pending" && <><textarea className="platform-checkout-note" aria-label={`审核备注 ${request.requestId}`} value={checkoutNotes[request.requestId] ?? ""} onChange={(event) => setCheckoutNotes((current) => ({ ...current, [request.requestId]: event.target.value }))} maxLength={500} placeholder="必填：记录系统外到账核验依据，或驳回原因（最多 500 字）" /><div className="platform-review-actions"><button className="secondary-button small platform-reject-button" disabled={busyCheckout !== null} onClick={() => void reviewCheckout(request, "rejected")}><XCircle size={14} />驳回</button><button className="secondary-button small platform-approve-button" disabled={busyCheckout !== null} onClick={() => void reviewCheckout(request, "approved")}><CheckCircle2 size={14} />核实到账并开通</button></div></>}
         </article>)}</div> : <Empty text={checkoutFilter === "pending" ? "当前没有待审核的订阅申请。" : "没有订阅申请记录。"} />}
+      </section>
+      <section className="panel platform-panel platform-checkout-panel">
+        <PanelHeading icon={CalendarPlus} title="订阅生命周期管理" detail={`${subscriptions.length} 条结果`} />
+        <div className="platform-checkout-toolbar"><label>订阅范围<select aria-label="筛选订阅范围" value={subscriptionFilter} onChange={(event) => { const status = event.target.value as "current" | "all"; setSubscriptionFilter(status); void loadData(userQuery, workspaceQuery, checkoutFilter, status).catch((reason) => setError(reason instanceof Error ? reason.message : "订阅列表加载失败")); }}><option value="current">当前订阅</option><option value="all">全部订阅</option></select></label><span>每项操作均需填写原因并写入审计</span></div>
+        {subscriptions.length ? <div className="platform-checkout-list">{subscriptions.map((subscription) => {
+          const status = subscription.status.toLowerCase();
+          const canPause = ["active", "trialing", "past_due"].includes(status);
+          const canResume = ["paused", "frozen", "past_due"].includes(status) || (status === "active" && subscription.cancelAtPeriodEnd === 1);
+          const busy = busySubscription !== null;
+          return <article className="platform-checkout-item" key={subscription.subscriptionId}>
+            <div className="platform-checkout-head"><div className="platform-row-copy"><strong>{subscription.planName} · {subscription.planCode.toUpperCase()}</strong><span>{subscription.workspaceName ?? subscription.workspaceId} · {subscription.tenantName ?? subscription.tenantId}</span><small>状态：{status} · 周期结束：{formatDate(subscription.currentPeriodEnd)}{subscription.cancelAtPeriodEnd ? " · 期末取消" : ""}</small></div><span className={`platform-status ${status}`}>{status}</span></div>
+            <textarea className="platform-checkout-note" aria-label={`订阅操作原因 ${subscription.subscriptionId}`} value={subscriptionNotes[subscription.subscriptionId] ?? ""} onChange={(event) => setSubscriptionNotes((current) => ({ ...current, [subscription.subscriptionId]: event.target.value }))} maxLength={500} placeholder="必填：人工操作原因（最多 500 字）" />
+            <div className="platform-review-actions">
+              <button className="secondary-button small" disabled={busy} onClick={() => void manageSubscription(subscription, { action: "extend", days: 30 })}><CalendarPlus size={14} />延长 30 天</button>
+              <label>改为<select aria-label={`订阅计划 ${subscription.subscriptionId}`} value={subscriptionPlans[subscription.subscriptionId] ?? "pro"} onChange={(event) => setSubscriptionPlans((current) => ({ ...current, [subscription.subscriptionId]: event.target.value }))}><option value="free">FREE</option><option value="pro">PRO</option><option value="business">BUSINESS</option></select></label>
+              <button className="secondary-button small" disabled={busy} onClick={() => void manageSubscription(subscription, { action: "change_plan", planCode: subscriptionPlans[subscription.subscriptionId] ?? "pro" })}>应用计划</button>
+              {canPause && <button className="secondary-button small" disabled={busy} onClick={() => void manageSubscription(subscription, { action: "pause" })}><Pause size={14} />暂停</button>}
+              {canResume && <button className="secondary-button small" disabled={busy} onClick={() => void manageSubscription(subscription, { action: "resume" })}><Play size={14} />恢复</button>}
+              {status !== "cancelled" && status !== "canceled" && <button className="secondary-button small platform-reject-button" disabled={busy} onClick={() => void manageSubscription(subscription, { action: "cancel" })}><Ban size={14} />立即取消</button>}
+            </div>
+          </article>;
+        })}</div> : <Empty text={subscriptionFilter === "current" ? "当前没有可管理的订阅。" : "没有订阅记录。"} />}
       </section>
       <section className="platform-admin-grid">
         <article className="panel platform-panel">
