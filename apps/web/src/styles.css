@@ -634,6 +634,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .platform-mobile-tab small { background: #edf0f5; color: #6d7889; }
 .platform-mobile-tab.active { border-color: rgba(8,124,255,.16); background: var(--blue-soft); color: var(--blue-deep); box-shadow: none; }
 .platform-mobile-tab.active svg { color: var(--blue); }
+.platform-admin-intro > .toolbar-action-button { border-color: var(--line-strong); background: rgba(255,255,255,.84); color: #43536c; }
 
 @media (max-width: 560px) {
   .platform-admin-shell { background: var(--canvas); }
