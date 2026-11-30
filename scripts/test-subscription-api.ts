@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import type { D1Like } from "@tg-ad-manager/telegram";
 import { app } from "../apps/api/src/app.js";
 import { issueProductionPlatformSession } from "../apps/api/src/production-identity.js";
+import { ProductionSubscriptionRepository } from "../apps/api/src/production-subscription.js";
 import { issuePlatformAdminSession, readPlatformAdminSession } from "../apps/api/src/platform-admin-auth.js";
 import type { ProvisionedIdentity } from "../apps/api/src/identity.js";
 
@@ -394,6 +395,9 @@ async function testPlatformAdminApi() {
 
 async function testPlatformSubscriptionLifecycle() {
   const f = setup();
+  const subscriptionRepository = new ProductionSubscriptionRepository(f.db);
+  const scope = { tenantId: OWNER.tenantId, workspaceId: OWNER.workspaceId };
+  const entitlementKey = "max_members" as const;
   const { body: login } = await loginPlatformAdmin(f);
   assert.equal(login.ok, true);
   const headers = { Authorization: `Bearer ${login.data.session.token}`, "Content-Type": "application/json" };
@@ -413,6 +417,9 @@ async function testPlatformSubscriptionLifecycle() {
   assert.equal(list.status, 200);
   const subscriptions = (await responseData(list)).data?.subscriptions as Array<{ subscriptionId: string; planCode: string }>;
   assert.ok(subscriptions.some((subscription) => subscription.subscriptionId === "subscription-1" && subscription.planCode === "pro"));
+  assert.ok((await subscriptionRepository.resourceLimit(scope, entitlementKey, new Date(NOW))) !== null);
+  await subscriptionRepository.assertEntitlementAvailable(scope, entitlementKey, 1, new Date(NOW));
+  await subscriptionRepository.assertResourceLimit(scope, entitlementKey, 0, new Date(NOW));
 
   const missingNote = await postAction({ action: "pause", note: "  " });
   assert.equal(missingNote.status, 400);
@@ -437,9 +444,21 @@ async function testPlatformSubscriptionLifecycle() {
   const pause = await postAction({ action: "pause", note: "billing review" });
   assert.equal(pause.status, 200);
   assert.equal((await responseData(pause)).data?.status, "frozen");
+  const pausedOrder = await app.request("/api/v1/orders", { method: "POST", headers: { Authorization: `Bearer ${await token(f, OWNER)}`, "Content-Type": "application/json" }, body: JSON.stringify({ customerId: "customer-1", channelId: "channel-1", packageId: "package-1", content: { text: "must be blocked while frozen" } }) }, f.env);
+  assert.equal((await responseData(pausedOrder)).error?.code, "SUBSCRIPTION_FROZEN");
+  await assert.rejects(() => subscriptionRepository.assertEntitlementAvailable(scope, entitlementKey, 1, new Date(NOW)), { code: "SUBSCRIPTION_FROZEN" });
+  await assert.rejects(() => subscriptionRepository.recordEntitlementUsage(scope, entitlementKey, "frozen-lifecycle-usage", 1, new Date(NOW)), { code: "SUBSCRIPTION_FROZEN" });
+  await assert.rejects(() => subscriptionRepository.assertResourceLimit(scope, entitlementKey, 0, new Date(NOW)), { code: "SUBSCRIPTION_FROZEN" });
+  await assert.rejects(() => subscriptionRepository.resourceLimit(scope, entitlementKey, new Date(NOW)), { code: "SUBSCRIPTION_FROZEN" });
+  assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM workspace_subscription_usage_events WHERE event_key = 'frozen-lifecycle-usage'").get() as { count: number }).count, 0);
   const resume = await postAction({ action: "resume", note: "review resolved" });
   assert.equal(resume.status, 200);
   assert.equal((await responseData(resume)).data?.status, "active");
+  await subscriptionRepository.assertEntitlementAvailable(scope, entitlementKey, 1, new Date(NOW));
+  await subscriptionRepository.assertResourceLimit(scope, entitlementKey, 0, new Date(NOW));
+  assert.ok((await subscriptionRepository.resourceLimit(scope, entitlementKey, new Date(NOW))) !== null);
+  await subscriptionRepository.recordEntitlementUsage(scope, entitlementKey, "resumed-lifecycle-usage", 1, new Date(NOW));
+  assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM workspace_subscription_usage_events WHERE event_key = 'resumed-lifecycle-usage'").get() as { count: number }).count, 1);
 
   f.database.prepare("UPDATE workspace_subscriptions SET cancel_at_period_end = 1 WHERE id = 'subscription-1'").run();
   const resumeScheduledCancellation = await postAction({ action: "resume", note: "retain account" });

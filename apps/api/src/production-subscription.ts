@@ -62,6 +62,12 @@ export class ProductionSubscriptionRepository {
     return result;
   }
 
+  private assertNotFrozen(subscription: SubscriptionRow): void {
+    if (subscription.status === "frozen") {
+      throw new BusinessValidationError("SUBSCRIPTION_FROZEN", "当前工作空间订阅已暂停，无法使用订阅权益；请联系平台管理员恢复");
+    }
+  }
+
   async overview(scope: Scope, now = new Date()): Promise<{ subscription: SubscriptionRow; plans: Awaited<ReturnType<ProductionSubscriptionRepository["listPlans"]>>; periodKey: string; entitlements: Array<EntitlementRow & { usedValue: number }> }> {
     const subscription = await this.ensureFreeSubscription(scope, now);
     const plans = await this.listPlans();
@@ -407,6 +413,7 @@ export class ProductionSubscriptionRepository {
   async assertEntitlementAvailable(scope: Scope, key: EntitlementKey, amount = 1, now = new Date()): Promise<{ allowed: true; limit: number | null; used: number }> {
     if (!Number.isSafeInteger(amount) || amount <= 0) throw new BusinessValidationError("INVALID_ENTITLEMENT_USAGE", "权益用量参数必须是正整数");
     const subscription = await this.ensureFreeSubscription(scope, now);
+    this.assertNotFrozen(subscription);
     const entitlement = await this.db.prepare("SELECT limit_value, enabled FROM saas_plan_entitlements WHERE plan_id = ? AND entitlement_key = ? LIMIT 1").bind(subscription.plan_id, key).first<{ limit_value: number | null; enabled: number }>();
     if (!entitlement?.enabled) throw new BusinessValidationError("ENTITLEMENT_DISABLED", "当前订阅未启用该功能");
     const period = entitlementPeriod(key, now);
@@ -420,6 +427,7 @@ export class ProductionSubscriptionRepository {
     if (!eventKey.trim()) throw new BusinessValidationError("INVALID_ENTITLEMENT_EVENT", "权益用量事件标识不能为空");
     if (!Number.isSafeInteger(amount) || amount <= 0) throw new BusinessValidationError("INVALID_ENTITLEMENT_USAGE", "权益用量必须是正整数");
     const subscription = await this.ensureFreeSubscription(scope, now);
+    this.assertNotFrozen(subscription);
     const entitlement = await this.db.prepare("SELECT limit_value, enabled FROM saas_plan_entitlements WHERE plan_id = ? AND entitlement_key = ? LIMIT 1").bind(subscription.plan_id, key).first<{ limit_value: number | null; enabled: number }>();
     if (!entitlement?.enabled) throw new BusinessValidationError("ENTITLEMENT_DISABLED", "当前订阅未启用该功能");
     if (entitlement.limit_value === null) return { allowed: true, limit: null, used: 0 };
@@ -442,6 +450,7 @@ export class ProductionSubscriptionRepository {
   async assertResourceLimit(scope: Scope, key: EntitlementKey, currentCount: number, now = new Date()): Promise<void> {
     if (!Number.isSafeInteger(currentCount) || currentCount < 0) throw new BusinessValidationError("INVALID_RESOURCE_USAGE", "资源用量参数不合法");
     const subscription = await this.ensureFreeSubscription(scope, now);
+    this.assertNotFrozen(subscription);
     const entitlement = await this.db.prepare("SELECT limit_value, enabled FROM saas_plan_entitlements WHERE plan_id = ? AND entitlement_key = ? LIMIT 1").bind(subscription.plan_id, key).first<{ limit_value: number | null; enabled: number }>();
     if (!entitlement?.enabled) throw new BusinessValidationError("ENTITLEMENT_DISABLED", "当前订阅未启用该功能");
     if (entitlement.limit_value !== null && currentCount >= entitlement.limit_value) throw new BusinessValidationError("ENTITLEMENT_LIMIT_REACHED", `已达到 ${key} 的订阅额度`);
@@ -449,6 +458,7 @@ export class ProductionSubscriptionRepository {
 
   async resourceLimit(scope: Scope, key: EntitlementKey, now = new Date()): Promise<number | null> {
     const subscription = await this.ensureFreeSubscription(scope, now);
+    this.assertNotFrozen(subscription);
     const entitlement = await this.db.prepare("SELECT limit_value, enabled FROM saas_plan_entitlements WHERE plan_id = ? AND entitlement_key = ? LIMIT 1").bind(subscription.plan_id, key).first<{ limit_value: number | null; enabled: number }>();
     if (!entitlement?.enabled) throw new BusinessValidationError("ENTITLEMENT_DISABLED", "当前订阅未启用该功能");
     return entitlement.limit_value;
