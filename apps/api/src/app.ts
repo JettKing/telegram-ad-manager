@@ -1010,9 +1010,9 @@ app.post("/api/v1/orders/:orderId/schedules", requireAuth("publish:write"), asyn
   const env = runtimeEnv(context.env); const auth = context.get("auth");
   if (!env.DB || !auth) return context.json(failure("SCHEDULE_NOT_CONFIGURED", "排期数据库上下文尚未配置", requestId(context)), 503);
   try {
-    const raw = await context.req.json();
+    const raw = await context.req.json() as Record<string, unknown>;
     const result = productionContract(env)
-      ? await new ProductionPublishRepository(env.DB).createSchedule({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, context.req.param("orderId"), parseProductionScheduleInput(raw), new Date().toISOString())
+      ? await new ProductionPublishRepository(env.DB).createSchedule({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, context.req.param("orderId"), parseProductionScheduleInput({ ...raw, idempotencyKey: context.req.header("Idempotency-Key") ?? raw.idempotencyKey }), new Date().toISOString())
       : await new D1PublishRepository(env.DB).createSchedule({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId, context.req.param("orderId"), parseScheduleInput(raw), new Date().toISOString());
     if (productionContract(env)) await enqueueCustomerNotification(env.DB, { tenantId: auth.tenantId, workspaceId: auth.workspaceId, orderId: context.req.param("orderId"), event: "schedule_confirmed", objectId: result.taskId, now: new Date().toISOString() }); return context.json(success({ ...result, status: "queued" }, requestId(context)), 201);
   } catch (error) { return businessError(context, error, requestId(context)); }

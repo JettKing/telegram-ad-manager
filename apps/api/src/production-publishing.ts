@@ -10,6 +10,7 @@ export interface ProductionScheduleInput {
   startAt: string;
   endAt: string;
   timezone: string;
+  idempotencyKey?: string;
   repeatUntil?: string;
   intervalMinutes?: number;
   occurrenceLimit?: number;
@@ -119,6 +120,7 @@ export function parseProductionScheduleInput(value: unknown, now = new Date()): 
   if (!Number.isFinite(startTime) || startTime < now.getTime() - 60_000) throw new BusinessValidationError("INVALID_START_AT", "生产排期 startAt 必须是有效且未过期的时间");
   if (!Number.isFinite(endTime) || endTime <= startTime) throw new BusinessValidationError("INVALID_END_AT", "生产排期 endAt 必须晚于 startAt");
   const timezone = typeof input?.timezone === "string" && input.timezone.trim() ? input.timezone.trim() : "Asia/Shanghai";
+  const idempotencyKey = input?.idempotencyKey === undefined ? undefined : text(input.idempotencyKey, "idempotency_key", 120);
   const intervalMinutes = input?.intervalMinutes === undefined ? 0 : Number(input.intervalMinutes);
   if (!Number.isInteger(intervalMinutes) || intervalMinutes < 0) throw new BusinessValidationError("INVALID_INTERVAL_MINUTES", "intervalMinutes 必须是非负整数");
   const occurrenceLimit = input?.occurrenceLimit === undefined ? undefined : Number(input.occurrenceLimit);
@@ -126,7 +128,7 @@ export function parseProductionScheduleInput(value: unknown, now = new Date()): 
   if (input?.repeatUntil !== undefined || occurrenceLimit !== undefined || intervalMinutes > 0) throw new BusinessValidationError("UNSUPPORTED_REPEAT_SCHEDULE", "当前生产发布队列只支持单次排期；重复规则尚未实现实例展开");
   const repeatUntil = input?.repeatUntil === undefined ? undefined : text(input.repeatUntil, "repeatUntil");
   if (repeatUntil && (!Number.isFinite(Date.parse(repeatUntil)) || Date.parse(repeatUntil) < endTime)) throw new BusinessValidationError("INVALID_REPEAT_UNTIL", "repeatUntil 必须晚于 endAt");
-  return { scheduleType, startAt: new Date(startTime).toISOString(), endAt: new Date(endTime).toISOString(), timezone, repeatUntil: repeatUntil ? new Date(Date.parse(repeatUntil)).toISOString() : undefined, intervalMinutes, occurrenceLimit };
+  return { scheduleType, startAt: new Date(startTime).toISOString(), endAt: new Date(endTime).toISOString(), timezone, idempotencyKey, repeatUntil: repeatUntil ? new Date(Date.parse(repeatUntil)).toISOString() : undefined, intervalMinutes, occurrenceLimit };
 }
 
 async function all<T>(db: D1Like, query: string, ...values: unknown[]): Promise<T[]> {
@@ -152,8 +154,20 @@ export class ProductionPublishRepository {
     return order;
   }
 
+  private async findIdempotentSchedule(scope: { tenantId: string; workspaceId: string }, orderId: string, idempotencyKey: string): Promise<{ scheduleId: string; taskId: string; idempotencyKey: string } | null> {
+    const schedule = await this.db.prepare("SELECT id, order_id FROM ad_schedules WHERE tenant_id = ? AND workspace_id = ? AND idempotency_key = ? LIMIT 1").bind(scope.tenantId, scope.workspaceId, idempotencyKey).first<{ id: string; order_id: string }>();
+    if (!schedule) return null;
+    if (schedule.order_id !== orderId) throw new BusinessValidationError("IDEMPOTENCY_KEY_REUSED", "排期幂等键已经被其他订单使用");
+    const task = await this.db.prepare("SELECT id FROM publish_tasks WHERE tenant_id = ? AND workspace_id = ? AND schedule_id = ? AND idempotency_key = ? LIMIT 1").bind(scope.tenantId, scope.workspaceId, schedule.id, idempotencyKey).first<{ id: string }>();
+    if (!task) throw new BusinessValidationError("SCHEDULE_IDEMPOTENCY_INCONSISTENT", "排期已存在但发布任务缺失，请人工核对后再重试");
+    return { scheduleId: schedule.id, taskId: task.id, idempotencyKey };
+  }
+
   async createSchedule(scope: { tenantId: string; workspaceId: string }, orderId: string, input: ProductionScheduleInput, now: string): Promise<{ scheduleId: string; taskId: string; idempotencyKey: string }> {
     if (input.scheduleType !== "once" || input.repeatUntil !== undefined || input.occurrenceLimit !== undefined || (input.intervalMinutes ?? 0) !== 0) throw new BusinessValidationError("UNSUPPORTED_REPEAT_SCHEDULE", "当前生产发布队列只支持单次排期；重复规则尚未实现实例展开");
+    const idempotencyKey = input.idempotencyKey ?? `schedule:${orderId}:${input.startAt}`;
+    const existing = await this.findIdempotentSchedule(scope, orderId, idempotencyKey);
+    if (existing) return existing;
     const order = await this.getOrder(scope, orderId);
     if (order.status !== "approved") throw new BusinessValidationError("ORDER_NOT_APPROVED", "只有 approved 订单可以进入生产排期");
     const channel = await this.db.prepare(`SELECT c.id FROM telegram_channels c JOIN telegram_channel_permissions p ON p.channel_id = c.id AND p.tenant_id = c.tenant_id
@@ -161,12 +175,23 @@ export class ProductionPublishRepository {
     if (!channel) throw new BusinessValidationError("CHANNEL_NOT_READY", "生产频道不存在或未同时授予 can_post_messages 与 can_delete_messages 权限");
     const scheduleId = crypto.randomUUID();
     const taskId = crypto.randomUUID();
-    const idempotencyKey = `schedule:${orderId}:${input.startAt}`;
-    await this.db.prepare(`INSERT INTO ad_schedules (id, tenant_id, workspace_id, order_id, channel_id, schedule_type, timezone, start_at, end_at, status, idempotency_key, created_at, updated_at, repeat_until, interval_minutes, occurrence_limit, delay_seconds)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?, 0)`).bind(scheduleId, scope.tenantId, scope.workspaceId, orderId, order.channel_id, input.scheduleType, input.timezone, input.startAt, input.endAt, idempotencyKey, now, now, input.repeatUntil ?? null, input.intervalMinutes ?? 0, input.occurrenceLimit ?? null).run();
-    await this.db.prepare(`INSERT INTO publish_tasks (id, tenant_id, workspace_id, order_id, schedule_id, channel_id, status, attempts, max_attempts, available_at, idempotency_key, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'queued', 0, 5, ?, ?, ?, ?)`).bind(taskId, scope.tenantId, scope.workspaceId, orderId, scheduleId, order.channel_id, input.startAt, idempotencyKey, now, now).run();
-    await this.db.prepare("UPDATE ad_orders SET status = 'scheduled', scheduled_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'approved'").bind(input.startAt, now, orderId, scope.tenantId, scope.workspaceId).run();
+    if (!this.db.batch) throw new BusinessValidationError("ATOMIC_SCHEDULE_BATCH_UNAVAILABLE", "D1 不支持原子排期创建，未创建任何排期数据");
+    try {
+      const results = await this.db.batch([
+        this.db.prepare(`INSERT INTO ad_schedules (id, tenant_id, workspace_id, order_id, channel_id, schedule_type, timezone, start_at, end_at, status, idempotency_key, created_at, updated_at, repeat_until, interval_minutes, occurrence_limit, delay_seconds)
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?, ?, 0
+          WHERE EXISTS (SELECT 1 FROM ad_orders WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'approved')`).bind(scheduleId, scope.tenantId, scope.workspaceId, orderId, order.channel_id, input.scheduleType, input.timezone, input.startAt, input.endAt, idempotencyKey, now, now, input.repeatUntil ?? null, input.intervalMinutes ?? 0, input.occurrenceLimit ?? null, orderId, scope.tenantId, scope.workspaceId),
+        this.db.prepare(`INSERT INTO publish_tasks (id, tenant_id, workspace_id, order_id, schedule_id, channel_id, status, attempts, max_attempts, available_at, idempotency_key, created_at, updated_at)
+          SELECT ?, ?, ?, ?, ?, ?, 'queued', 0, 5, ?, ?, ?, ?
+          WHERE EXISTS (SELECT 1 FROM ad_schedules WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND idempotency_key = ?)`).bind(taskId, scope.tenantId, scope.workspaceId, orderId, scheduleId, order.channel_id, input.startAt, idempotencyKey, now, now, scheduleId, scope.tenantId, scope.workspaceId, idempotencyKey),
+        this.db.prepare("UPDATE ad_orders SET status = 'scheduled', scheduled_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'approved'").bind(input.startAt, now, orderId, scope.tenantId, scope.workspaceId),
+      ]);
+      if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1 || (results[2]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("SCHEDULE_ATOMIC_BATCH_FAILED", "排期创建未完成，系统未接受该排期");
+    } catch (error) {
+      const replay = await this.findIdempotentSchedule(scope, orderId, idempotencyKey);
+      if (replay) return replay;
+      throw error;
+    }
     return { scheduleId, taskId, idempotencyKey };
   }
 

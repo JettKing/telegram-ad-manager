@@ -44,6 +44,94 @@ describe("production schema publish adapter", () => {
     expect(queries.join("\n")).not.toContain("ad_publish_tasks");
   });
 
+  it("creates schedule, publish task, and order transition in one atomic batch", async () => {
+    const batches: unknown[][] = [];
+    const statements: string[] = [];
+    const db = {
+      prepare(sql: string) {
+        statements.push(sql);
+        return {
+          bind(...values: unknown[]) {
+            return {
+              async first<T>() {
+                if (sql.includes("FROM ad_schedules WHERE")) return null as T;
+                if (sql.includes("FROM ad_orders")) return { id: "order-1", status: "approved", channel_id: "channel-1" } as T;
+                return { id: "channel-1" } as T;
+              },
+              async run() { return { meta: { changes: 1 }, values }; },
+            };
+          },
+        };
+      },
+      async batch(batchStatements: unknown[]) { batches.push(batchStatements); return batchStatements.map(() => ({ meta: { changes: 1 } })); },
+    } as never;
+    const repository = new ProductionPublishRepository(db);
+    const result = await repository.createSchedule(
+      { tenantId: "tenant-1", workspaceId: "workspace-1" },
+      "order-1",
+      { scheduleType: "once", startAt: "2026-11-17T01:00:00.000Z", endAt: "2026-11-17T02:00:00.000Z", timezone: "UTC", idempotencyKey: "schedule-request-1" },
+      "2026-11-17T00:00:00.000Z",
+    );
+    expect(result.idempotencyKey).toBe("schedule-request-1");
+    expect(batches).toHaveLength(1);
+    expect(batches[0]).toHaveLength(3);
+    expect(statements.join("\n")).toContain("INSERT INTO ad_schedules");
+    expect(statements.join("\n")).toContain("INSERT INTO publish_tasks");
+    expect(statements.join("\n")).toContain("UPDATE ad_orders SET status = 'scheduled'");
+  });
+
+  it("returns the existing schedule and task on an idempotent retry", async () => {
+    let batchCalled = false;
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind() {
+            return {
+              async first<T>() {
+                if (sql.includes("FROM ad_schedules WHERE")) return { id: "schedule-existing", order_id: "order-1" } as T;
+                if (sql.includes("FROM publish_tasks WHERE")) return { id: "task-existing" } as T;
+                throw new Error(`unexpected query: ${sql}`);
+              },
+            };
+          },
+        };
+      },
+      async batch() { batchCalled = true; return []; },
+    } as never;
+    const repository = new ProductionPublishRepository(db);
+    await expect(repository.createSchedule(
+      { tenantId: "tenant-1", workspaceId: "workspace-1" },
+      "order-1",
+      { scheduleType: "once", startAt: "2026-11-17T01:00:00.000Z", endAt: "2026-11-17T02:00:00.000Z", timezone: "UTC", idempotencyKey: "schedule-request-1" },
+      "2026-11-17T00:00:00.000Z",
+    )).resolves.toEqual({ scheduleId: "schedule-existing", taskId: "task-existing", idempotencyKey: "schedule-request-1" });
+    expect(batchCalled).toBe(false);
+  });
+
+  it("rejects an idempotent schedule replay when its publish task is missing", async () => {
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind() {
+            return {
+              async first<T>() {
+                if (sql.includes("FROM ad_schedules WHERE")) return { id: "schedule-existing", order_id: "order-1" } as T;
+                return null as T;
+              },
+            };
+          },
+        };
+      },
+    } as never;
+    const repository = new ProductionPublishRepository(db);
+    await expect(repository.createSchedule(
+      { tenantId: "tenant-1", workspaceId: "workspace-1" },
+      "order-1",
+      { scheduleType: "once", startAt: "2026-11-17T01:00:00.000Z", endAt: "2026-11-17T02:00:00.000Z", timezone: "UTC", idempotencyKey: "schedule-request-1" },
+      "2026-11-17T00:00:00.000Z",
+    )).rejects.toMatchObject({ code: "SCHEDULE_IDEMPOTENCY_INCONSISTENT" });
+  });
+
   it("persists each Telegram message against a stable content key and attempt fence", async () => {
     let query = "";
     let values: unknown[] = [];
