@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-01T01:11:07+08:00",
+  "generatedAt": "2026-12-01T02:43:08+08:00",
   "source": "Cloudflare D1 sqlite_master read-only query",
   "accountId": "bf9869d76a7fcbd9f75aefc5f98f3fbb",
   "databaseId": "d9a4ad54-d504-40d6-abd5-a3e978a8ff5a",
   "databaseName": "tg-ad-manager",
   "dataIncluded": false,
-  "schemaContract": "production-0024",
+  "schemaContract": "production-0025",
   "externalSchemaMigrations": {
     "table": "schema_migrations",
     "versions": [
@@ -62,6 +62,11 @@
         "applied_at": "2026-11-29 23:15:14",
         "id": 8,
         "name": "0024_platform_admin_sessions.sql"
+      },
+      {
+        "applied_at": "2026-11-30 18:02:54",
+        "id": 9,
+        "name": "0025_payment_proof_rate_limits.sql"
       }
     ]
   },
@@ -271,6 +276,11 @@
         "name": "idx_packages_public",
         "table": "ad_packages",
         "sql": "CREATE INDEX idx_packages_public ON ad_packages(tenant_id, workspace_id, status, is_public)"
+      },
+      {
+        "name": "idx_payment_proof_rate_limits_updated",
+        "table": "payment_proof_upload_rate_limits",
+        "sql": "CREATE INDEX idx_payment_proof_rate_limits_updated\n  ON payment_proof_upload_rate_limits(updated_at)"
       },
       {
         "name": "idx_payment_proof_uploads_scope",
@@ -528,6 +538,11 @@
         "name": "ops_notification_outbox",
         "table": "ops_notification_outbox",
         "sql": "CREATE TABLE ops_notification_outbox (\n  id TEXT PRIMARY KEY,\n  alert_id TEXT NOT NULL,\n  channel_id TEXT,\n  event_type TEXT NOT NULL CHECK (event_type IN ('triggered', 'recovered', 'test')),\n  status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'processing', 'sent', 'failed', 'cancelled')),\n  attempts INTEGER NOT NULL DEFAULT 0,\n  available_at TEXT NOT NULL,\n  sent_at TEXT,\n  last_error TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  FOREIGN KEY (alert_id) REFERENCES ops_alert_events(id) ON DELETE CASCADE,\n  FOREIGN KEY (channel_id) REFERENCES ops_notification_channels(id) ON DELETE SET NULL\n)"
+      },
+      {
+        "name": "payment_proof_upload_rate_limits",
+        "table": "payment_proof_upload_rate_limits",
+        "sql": "CREATE TABLE payment_proof_upload_rate_limits (\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  user_id TEXT NOT NULL,\n  window_started_at TEXT NOT NULL,\n  upload_count INTEGER NOT NULL DEFAULT 0 CHECK (upload_count >= 0),\n  updated_at TEXT NOT NULL,\n  PRIMARY KEY (tenant_id, workspace_id, user_id)\n)"
       },
       {
         "name": "payment_proof_uploads",
