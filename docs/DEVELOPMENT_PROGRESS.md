@@ -4,14 +4,14 @@
 
 ## 当前阶段
 
-**阶段三：SaaS 订阅/权益 — workspace 级 migrations 0020–0024、订阅及平台管理员 API、`/subscription` 和 `/platform-admin` 前端已在生产部署。最新 `5fee120` 增加平台管理员 checkout 审核队列并已成功发布；CI、Pages 和 backend run 分别为 `46323532050`、`46323532100`、`46323538996`。Worker readiness 只读返回 200/ready，未登录 checkout 队列返回 `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`。平台后台总体仍 PARTIAL；真实 Telegram initData 登录、真实收款/付款凭证流程与隔离 staging 验证尚未完成。**
+**阶段三：SaaS 订阅/权益 — workspace 级 migrations 0020–0024、订阅及平台管理员 API、`/subscription` 和 `/platform-admin` 前端已在生产部署。最新 `2c2e5d3` 增加五个 workspace-scoped Bot 数据命令，并由 backend workflow 成功部署；CI run `46325606589`、production backend run `46325612659` 均 success。Worker readiness 只读返回 200/ready，未认证 checkout 审核队列返回 `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`。平台后台总体仍 PARTIAL；真实 Telegram initData 登录、真实收款/付款凭证流程与隔离 staging 验证尚未完成。**
 
 审计报告：[`PROJECT_AUDIT.md`](./PROJECT_AUDIT.md)
 
 ## 基线信息
 
 - 仓库：`JettKing/telegram-ad-manager`
-- 审计克隆 HEAD：`e982926`（浅克隆 `main`）
+- 最新代码：`2c2e5d30fac96fbf5bf78164b9c2b447e492a7cc`（`feat/v2-workspace-context`，与 `origin/main` 一致）
 - 本地工作分支：`feat/v2-workspace-context`
 - workspace 会话阶段 commit `2a59393` 已推送 `main`；订阅阶段及本轮平台管理员独立认证已由 production Worker 部署（commit/runs 见本页末），0020–0024 已应用。
 - 已查看 GitHub Actions 部署结果、生产 D1 备份校验摘要及生产 API/Pages 只读健康响应；未读取备份业务数据，未执行 Telegram 真实用户流程。
@@ -50,10 +50,18 @@
 
 ### 2026-11-30 增量：平台管理员 SaaS checkout 审核队列
 
-- 新增独立管理员保护的 `GET /api/v1/admin/subscriptions/checkouts?status=pending|all&limit=...` 队列，返回申请、workspace/tenant 与申请人信息；不暴露原始凭证对象路径。页面支持待审/全部筛选、必填审核备注；批准前要求操作者确认已在系统外核账，再调用既有审核/激活/账本/审计事务；驳回同样要求备注。没有实现付款凭证上传/预览、真实收款或支付网关处理。
+- 新增独立管理员保护的 `GET /api/v1/admin/subscriptions/checkouts?status=pending|all&limit=...` 队列，返回申请、workspace/tenant 与申请人信息；不暴露原始凭证对象路径。页面支持待审/全部筛选、必填审核备注；批准前要求操作者确认已在系统外核账，再调用既有审核/激活/账本/审计事务；驳回同样要求备注。SaaS checkout 凭证上传/预览目前由后续增量补充；本流程不代表真实收款或支付网关处理。
 - `scripts/test-subscription-api.ts` 新增队列授权、workspace/tenant/申请人信息、pending/all 筛选、非法过滤参数及审核后状态断言。该增量没有新增数据库迁移。
 - checkout 队列代码 commit `5fee120a8debc75ce3d8fa42406070e26f6d635b` 已推送并部署；CI `46323532050`、Pages `46323532100`、生产 backend `46323538996` 均 success。只读生产核验：Pages HTTP 200；Worker `/health/ready` HTTP 200、`ready=true`、`blocking=[]`；未登录 checkout 队列拒绝并返回 `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`。一次临时 Cloudflare 403/1010 后重试成功，不把该异常视为稳定故障。
 - 本地门禁通过：专项 SQLite/Hono subscription API integration、`pnpm typecheck`、`pnpm build`、全量 `pnpm test`（23 个 Vitest 文件/138 项及 finance/member/subscription SQLite/Hono scripts）、`pnpm db:check`（active production migrations 0018–0024）、`pnpm cf:config:check`、route manifest JSON 校验和 `git diff --check`。真实 Telegram 登录、订阅/付款 E2E、凭证审查与 staging compatibility 仍未完成。
+
+### 2026-11-30 增量：Bot workspace 数据命令与后端发布
+
+- 新增 `/channels`、`/orders`、`/media`、`/plan`、`/account`；所有查询使用 production schema，并以发送者 Telegram ID 解析活跃 workspace membership。多 workspace 用户必须显式选择编号，不默认切换空间；`/account` 支持分页并保持跨页编号稳定。
+- 按 Bot 侧权限最小化数据：非 `finance:read` 用户看不到订单金额/付款状态，也不能由状态文案侧推付款结果；媒体回复不暴露 file ID、caption 或内部主键；`/plan` 只读订阅权益并明确 Bot 不收款。D1 临时错误会释放 update 并返回 503，以便 Telegram 重试。
+- Bot command 与 webhook 测试覆盖身份解析、活跃 membership 过滤、workspace scope、分页、财务字段隐藏、媒体隐私、空列表与 D1 故障区分及可重试行为。全量门禁通过：`pnpm test`（24 个 Vitest 文件/150 项及 finance/member invitation/subscription 三个 SQLite/Hono 集成脚本）、`pnpm typecheck`、`pnpm build`、`pnpm lint`、`pnpm db:check`、`pnpm cf:config:check`、`git diff --check`。
+- commit `2c2e5d30fac96fbf5bf78164b9c2b447e492a7cc`（`feat(bot): add workspace-scoped data commands`）已推送 `main`。CI `46325606589` 与 backend `46325612659` 均 success。backend 日志确认先导出生产 D1（60 张表，integrity=ok，备份时迁移账本含 0018/0019），验证并上传 artifact `production-d1-pre-migration-46325612659`（artifact ID `15335259998`）；随后 active migration apply 报告 `No migrations to apply`（两次），再以 Wrangler 发布 Worker，version ID `75317f2e-68b3-41fd-afac-c89887312922`，并同步 `PLATFORM_ADMIN_TELEGRAM_IDS` secret、核验 Bot 身份为预期的 `@TGAdOpsBot`。迁移账本只证明本次无待执行 active migrations，不代表验证了 pre-0009 schema baseline。
+- 生产只读探针：Worker `/health/ready` HTTP 200、`ready=true`、`blocking=[]`；未认证 checkout 审核队列 HTTP 401 / `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`；Pages 首页 HTTP 200。部署、健康探针及未认证拒绝都不等于真实 Telegram 用户登录、付款凭证上传/审核、staging compatibility 或完整业务 E2E 验收。
 
 ## 部分完成 / 发现的阻断
 
@@ -64,7 +72,7 @@
 - Checkout 审核的申请状态、订阅替换、唯一 checkout event、SaaS 收入 ledger 与审计已放在 D1 batch；退款/调整分录+平台审计也按批处理并以唯一幂等键防重，退款有余额检查；管理 summary 返回按币种净收入及每日趋势。取消状态+审计、到期状态+生命周期事件+FREE 回落也按 workspace 分批原子处理；SQLite trigger 注入失败时验证整批回滚。`/subscription` workspace UI 与相关 Hono 路由 fixture 已本地实现；独立管理员认证、订阅 API 和 `/subscription` 页面已部署；staging 兼容性和真实业务 E2E 仍待验收。
 - 平台管理员认证现已独立于工作区会话，独立会话迁移与 API 已部署且白名单已配置；checkout 审核队列已上线且本地 Hono/SQLite 覆盖通过，但真实 Mini App initData 登录尚需外部验收。平台后台仍为基础版本，计划要求的完整用户详情、付款凭证审查、订阅人工延长/调整/暂停、系统监控/API 错误日志等范围未完成。
 - 生产 D1 的早期 schema baseline 不在仓库；Cloudflare stage1-test 的实际迁移账本为空且无 SaaS schema，但没有确认该 staging 结构与生产 pre-0009 baseline 的兼容性。
-- Bot 命令、媒体类型/相册处理、广告编辑器、日历、经营报表、Queue consumer、隔离环境集成测试等与 V2.0 尚有差距。
+- Bot 的五个 workspace 数据命令已实现/部署；仍需补齐媒体类型/相册完整闭环、广告编辑器、日历、经营报表、Queue consumer 和隔离环境集成测试等 V2.0 目标。
 - 以上项目不可标记 COMPLETE；生产和真实 Telegram 项需 BLOCKED/NOT TESTED，直到获得外部运行证据。
 
 ## 正在处理的问题
@@ -74,9 +82,9 @@
 
 ## 下一步
 
-1. 继续补齐 SaaS 路由错误/并发边界和 workspace/plan lifecycle 行为测试；平台管理员独立认证现已实现，但需从基础搜索/停用视图扩展到计划书的订阅、付款审核及系统运维范围。
+1. SaaS checkout 凭证上传和私有管理员预览已完成本地实现/SQLite-Hono 集成验证，尚待提交、发布与线上探针；继续补齐 SaaS 订阅人工生命周期管理和系统运维视图。
 2. 继续核实 staging Worker/D1 对应的代码/迁移基线与生产 contract 差异；生产 0020–0024 已部署，staging 只读账本为空且兼容性仍未知。
-3. 补齐 workspace schema/staging 测试、token 过期/旧 token 单 workspace 兼容及首次登录选择体验。
+3. 补齐 workspace schema/staging 测试、token 过期/旧 token 单 workspace 兼容及首次登录选择体验；继续推进媒体/相册、广告编辑器、日历、经营报表和队列消费者。
 4. 后续每个增量执行全量本地门禁、更新审计/进度，并按用户既有授权提交推送；生产 Worker/migration 部署必须有明确的迁移前置验证和 workflow 证据。
 
 ## 外部配置需求（尚未获取/验证）
@@ -91,3 +99,12 @@
 ### 最新发布：平台管理员 checkout 审核队列
 
 代码 commit `5fee120a8debc75ce3d8fa42406070e26f6d635b` 已推送 `main`；CI run `46323532050`、Pages run `46323532100`、生产 backend run `46323538996` 均成功。Worker `https://tg-ad-manager-api.huaaplus.workers.dev` readiness 为 HTTP 200/ready，未登录 checkout 队列按预期返回 `PLATFORM_ADMIN_SESSION_UNAUTHORIZED`；Pages 首页 HTTP 200。
+
+
+### 2026-11-30 增量：SaaS 订阅付款凭证上传与管理员私有预览（本地验证，待发布）
+
+- 接通已有 `saas_checkout_requests.proof_object_key` / `payment_reference` 字段：workspace `settings:write` 用户仅可为本 workspace 待审 checkout 上传 JPG/PNG/WebP/PDF（1B–10MB），可替换待审凭证；R2 object key 不返回客户端。对象路径与自定义 metadata 使用 SaaS 专属用途标记，和广告订单凭证 metadata 区分。
+- 上传元数据绑定采用 workspace-scoped 条件更新，并与 `subscription.checkout_proof_uploaded` D1 审计记录同批提交；并发或已审核申请冲突时清理新上传的 R2 对象。替换旧凭证在绑定成功后清理旧对象；清理异常只记录 request ID/error，不泄露 object key。
+- 新增平台管理员独立 session 保护的凭证私有预览 endpoint，响应 `private, no-store` 且不暴露对象路径；平台页增加预览按钮。订阅页为待审申请增加凭证上传/替换和付款参考号输入；明确“凭证不是到账证明”，批准仍需系统外核账，不自动处理真实支付。
+- `scripts/test-subscription-api.ts` 使用 SQLite + Hono + 内存 R2 实测：上传和 reference 显示、cross-workspace 上传拒绝及对象补偿、workspace 会话不能读取凭证、管理员私有预览/no-store、已审核请求不可再上传及审计失败时 D1 回滚/R2 cleanup。无需新增 migration（使用当前 checkout schema 既有字段）。
+- 当前全量门禁本地通过：`pnpm test`（24 个 Vitest 文件/150 项及 finance/member invitation/subscription 三个 SQLite/Hono 集成脚本）、`pnpm typecheck`、`pnpm build`、`pnpm lint`、`pnpm db:check`（active 0018–0024）、`pnpm cf:config:check`、`git diff --check`。截至本记录生成时，该增量尚未提交、推送或部署；未做真实 R2 上传、Telegram 登录、线上预览及真实收付款 E2E。

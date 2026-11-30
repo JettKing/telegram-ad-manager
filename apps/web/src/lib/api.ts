@@ -38,7 +38,7 @@ export type WorkspaceSubscription = { id: string; tenant_id: string; workspace_i
 export type SubscriptionEntitlement = { entitlement_key: string; limit_value: number | null; enabled: number; usedValue: number };
 export type SubscriptionOverview = { subscription: WorkspaceSubscription; plans: SubscriptionPlan[]; periodKey: string; entitlements: SubscriptionEntitlement[] };
 export type SubscriptionEvent = { id: string; event_type: string; before_json: string | null; after_json: string | null; actor_user_id: string | null; actor_admin_id: string | null; created_at: string };
-export type SubscriptionCheckoutRequest = { requestId: string; planCode: string; billingPeriod: SubscriptionBillingPeriod; amountMinor: number; currency: string; status: string; createdAt: string; updatedAt: string };
+export type SubscriptionCheckoutRequest = { requestId: string; planCode: string; billingPeriod: SubscriptionBillingPeriod; amountMinor: number; currency: string; status: string; paymentReference: string | null; hasProof: number; createdAt: string; updatedAt: string };
 
 export class ApiError extends Error { constructor(public readonly code: string, message: string, public readonly status: number) { super(message); } }
 function sessionToken(): string | null { return localStorage.getItem(SESSION_KEY); }
@@ -73,6 +73,7 @@ export const getSubscriptionOverview = () => request<SubscriptionOverview>("/api
 export const getSubscriptionHistory = (limit = 50) => request<{ events: SubscriptionEvent[] }>(`/api/v1/subscription/history?limit=${Math.max(1, Math.min(100, Math.floor(limit)))}`);
 export const getSubscriptionCheckoutRequests = (limit = 20) => request<{ requests: SubscriptionCheckoutRequest[] }>(`/api/v1/subscription/checkouts?limit=${Math.max(1, Math.min(100, Math.floor(limit)))}`);
 export const requestSubscriptionCheckout = (planCode: string, billingPeriod: SubscriptionBillingPeriod, idempotencyKey = `checkout:${crypto.randomUUID()}`) => request<{ requestId: string; status: string; amountMinor: number; currency: string }>("/api/v1/subscription/checkout", { method: "POST", body: JSON.stringify({ planCode, billingPeriod, idempotencyKey }) });
+export const uploadSubscriptionCheckoutProof = (requestId: string, file: File, paymentReference = "") => { const form = new FormData(); form.append("file", file); form.append("paymentReference", paymentReference); return request<{ requestId: string; fileName: string; mimeType: string; fileSize: number; hasProof: boolean }>(`/api/v1/subscription/checkouts/${encodeURIComponent(requestId)}/proof`, { method: "POST", body: form }); };
 export const cancelSubscriptionAtPeriodEnd = () => request<{ cancelled: boolean; currentPeriodEnd: string }>("/api/v1/subscription/cancel", { method: "POST" });
 export async function authenticatePlatformAdmin(): Promise<PlatformAdminAuth> {
   const token = platformAdminSessionToken();
@@ -99,6 +100,24 @@ export const getPlatformAdminAudit = (limit = 100) => platformAdminRequest<{ eve
 export const setPlatformAdminUserStatus = (userId: string, status: "active" | "suspended") => platformAdminRequest<{ updated: boolean; before: string; after: string }>(`/api/v1/admin/platform/users/${encodeURIComponent(userId)}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
 export const getPlatformAdminCheckoutRequests = (status: "pending" | "all" = "pending", limit = 50) => platformAdminRequest<{ requests: PlatformCheckoutRequest[] }>(`/api/v1/admin/subscriptions/checkouts?status=${status}&limit=${Math.max(1, Math.min(100, Math.floor(limit)))}`);
 export const reviewPlatformAdminCheckout = (requestId: string, decision: "approved" | "rejected", note: string) => platformAdminRequest<{ requestId: string; status: "approved" | "rejected"; subscriptionId?: string }>(`/api/v1/admin/subscriptions/${encodeURIComponent(requestId)}/review`, { method: "POST", body: JSON.stringify({ decision, note }) });
+export async function openPlatformAdminCheckoutProof(requestId: string): Promise<void> {
+  const token = platformAdminSessionToken();
+  if (!token) throw new ApiError("PLATFORM_ADMIN_AUTH_REQUIRED", "请从 Telegram 重新打开平台管理", 401);
+  const preview = window.open("about:blank", "_blank");
+  if (preview) preview.opener = null;
+  const response = await fetch(`${API_BASE_URL}/api/v1/admin/subscriptions/checkouts/${encodeURIComponent(requestId)}/proof`, { headers: { Accept: "application/octet-stream", Authorization: `Bearer ${token}` } });
+  if (response.status === 401) clearPlatformAdminSession();
+  if (!response.ok) {
+    preview?.close();
+    let message = `凭证预览失败（HTTP ${response.status}）`;
+    try { const payload = await response.json() as ApiResponse<unknown>; if (!payload.ok) message = payload.error.message; } catch {}
+    throw new ApiError("CHECKOUT_PROOF_PREVIEW_FAILED", message, response.status);
+  }
+  const objectUrl = URL.createObjectURL(await response.blob());
+  if (preview) preview.location.replace(objectUrl);
+  else { const anchor = document.createElement("a"); anchor.href = objectUrl; anchor.target = "_blank"; anchor.rel = "noopener"; anchor.click(); }
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+}
 export const getChannels = () => request<{ channels: Channel[] }>("/api/v1/channels");
 export const bindChannel = (chatId: string) => request<{ channelId: string; status: string; title: string; telegramChatId: string }>("/api/v1/channels/bind", { method: "POST", body: JSON.stringify({ chatId }) });
 export const recheckChannel = (channelId: string) => request<{ channelId: string; status: string; permissions: Record<string, boolean> }>(`/api/v1/channels/${encodeURIComponent(channelId)}/recheck`, { method: "POST" });

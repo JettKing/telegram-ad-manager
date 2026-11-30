@@ -107,12 +107,35 @@ export class ProductionSubscriptionRepository {
     return { cancelled: true, currentPeriodEnd: current.current_period_end };
   }
 
-  async checkoutRequests(scope: Scope, limit = 20): Promise<Array<{ requestId: string; planCode: string; billingPeriod: BillingPeriod; amountMinor: number; currency: string; status: string; createdAt: string; updatedAt: string }>> {
+  async checkoutRequests(scope: Scope, limit = 20): Promise<Array<{ requestId: string; planCode: string; billingPeriod: BillingPeriod; amountMinor: number; currency: string; status: string; paymentReference: string | null; hasProof: number; createdAt: string; updatedAt: string }>> {
     const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
     return all(this.db, `SELECT request.id AS requestId, plan.code AS planCode, request.billing_period AS billingPeriod,
-        request.amount_minor AS amountMinor, request.currency, request.status, request.created_at AS createdAt, request.updated_at AS updatedAt
+        request.amount_minor AS amountMinor, request.currency, request.status, request.payment_reference AS paymentReference,
+        CASE WHEN request.proof_object_key IS NULL THEN 0 ELSE 1 END AS hasProof,
+        request.created_at AS createdAt, request.updated_at AS updatedAt
       FROM saas_checkout_requests request JOIN saas_subscription_plans plan ON plan.id = request.plan_id
       WHERE request.tenant_id = ? AND request.workspace_id = ? ORDER BY request.created_at DESC LIMIT ${boundedLimit}`, scope.tenantId, scope.workspaceId);
+  }
+
+  async attachCheckoutProof(scope: Scope, userId: string, requestId: string, objectKey: string, paymentReference: string | null, now = new Date()): Promise<string | null> {
+    const existing = await this.db.prepare("SELECT status, proof_object_key FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? LIMIT 1")
+      .bind(requestId, scope.tenantId, scope.workspaceId).first<{ status: string; proof_object_key: string | null }>();
+    if (!existing) throw new BusinessValidationError("CHECKOUT_REQUEST_NOT_FOUND", "订阅申请不存在或不属于当前工作空间");
+    if (existing.status !== "pending") throw new BusinessValidationError("CHECKOUT_ALREADY_REVIEWED", "已处理的订阅申请不能修改付款凭证");
+    if (!this.db.batch) throw new Error("ATOMIC_CHECKOUT_PROOF_BATCH_UNAVAILABLE");
+    const timestamp = now.toISOString();
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE saas_checkout_requests SET proof_object_key = ?, payment_reference = COALESCE(?, payment_reference), updated_at = ?
+      WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending' AND proof_object_key IS ?`)
+        .bind(objectKey, paymentReference, timestamp, requestId, scope.tenantId, scope.workspaceId, existing.proof_object_key),
+      this.db.prepare(`INSERT INTO saas_platform_audit_events (id, actor_admin_id, actor_user_id, action, entity_type, entity_id, tenant_id, workspace_id, before_json, after_json, created_at)
+        SELECT ?, NULL, ?, 'subscription.checkout_proof_uploaded', 'saas_checkout_request', ?, ?, ?, ?, ?, ?
+        WHERE EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending' AND proof_object_key = ?)`)
+        .bind(crypto.randomUUID(), userId, requestId, scope.tenantId, scope.workspaceId, JSON.stringify({ hasProof: existing.proof_object_key !== null }), JSON.stringify({ hasProof: true }), timestamp, requestId, scope.tenantId, scope.workspaceId, objectKey),
+    ]);
+    if ((results[0]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_PROOF_CONFLICT", "订阅申请状态已变化，请刷新后重试");
+    if ((results[1]?.meta?.changes ?? 0) !== 1) throw new Error("CHECKOUT_PROOF_AUDIT_WRITE_FAILED");
+    return existing.proof_object_key;
   }
 
   async platformCheckoutRequests(status: "pending" | "all" = "pending", limit = 50): Promise<Array<{ requestId: string; tenantId: string; tenantName: string | null; workspaceId: string; workspaceName: string | null; planCode: string; planName: string; billingPeriod: BillingPeriod; amountMinor: number; currency: string; status: string; requesterTelegramUserId: string | null; requesterDisplayName: string | null; paymentReference: string | null; hasProof: number; createdAt: string; reviewedAt: string | null; reviewNote: string | null }>> {

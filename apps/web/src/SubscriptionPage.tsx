@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Clock3, CreditCard, RefreshCw, ShieldAlert, Sparkles, XCircle } from "lucide-react";
+import { Check, Clock3, CreditCard, RefreshCw, ShieldAlert, Sparkles, Upload, XCircle } from "lucide-react";
 import {
   ApiError,
   cancelSubscriptionAtPeriodEnd,
@@ -7,6 +7,7 @@ import {
   getSubscriptionHistory,
   getSubscriptionOverview,
   requestSubscriptionCheckout,
+  uploadSubscriptionCheckoutProof,
 } from "./lib/api";
 import type { AuthData, SubscriptionBillingPeriod, SubscriptionCheckoutRequest, SubscriptionEvent, SubscriptionOverview, SubscriptionPlan } from "./lib/api";
 
@@ -65,6 +66,8 @@ export default function SubscriptionPage({ auth }: Props) {
   const [overview, setOverview] = useState<SubscriptionOverview | null>(null);
   const [events, setEvents] = useState<SubscriptionEvent[]>([]);
   const [checkoutRequests, setCheckoutRequests] = useState<SubscriptionCheckoutRequest[]>([]);
+  const [proofFiles, setProofFiles] = useState<Record<string, File>>({});
+  const [proofReferences, setProofReferences] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -114,6 +117,20 @@ export default function SubscriptionPage({ auth }: Props) {
     } finally {
       setBusy(null);
     }
+  };
+
+  const uploadProof = async (request: SubscriptionCheckoutRequest) => {
+    const file = proofFiles[request.requestId];
+    if (!file) { setError("请选择付款凭证文件。"); return; }
+    setBusy(`proof:${request.requestId}`); setError(""); setMessage("");
+    try {
+      await uploadSubscriptionCheckoutProof(request.requestId, file, proofReferences[request.requestId] ?? "");
+      setProofFiles((current) => { const updated = { ...current }; delete updated[request.requestId]; return updated; });
+      setMessage("订阅付款凭证已安全提交；管理员审核前仍不会自动激活订阅。");
+      await load(true);
+    } catch (reason) {
+      setError(reason instanceof ApiError ? `[${reason.code}] ${reason.message}（HTTP ${reason.status}）` : reason instanceof Error ? reason.message : "订阅付款凭证上传失败");
+    } finally { setBusy(null); }
   };
 
   const scheduleCancellation = async () => {
@@ -195,7 +212,9 @@ export default function SubscriptionPage({ auth }: Props) {
 
     <section className="panel table-panel subscription-history">
       <div className="panel-heading"><div><div className="panel-kicker">CHECKOUT APPLICATIONS</div><h2>付款申请</h2></div><span className="state-chip"><CreditCard size={14} />{checkoutRequests.length} 条记录</span></div>
-      {checkoutRequests.length ? <div className="record-list">{checkoutRequests.map((request) => <div className="record-row" key={request.requestId}><div><strong>{request.planCode.toUpperCase()} · {formatPrice(request.amountMinor, request.currency)} · {periodName(request.billingPeriod)}</strong><span>状态：{request.status === "pending" ? "待审核" : request.status === "paid" ? "已通过" : request.status === "rejected" ? "已拒绝" : request.status === "cancelled" ? "已取消" : request.status}</span><small>申请编号：{request.requestId} · 创建于 {dateText(request.createdAt)}</small></div></div>)}</div> : <div className="subscription-empty">{checkoutRequestError ? `申请列表暂不可用：${checkoutRequestError}` : "暂无付款申请记录。"}</div>}
+      {checkoutRequests.length ? <div className="record-list">{checkoutRequests.map((request) => <div className="record-row" key={request.requestId}><div><strong>{request.planCode.toUpperCase()} · {formatPrice(request.amountMinor, request.currency)} · {periodName(request.billingPeriod)}</strong><span>状态：{request.status === "pending" ? "待审核" : request.status === "paid" ? "已通过" : request.status === "rejected" ? "已拒绝" : request.status === "cancelled" ? "已取消" : request.status} · 凭证：{request.hasProof ? "已上传" : "未上传"}</span>{request.paymentReference && <small>付款参考号：{request.paymentReference}</small>}<small>申请编号：{request.requestId} · 创建于 {dateText(request.createdAt)}</small>
+        {request.status === "pending" && canManage && <div className="proof-upload-control subscription-proof-upload"><label>付款凭证 <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) setProofFiles((current) => ({ ...current, [request.requestId]: file })); }} /></label><input aria-label={`付款参考号 ${request.requestId}`} value={proofReferences[request.requestId] ?? ""} maxLength={200} onChange={(event) => setProofReferences((current) => ({ ...current, [request.requestId]: event.target.value }))} placeholder="转账参考号（选填）" /><button className="secondary-button small" onClick={() => void uploadProof(request)} disabled={busy !== null || !proofFiles[request.requestId]}><Upload size={14} />{busy === `proof:${request.requestId}` ? "上传中…" : request.hasProof ? "替换凭证" : "上传凭证"}</button></div>}
+      </div></div>)}</div> : <div className="subscription-empty">{checkoutRequestError ? `申请列表暂不可用：${checkoutRequestError}` : "暂无付款申请记录。"}</div>}
     </section>
 
     {historyError && <div className="error-banner">订阅历史加载失败：{historyError}</div>}

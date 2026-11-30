@@ -475,6 +475,38 @@ app.get("/api/v1/subscription/checkouts", requireAuth("workspace:read"), async (
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
+app.post("/api/v1/subscription/checkouts/:requestId/proof", requireAuth("settings:write"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env) || !env.R2_BUCKET?.put || !env.R2_BUCKET?.delete) return context.json(failure("CHECKOUT_PROOF_NOT_CONFIGURED", "订阅付款凭证存储尚未完整配置", requestId(context)), 503);
+  let objectKey: string | null = null; let putAttempted = false;
+  try {
+    const form = await context.req.raw.formData(); const candidate = form.get("file");
+    if (!(candidate instanceof File)) throw new BusinessValidationError("PAYMENT_PROOF_FILE_REQUIRED", "请选择付款凭证文件");
+    const allowed = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+    if (!allowed.has(candidate.type)) throw new BusinessValidationError("PAYMENT_PROOF_TYPE_NOT_ALLOWED", "付款凭证仅支持 JPG、PNG、WebP 或 PDF");
+    if (candidate.size <= 0 || candidate.size > 10 * 1024 * 1024) throw new BusinessValidationError("PAYMENT_PROOF_SIZE_INVALID", "付款凭证大小必须在 1B 到 10MB 之间");
+    const rawReference = form.get("paymentReference");
+    if (rawReference !== null && typeof rawReference !== "string") throw new BusinessValidationError("INVALID_PAYMENT_REFERENCE", "付款参考号格式无效");
+    const paymentReference = typeof rawReference === "string" ? rawReference.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 200) || null : null;
+    const original = candidate.name.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "proof";
+    objectKey = `saas-subscription-proofs/${auth.tenantId}/${auth.workspaceId}/${context.req.param("requestId")}/${crypto.randomUUID()}-${original}`;
+    putAttempted = true;
+    await env.R2_BUCKET.put(objectKey, candidate.stream(), { httpMetadata: { contentType: candidate.type }, customMetadata: { tenantId: auth.tenantId, workspaceId: auth.workspaceId, uploadedBy: auth.userId, purpose: "saas_subscription_payment_proof" } });
+    const previousKey = await new ProductionSubscriptionRepository(env.DB).attachCheckoutProof({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId, context.req.param("requestId"), objectKey, paymentReference);
+    if (previousKey && previousKey !== objectKey) {
+      try { await env.R2_BUCKET.delete(previousKey); }
+      catch (cleanupError) { console.error("saas_checkout_old_proof_cleanup_failed", { requestId: context.req.param("requestId"), message: cleanupError instanceof Error ? cleanupError.message : "unknown" }); }
+    }
+    return context.json(success({ requestId: context.req.param("requestId"), fileName: original, mimeType: candidate.type, fileSize: candidate.size, hasProof: true }, requestId(context)), 201);
+  } catch (error) {
+    if (putAttempted && objectKey) {
+      try { await env.R2_BUCKET.delete(objectKey); }
+      catch (cleanupError) { console.error("saas_checkout_proof_cleanup_failed", { requestId: context.req.param("requestId"), message: cleanupError instanceof Error ? cleanupError.message : "unknown" }); }
+    }
+    return businessError(context, error, requestId(context));
+  }
+});
+
 app.post("/api/v1/subscription/cancel", requireAuth("settings:write"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
@@ -498,6 +530,20 @@ app.get("/api/v1/admin/subscriptions/checkouts", requirePlatformAdmin(), async (
     const requested = Number(context.req.query("limit") ?? 50);
     const requests = await new ProductionSubscriptionRepository(env.DB).platformCheckoutRequests(status, Number.isFinite(requested) ? requested : 50);
     return context.json(success({ requests }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.get("/api/v1/admin/subscriptions/checkouts/:requestId/proof", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env);
+  if (!env.DB || !productionContract(env) || !env.R2_BUCKET?.get) return context.json(failure("CHECKOUT_PROOF_NOT_CONFIGURED", "订阅付款凭证存储尚未配置", requestId(context)), 503);
+  try {
+    const row = await env.DB.prepare("SELECT proof_object_key FROM saas_checkout_requests WHERE id = ? LIMIT 1").bind(context.req.param("requestId")).first<{ proof_object_key: string | null }>();
+    if (!row?.proof_object_key) throw new BusinessValidationError("CHECKOUT_PROOF_NOT_FOUND", "订阅付款凭证不存在");
+    const object = await env.R2_BUCKET.get(row.proof_object_key);
+    if (!object?.body) throw new BusinessValidationError("CHECKOUT_PROOF_OBJECT_NOT_FOUND", "订阅付款凭证文件不存在");
+    const fileName = row.proof_object_key.split("/").at(-1)?.replace(/^[0-9a-f-]{36}-/i, "") ?? "subscription-payment-proof";
+    const safeName = fileName.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "subscription-payment-proof";
+    return new Response(object.body, { headers: { "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream", "Content-Disposition": `inline; filename="${safeName}"`, "Cache-Control": "private, no-store", ...(object.httpEtag ? { ETag: object.httpEtag } : {}) } });
   } catch (error) { return businessError(context, error, requestId(context)); }
 });
 

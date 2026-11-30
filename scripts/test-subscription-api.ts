@@ -61,10 +61,22 @@ function setup() {
       VALUES ('charge-1', 'tenant-1', 'workspace-1', 'subscription-1', 'subscription_charge', 'credit', 7900, 'CNY', 'posted', 'fixture_charge', '${NOW}', '${NOW}');
   `);
   const d1 = new SqliteD1Adapter(database);
+  const proofObjects = new Map<string, { body: ArrayBuffer; contentType: string }>();
+  const r2 = {
+    async put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | Blob | string, options?: { httpMetadata?: { contentType?: string } }) {
+      proofObjects.set(key, { body: await new Response(value as BodyInit).arrayBuffer(), contentType: options?.httpMetadata?.contentType ?? "application/octet-stream" });
+    },
+    async get(key: string) {
+      const object = proofObjects.get(key);
+      return object ? { body: new Blob([object.body]).stream(), httpMetadata: { contentType: object.contentType } } : null;
+    },
+    async delete(key: string) { proofObjects.delete(key); },
+  };
   return {
     database,
+    proofObjects,
     db: d1 as unknown as D1Like,
-    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, TELEGRAM_BOT_TOKEN: BOT_TOKEN, D1_SCHEMA_CONTRACT: "production-0009", PLATFORM_ADMIN_TELEGRAM_IDS: "111" },
+    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, TELEGRAM_BOT_TOKEN: BOT_TOKEN, D1_SCHEMA_CONTRACT: "production-0009", PLATFORM_ADMIN_TELEGRAM_IDS: "111", R2_BUCKET: r2 },
   };
 }
 async function token(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {
@@ -127,10 +139,11 @@ async function testProductionSubscriptionRoutes() {
   assert.equal(checkoutData.amountMinor, 19900);
   const ownCheckoutRequests = await app.request("/api/v1/subscription/checkouts", { headers: ownerHeaders }, f.env);
   assert.equal(ownCheckoutRequests.status, 200);
-  const ownRequests = (await responseData(ownCheckoutRequests)).data?.requests as Array<{ requestId: string; status: string }>;
+  const ownRequests = (await responseData(ownCheckoutRequests)).data?.requests as Array<{ requestId: string; status: string; hasProof: number; paymentReference: string | null }>;
   assert.equal(ownRequests.length, 1);
   assert.equal(ownRequests[0]?.requestId, checkoutData.requestId);
   assert.equal(ownRequests[0]?.status, "pending");
+  assert.equal(ownRequests[0]?.hasProof, 0);
   const duplicate = await app.request("/api/v1/subscription/checkout", { method: "POST", headers: ownerHeaders, body: checkoutBody }, f.env);
   assert.equal(duplicate.status, 202);
   assert.equal((await responseData(duplicate)).data?.requestId, checkoutData.requestId);
@@ -141,12 +154,34 @@ async function testProductionSubscriptionRoutes() {
   const memberCheckout = await app.request("/api/v1/subscription/checkout", { method: "POST", headers: memberHeaders, body: JSON.stringify({ planCode: "pro", billingPeriod: "monthly", idempotencyKey: "api-checkout-pro-0001" }) }, f.env);
   assert.equal(memberCheckout.status, 202);
   const memberCheckoutId = (await responseData(memberCheckout)).data?.requestId as string;
+  const proofForm = new FormData();
+  proofForm.append("file", new Blob(["private receipt"], { type: "image/png" }), "receipt.png");
+  proofForm.append("paymentReference", "BANK-TX-2026-001");
+  const proofUpload = await app.request(`/api/v1/subscription/checkouts/${checkoutData.requestId}/proof`, { method: "POST", headers: { Authorization: `Bearer ${ownerToken}` }, body: proofForm }, f.env);
+  assert.equal(proofUpload.status, 201);
+  assert.equal((await responseData(proofUpload)).data?.hasProof, true);
+  const beforeCrossScope = f.proofObjects.size;
+  const crossScopeProof = new FormData();
+  crossScopeProof.append("file", new Blob(["other tenant"], { type: "image/png" }), "other.png");
+  const crossScopeUpload = await app.request(`/api/v1/subscription/checkouts/${checkoutData.requestId}/proof`, { method: "POST", headers: { Authorization: `Bearer ${memberToken}` }, body: crossScopeProof }, f.env);
+  assert.equal(crossScopeUpload.status, 404);
+  assert.equal(f.proofObjects.size, beforeCrossScope);
   const adminQueue = await app.request("/api/v1/admin/subscriptions/checkouts?status=pending&limit=10", { headers: adminHeaders }, f.env);
   assert.equal(adminQueue.status, 200);
-  const pendingRequests = (await responseData(adminQueue)).data?.requests as Array<{ requestId: string; tenantId: string; workspaceId: string; planCode: string; requesterTelegramUserId: string; hasProof: number }>;
+  const pendingRequests = (await responseData(adminQueue)).data?.requests as Array<{ requestId: string; tenantId: string; workspaceId: string; planCode: string; requesterTelegramUserId: string; paymentReference: string | null; hasProof: number }>;
   assert.equal(pendingRequests.length, 2);
   const memberRequest = pendingRequests.find((request) => request.requestId === memberCheckoutId);
   assert.deepEqual({ tenantId: memberRequest?.tenantId, workspaceId: memberRequest?.workspaceId, planCode: memberRequest?.planCode, requesterTelegramUserId: memberRequest?.requesterTelegramUserId, hasProof: memberRequest?.hasProof }, { tenantId: MEMBER.tenantId, workspaceId: MEMBER.workspaceId, planCode: "pro", requesterTelegramUserId: MEMBER.telegramUserId, hasProof: 0 });
+  const proofedRequest = pendingRequests.find((request) => request.requestId === checkoutData.requestId) as typeof pendingRequests[number] & { paymentReference: string | null };
+  assert.equal(proofedRequest.hasProof, 1);
+  assert.equal(proofedRequest.paymentReference, "BANK-TX-2026-001");
+  const ownerPreview = await app.request(`/api/v1/admin/subscriptions/checkouts/${checkoutData.requestId}/proof`, { headers: ownerHeaders }, f.env);
+  assert.equal(ownerPreview.status, 401);
+  const adminPreview = await app.request(`/api/v1/admin/subscriptions/checkouts/${checkoutData.requestId}/proof`, { headers: adminHeaders }, f.env);
+  assert.equal(adminPreview.status, 200);
+  assert.equal(adminPreview.headers.get("cache-control"), "private, no-store");
+  assert.equal(adminPreview.headers.get("content-type"), "image/png");
+  assert.equal(await adminPreview.text(), "private receipt");
   const invalidQueueStatus = await app.request("/api/v1/admin/subscriptions/checkouts?status=paid", { headers: adminHeaders }, f.env);
   assert.equal(invalidQueueStatus.status, 400);
   assert.equal((await responseData(invalidQueueStatus)).error?.code, "INVALID_CHECKOUT_QUEUE_STATUS");
@@ -166,6 +201,12 @@ async function testProductionSubscriptionRoutes() {
   assert.ok(reviewData.subscriptionId);
   const secondReview = await app.request(`/api/v1/admin/subscriptions/${checkoutData.requestId}/review`, { method: "POST", headers: adminHeaders, body: JSON.stringify({ decision: "approved" }) }, f.env);
   assert.equal(secondReview.status, 409);
+  const existingProofCount = f.proofObjects.size;
+  const lateProof = new FormData();
+  lateProof.append("file", new Blob(["late upload"], { type: "image/png" }), "late.png");
+  const lateProofUpload = await app.request(`/api/v1/subscription/checkouts/${checkoutData.requestId}/proof`, { method: "POST", headers: { Authorization: `Bearer ${ownerToken}` }, body: lateProof }, f.env);
+  assert.equal(lateProofUpload.status, 409);
+  assert.equal(f.proofObjects.size, existingProofCount);
 
   const afterApproval = await app.request("/api/v1/subscription", { headers: ownerHeaders }, f.env);
   assert.equal((await responseData(afterApproval)).data?.subscription.code, "business");
@@ -200,7 +241,27 @@ async function testProductionSubscriptionRoutes() {
   assert.equal(badReview.status, 400);
 
   const auditCount = (f.database.prepare("SELECT COUNT(*) AS count FROM saas_platform_audit_events").get() as { count: number }).count;
-  assert.equal(auditCount, 3);
+  assert.equal(auditCount, 4);
+  assert.equal((f.database.prepare("SELECT COUNT(*) AS count FROM saas_platform_audit_events WHERE action = 'subscription.checkout_proof_uploaded' AND actor_user_id = ?").get(OWNER.userId) as { count: number }).count, 1);
+  f.database.close();
+}
+
+
+async function testCheckoutProofAuditFailureCompensation() {
+  const f = setup();
+  const ownerToken = await token(f, OWNER);
+  const ownerHeaders = { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" };
+  const checkout = await app.request("/api/v1/subscription/checkout", { method: "POST", headers: ownerHeaders, body: JSON.stringify({ planCode: "business", billingPeriod: "monthly", idempotencyKey: "proof-audit-failure-01" }) }, f.env);
+  const requestId = (await responseData(checkout)).data?.requestId as string;
+  f.database.exec(`CREATE TRIGGER fail_saas_proof_audit BEFORE INSERT ON saas_platform_audit_events
+    WHEN NEW.action = 'subscription.checkout_proof_uploaded' BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END;`);
+  const form = new FormData();
+  form.append("file", new Blob(["must be compensated"], { type: "image/png" }), "receipt.png");
+  const response = await app.request(`/api/v1/subscription/checkouts/${requestId}/proof`, { method: "POST", headers: { Authorization: `Bearer ${ownerToken}` }, body: form }, f.env);
+  assert.equal(response.status, 503);
+  assert.equal(f.proofObjects.size, 0);
+  const row = f.database.prepare("SELECT proof_object_key FROM saas_checkout_requests WHERE id = ?").get(requestId) as { proof_object_key: string | null };
+  assert.equal(row.proof_object_key, null);
   f.database.close();
 }
 
@@ -333,6 +394,7 @@ async function testPlatformAdminApi() {
 
 async function main() {
   await testProductionSubscriptionRoutes();
+  await testCheckoutProofAuditFailureCompensation();
   await testPlatformAdminApi();
   console.log("Subscription/API integration passed: production subscription routes and platform-admin APIs, idempotency, workspace scoping, allowlist isolation, user status audit, and session revocation.");
 }
