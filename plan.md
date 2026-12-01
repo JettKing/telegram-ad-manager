@@ -225,3 +225,28 @@ interface PlatformAnalyticsRepository {
 - 指标漂移：DTO 固定定义版本，改变统计口径时增加版本说明。
 - 首个交付必须通过权限、跨租户隔离、金额来源、时间范围、空数据和 Schema 缺口测试；Dashboard 不使用固定演示数字。
 - 在生产订阅表、退款表和真实 Cloudflare D1 验证完成前，不开放生产 Super Admin 的缺失指标。
+
+
+## 8. 全项目 UI/UX 重构：统一设计与实现边界（2026-12-02）
+
+### 8.1 目标与保护边界
+
+本次在既有 React/TypeScript/Vite 前端内完成全站桌面与移动体验统一，不另建主题、不引入新的产品定位；保持 Soft Cloud Ledger 和现有业务模块。仅改变呈现、导航、交互反馈与客户端状态管理，不修改 API 路径/请求结构、数据结构、服务端权限、业务状态机、金额口径、财务审核职责或生产配置。工作空间、平台管理员维持不同身份会话与授权边界。
+
+### 8.2 唯一设计系统
+
+沿用 Soft Cloud Ledger：浅灰蓝工作台、白色轻面板、克制蓝色操作、账簿式信息组织、绿/琥珀/红的语义状态。所有 shell 与页面共同采用 CSS 语义 token，覆盖画布/层面/边框、文字层级、主色和状态色、字体/字号/行高、间距、圆角、阴影、控件高度、焦点环、层级、动效与安全区。状态始终显示文字；关键金额和状态不得依赖弱对比小字。
+
+共享交互规范包括按钮/字段状态、表格与移动卡片、筛选/选择/批量结果、空/载入/错误/刷新反馈、通用状态徽标与金额显示、ConfirmDialog 焦点/键盘行为。所有表单有显式标签和可用的错误提示；异步写入和后续刷新分开报告，避免把已成功业务操作误报为失败。
+
+### 8.3 路由、页面与模块结构
+
+当前产品由 `apps/web/src/main.tsx` 与 `App.tsx` 组成入口及工作空间壳；`App.tsx` 内含概览、频道、客户、套餐、设置、排期、素材、成员和审计页面。独立页面模块包括 `Orders.tsx`、`Finance.tsx`、`PublishOperations.tsx`、`SubscriptionPage.tsx` 与 `/platform-admin` 的 `PlatformAdmin.tsx`；共享 UI 为 `StatusBadge.tsx`、`ConfirmDialog.tsx`、`BulkActionBar.tsx`；样式集中于 `styles.css`；API/身份/金额/Telegram 辅助在 `lib/api.ts`、`lib/money.ts`、`telegram.ts`。本次统一页面注册、导航、标题、URL/history、权限状态呈现和页面状态，同时保留 `/platform-admin` 独立会话。
+
+### 8.4 移动适配
+
+采用真正的窄屏信息重排，不把桌面列缩小：宽数据视图转换为具显式字段标签的对象卡片；页面筛选、表单、操作按单列或可滚动分段组织；所有触控目标至少 44 px；小屏标题自然换行；抽屉和 Bottom Sheet 考虑 iOS/Telegram 安全区、键盘、内部滚动和焦点；sticky 导航使用相同的安全区偏移。减少动效偏好保持有效；不支持或窄屏不适合的横向数据视图须有明确可见的滚动提示。
+
+### 8.5 实施架构
+
+优先扩展现有 `StatusBadge`、`ConfirmDialog`、`BulkActionBar`、`lib/money.ts` 与共享 CSS primitives；新增简单、无依赖的通用视图模块仅在多个页面有稳定复用时采用。按路由/工作空间壳、令牌与基础反馈、共享列表/确认、业务模块、独立平台管理的顺序落地，始终以同一语义系统推进；复用现有页面和 API，不创造没有数据来源的指标或控件。`manus-routes.json` 与实际可导航路由保持一致。

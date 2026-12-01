@@ -11,6 +11,8 @@ import {
   uploadSubscriptionCheckoutProof,
 } from "./lib/api";
 import { useConfirmDialog } from "./ConfirmDialog";
+import StatusBadge from "./StatusBadge";
+import { assetScale, formatMoney } from "./lib/money";
 import type { AuthData, SubscriptionBillingPeriod, SubscriptionCheckoutRequest, SubscriptionEvent, SubscriptionOverview, SubscriptionPlan } from "./lib/api";
 
 type Props = { auth: AuthData };
@@ -36,11 +38,7 @@ const eventNames: Record<string, string> = {
 };
 
 function formatPrice(amountMinor: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat("zh-CN", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amountMinor / 100);
-  } catch {
-    return `${(amountMinor / 100).toFixed(2)} ${currency}`;
-  }
+  return formatMoney(amountMinor, currency, assetScale(currency));
 }
 function dateText(value: string | null | undefined): string {
   if (!value) return "—";
@@ -69,6 +67,21 @@ function paymentStatusName(status?: string): string {
   return status === "confirmed" ? "链上已确认" : status === "detecting" ? "链上检测中" : status === "mismatch" ? "金额或交易不匹配" : status === "expired" ? "付款已过期" : status === "pending" ? "等待付款" : status === "not_configured" ? "未配置" : status ?? "待付款";
 }
 
+function subscriptionTone(status: string): "neutral" | "info" | "success" | "warning" | "danger" {
+  if (status === "active" || status === "trialing") return "success";
+  if (status === "past_due") return "warning";
+  if (status === "frozen" || status === "expired") return "danger";
+  return "neutral";
+}
+
+function paymentTone(status?: string): "neutral" | "info" | "success" | "warning" | "danger" {
+  if (status === "confirmed") return "success";
+  if (status === "detecting") return "info";
+  if (status === "mismatch" || status === "expired") return "danger";
+  if (status === "pending") return "warning";
+  return "neutral";
+}
+
 export default function SubscriptionPage({ auth }: Props) {
   const [overview, setOverview] = useState<SubscriptionOverview | null>(null);
   const [events, setEvents] = useState<SubscriptionEvent[]>([]);
@@ -83,6 +96,8 @@ export default function SubscriptionPage({ auth }: Props) {
   const [historyError, setHistoryError] = useState("");
   const [checkoutRequestError, setCheckoutRequestError] = useState("");
   const [message, setMessage] = useState("");
+  const [newRequestId, setNewRequestId] = useState<string | null>(null);
+  const [clipboardFallback, setClipboardFallback] = useState<{ label: string; value: string } | null>(null);
   const canManage = auth.permissions?.includes("settings:write") ?? ["owner", "admin"].includes(auth.role);
   const { confirm, dialog } = useConfirmDialog();
 
@@ -104,6 +119,11 @@ export default function SubscriptionPage({ auth }: Props) {
   };
 
   useEffect(() => { void load(); }, [auth.workspace.id]);
+  useEffect(() => {
+    if (!newRequestId) return;
+    const frame = window.requestAnimationFrame(() => document.getElementById(`checkout-request-${newRequestId}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [newRequestId, checkoutRequests]);
   const pendingCheckouts = checkoutRequests.filter((request) => request.status === "pending");
   const canSubmitCheckout = canManage && !checkoutRequestError && pendingCheckouts.length === 0 && busy === null;
 
@@ -113,17 +133,31 @@ export default function SubscriptionPage({ auth }: Props) {
       setError(`「${plan.name}」暂无${periodName(billingPeriod)}价格，请选择其他计费周期。`);
       return;
     }
+    if (!(await confirm({ title: "确认提交付款申请", description: `计划：${plan.name}（${plan.code}）\n计费周期：${periodName(billingPeriod)}\n金额：${formatPrice(price.amount_minor, price.currency)}\n\n确认后会创建待处理申请；只有使用指定资产和网络、支付精确金额并通过校验后，订阅权益才可能激活。`, confirmLabel: "确认并创建申请" }))) return;
     setBusy(`checkout:${plan.code}`);
     setError("");
     setMessage("");
     try {
       const result = await requestSubscriptionCheckout(plan.code, billingPeriod);
-      setMessage(result.paymentAsset ? `付款申请已创建（申请编号 ${result.requestId}）。请按下方显示的精确金额通过 ${result.paymentNetwork} 网络付款。` : `付款申请已提交（申请编号 ${result.requestId}，${formatPrice(result.amountMinor, result.currency)}）。`);
+      setNewRequestId(result.requestId);
+      setMessage(result.paymentAsset === "USDT" && result.paymentNetwork === "TRC20" ? `USDT/TRC20 付款申请已创建（申请编号 ${result.requestId}）。请在下方查看新申请，并仅通过 TRON/TRC20 网络发送页面显示的精确金额。链上确认不代表订阅权益已激活；请等待申请状态更新。` : `付款申请已创建（申请编号 ${result.requestId}，${formatPrice(result.amountMinor, result.currency)}）。请在下方查看新申请及后续状态。`);
       await load(true);
     } catch (reason) {
       setError(reason instanceof ApiError ? `[${reason.code}] ${reason.message}（HTTP ${reason.status}）` : reason instanceof Error ? reason.message : "付款申请提交失败");
     } finally {
       setBusy(null);
+    }
+  };
+
+  const copyPaymentValue = async (label: string, value: string) => {
+    setMessage("");
+    setClipboardFallback(null);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("当前浏览器不支持剪贴板写入");
+      await navigator.clipboard.writeText(value);
+      setMessage(`${label}已复制`);
+    } catch {
+      setClipboardFallback({ label, value });
     }
   };
 
@@ -171,23 +205,26 @@ export default function SubscriptionPage({ auth }: Props) {
     }
   };
 
-  if (loading) return <section className="panel subscription-state"><div className="loader" /><strong>正在读取工作空间订阅…</strong></section>;
+  if (loading) return <section className="panel subscription-state" aria-live="polite"><div className="loader" /><strong>正在读取工作空间订阅…</strong></section>;
 
   return <div className="subscription-page">
     <section className="subscription-notice">
       <div className="subscription-notice-icon"><ShieldAlert size={19} /></div>
-      <div><strong>USDT/TRC20 订阅付款已启用</strong><span>每笔申请都有独立的精确金额；链上确认后自动激活，人工凭证仅作为备用处理方式。</span></div>
+      <div><strong>USDT/TRC20 订阅付款</strong><span>仅可用 USDT 通过 TRON/TRC20 网络，按该申请显示的精确金额付款；其他资产、网络或金额不符均不会自动通过。链上确认不等于订阅权益已激活，权益以订阅状态更新为准。页面不会保存钱包密钥；请在自己的钱包中发起转账。</span></div>
     </section>
-    {error && <div className="error-banner">{error}</div>}
-    {message && <div className="form-message subscription-message">{message}</div>}
-    {checkoutRequestError && <div className="error-banner">无法确认是否已有待审付款申请；为避免重复提交，当前暂不可创建新申请。刷新并确认订阅服务版本后重试：{checkoutRequestError}</div>}
-    {pendingCheckouts.length > 0 && <div className="form-message subscription-pending-note"><Clock3 size={15} />当前有 {pendingCheckouts.length} 个待审核付款申请；审核完成前暂不可再次提交，以避免重复申请。</div>}
+    {error && <div className="error-banner" role="alert" aria-live="assertive">{error}</div>}
+    {message && <div className="form-message subscription-message" role="status" aria-live="polite">{message}</div>}
+    {clipboardFallback && <div className="error-banner" role="alert" aria-live="polite">无法自动复制{clipboardFallback.label}，请手动选择并复制下方内容：<label style={{ display: "block", marginTop: "0.5rem" }}>{clipboardFallback.label}<input readOnly value={clipboardFallback.value} onFocus={(event) => event.currentTarget.select()} aria-label={`${clipboardFallback.label}手动复制内容`} style={{ display: "block", width: "100%", marginTop: "0.25rem", overflowWrap: "anywhere" }} /></label></div>}
+    {checkoutRequestError && <div className="error-banner" role="alert" aria-live="assertive">无法确认是否已有待审付款申请；为避免重复提交，当前暂不可创建新申请。刷新并确认订阅服务版本后重试：{checkoutRequestError}</div>}
+    {pendingCheckouts.length > 0 && <div className="form-message subscription-pending-note" role="status" aria-live="polite"><Clock3 size={15} />当前有 {pendingCheckouts.length} 个待审核付款申请；审核完成前暂不可再次提交，以避免重复申请。</div>}
+
+    {!overview && <section className="panel subscription-state" role="status" aria-live="polite"><strong>暂时无法显示工作空间订阅</strong><p>首次加载或刷新订阅信息失败。请检查连接后重试；付款申请状态与历史记录会分别显示其可用情况。</p><button className="secondary-button" onClick={() => void load()} disabled={refreshing}><RefreshCw size={15} className={refreshing ? "spin" : ""} />{refreshing ? "正在刷新…" : "重试加载订阅"}</button></section>}
 
     {overview && <>
       <section className="panel subscription-current">
         <div className="subscription-current-main">
           <div className="panel-kicker">CURRENT WORKSPACE PLAN</div>
-          <div className="subscription-title-row"><h2>{overview.subscription.name}</h2><span className={`state-chip ${overview.subscription.status === "active" ? "good" : ""}`}><span className="mini-dot" />{statusNames[overview.subscription.status] ?? overview.subscription.status}</span></div>
+          <div className="subscription-title-row"><h2>{overview.subscription.name}</h2><StatusBadge status={overview.subscription.status} label={statusNames[overview.subscription.status] ?? overview.subscription.status} tone={subscriptionTone(overview.subscription.status)} /></div>
           <p>{overview.plans.find((plan) => plan.id === overview.subscription.plan_id)?.description ?? "当前工作空间订阅"}</p>
           <div className="subscription-period">计费周期：{dateText(overview.subscription.current_period_start)} — {dateText(overview.subscription.current_period_end)}</div>
           {overview.subscription.cancel_at_period_end === 1 && <div className="subscription-cancelled"><Clock3 size={15} />已安排在本计费周期结束时取消，权益仍可使用至上述结束时间。</div>}
@@ -232,15 +269,15 @@ export default function SubscriptionPage({ auth }: Props) {
 
     <section className="panel table-panel subscription-history">
       <div className="panel-heading"><div><div className="panel-kicker">CHECKOUT APPLICATIONS</div><h2>付款申请</h2></div><span className="state-chip"><CreditCard size={14} />{checkoutRequests.length} 条记录</span></div>
-      {checkoutRequests.length ? <div className="record-list">{checkoutRequests.map((request) => <div className="record-row" key={request.requestId}><div><strong>{request.planCode.toUpperCase()} · {formatPrice(request.amountMinor, request.currency)} · {periodName(request.billingPeriod)}</strong><span>申请状态：{request.status === "pending" ? "待处理" : request.status === "paid" ? "已通过" : request.status === "rejected" ? "已拒绝" : request.status === "cancelled" ? "已取消" : request.status}{!request.paymentAsset && request.paymentStatus ? ` · 付款：${paymentStatusName(request.paymentStatus)}` : ""}{request.hasProof ? " · 凭证已上传" : ""}</span>{request.status !== "cancelled" && request.status !== "rejected" && request.paymentAsset === "USDT" && request.paymentNetwork === "TRC20" && request.paymentAddress && request.expectedPaymentAmount && <div className="subscription-crypto-payment"><div className="subscription-crypto-heading"><strong>USDT / TRC20 链上付款</strong><span className="state-chip"><span className="mini-dot" />{paymentStatusName(request.paymentStatus)}</span></div><div className="subscription-payment-amount"><span>精确付款金额</span><strong>{request.expectedPaymentAmount} USDT</strong></div><div className="subscription-payment-address"><span>收款地址</span><code>{request.paymentAddress}</code></div><div className="subscription-payment-actions"><button className="secondary-button small" onClick={() => { void navigator.clipboard?.writeText(request.paymentAddress ?? ""); setMessage("收款地址已复制"); }}>复制地址</button><button className="secondary-button small" onClick={() => { void navigator.clipboard?.writeText(request.expectedPaymentAmount ?? ""); setMessage("精确付款金额已复制"); }}>复制金额</button></div><small>必须使用 TRON/TRC20 网络发送 USDT，并支付上面的精确金额。少付、多付、错误网络或错误资产不会自动激活。</small>{request.paymentTxHash && <small>交易哈希：{request.paymentTxHash} · 确认数：{request.paymentConfirmations ?? 0}</small>}</div>}{request.paymentReference && <small>付款参考号：{request.paymentReference}</small>}<small>申请编号：{request.requestId} · 创建于 {dateText(request.createdAt)}</small>
+      {checkoutRequests.length ? <div className="record-list">{[...checkoutRequests].sort((a, b) => Number(b.requestId === newRequestId) - Number(a.requestId === newRequestId)).map((request) => <div className="record-row" id={`checkout-request-${request.requestId}`} key={request.requestId} style={request.requestId === newRequestId ? { outline: "2px solid #7ca9a0", outlineOffset: "2px", borderRadius: "0.75rem", background: "rgba(228, 240, 236, 0.45)" } : undefined}><div style={{ minWidth: 0 }}><strong style={{ display: "block", overflowWrap: "anywhere" }}>{request.planCode.toUpperCase()} · {formatPrice(request.amountMinor, request.currency)} · {periodName(request.billingPeriod)}</strong><div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.4rem", marginTop: "0.4rem" }}><span>申请状态：</span><StatusBadge status={request.status} label={request.status === "pending" ? "待处理" : request.status === "paid" ? "已通过" : request.status === "rejected" ? "已拒绝" : request.status === "cancelled" ? "已取消" : request.status} />{request.paymentStatus && !(request.paymentAsset === "USDT" && request.paymentNetwork === "TRC20" && request.paymentAddress && request.expectedPaymentAmount) && <StatusBadge status={request.paymentStatus} label={paymentStatusName(request.paymentStatus)} tone={paymentTone(request.paymentStatus)} />}{request.hasProof && <span>付款凭证已上传</span>}</div>{request.status !== "cancelled" && request.status !== "rejected" && request.paymentAsset === "USDT" && request.paymentNetwork === "TRC20" && request.paymentAddress && request.expectedPaymentAmount && <div className="subscription-crypto-payment"><div className="subscription-crypto-heading"><strong>USDT / TRC20 链上付款</strong><StatusBadge status={request.paymentStatus} label={paymentStatusName(request.paymentStatus)} tone={paymentTone(request.paymentStatus)} /></div><div className="subscription-payment-amount"><span>精确付款金额（不可自行四舍五入）</span><strong style={{ overflowWrap: "anywhere", fontSize: "1.15rem", lineHeight: 1.5 }}>{request.expectedPaymentAmount} USDT</strong></div><div className="subscription-payment-address"><span>收款地址（仅限 TRON/TRC20 网络）</span><code style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word", fontSize: "0.95rem", lineHeight: 1.6 }}>{request.paymentAddress}</code></div><div className="subscription-payment-actions"><button className="secondary-button" onClick={() => void copyPaymentValue("收款地址", request.paymentAddress ?? "")}>复制地址</button><button className="secondary-button" onClick={() => void copyPaymentValue("精确付款金额", request.expectedPaymentAmount ?? "")}>复制金额</button></div><p style={{ lineHeight: 1.65, margin: "0.65rem 0" }}>请只使用自己的钱包，通过 TRON/TRC20 网络发送 USDT，并支付本申请的精确金额。错误资产、错误网络、少付或多付均不会自动通过。链上确认仅表示检测到链上交易，不代表订阅权益已激活；权益以本页订阅状态更新为准。</p>{request.paymentTxHash && <div style={{ overflowWrap: "anywhere", wordBreak: "break-word", lineHeight: 1.65, marginTop: "0.5rem" }}>交易哈希：<code style={{ whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word", fontSize: "0.95rem" }}>{request.paymentTxHash}</code> · 确认数：{request.paymentConfirmations ?? 0}</div>}</div>}{request.paymentReference && <div style={{ overflowWrap: "anywhere", lineHeight: 1.6 }}>付款参考号：{request.paymentReference}</div>}<div style={{ overflowWrap: "anywhere", lineHeight: 1.6 }}>申请编号：{request.requestId} · 创建于 {dateText(request.createdAt)}</div>
         {request.status === "pending" && canManage && <div className="proof-upload-control subscription-proof-upload"><label>付款凭证 <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) setProofFiles((current) => ({ ...current, [request.requestId]: file })); }} /></label><input className="subscription-proof-reference" aria-label={`付款参考号 ${request.requestId}`} value={proofReferences[request.requestId] ?? ""} maxLength={200} onChange={(event) => setProofReferences((current) => ({ ...current, [request.requestId]: event.target.value }))} placeholder="转账参考号（选填）" /><div className="subscription-checkout-actions"><button className="secondary-button small" onClick={() => void uploadProof(request)} disabled={busy !== null || !proofFiles[request.requestId]}><Upload size={14} />{busy === `proof:${request.requestId}` ? "上传中…" : request.hasProof ? "替换凭证" : "上传凭证"}</button><button className="secondary-button small danger-button" onClick={() => void cancelCheckout(request)} disabled={busy !== null}><XCircle size={14} />{busy === `checkout-cancel:${request.requestId}` ? "取消中…" : "取消订单"}</button></div></div>}
-      </div></div>)}</div> : <div className="subscription-empty">{checkoutRequestError ? `申请列表暂不可用：${checkoutRequestError}` : "暂无付款申请记录。"}</div>}
+      </div></div>)}</div> : <div className="subscription-empty" role="status" aria-live="polite">{checkoutRequestError ? `申请列表暂不可用：${checkoutRequestError}` : refreshing ? "正在刷新付款申请…" : "暂无付款申请记录。新建申请后会显示在此处。"}</div>}
     </section>
 
-    {historyError && <div className="error-banner">订阅历史加载失败：{historyError}</div>}
+    {historyError && <div className="error-banner" role="alert" aria-live="assertive">订阅历史加载失败：{historyError}</div>}
     <section className="panel table-panel subscription-history">
       <div className="panel-heading"><div><div className="panel-kicker">WORKSPACE SUBSCRIPTION EVENTS</div><h2>订阅变更历史</h2></div><span className="state-chip"><Sparkles size={14} />{events.length} 条事件</span></div>
-      {events.length ? <div className="record-list">{events.map((event) => <div className="record-row" key={event.id}><div><strong>{eventNames[event.event_type] ?? event.event_type}</strong><span>{describeEvent(event)}</span><small>{dateText(event.created_at)}{event.actor_user_id ? ` · 用户 ${event.actor_user_id}` : event.actor_admin_id ? ` · 管理员 ${event.actor_admin_id}` : ""}</small></div></div>)}</div> : <div className="subscription-empty">{overview ? "该工作空间暂时没有订阅事件。" : "订阅信息不可用时，历史记录也可能受到后端 schema 状态影响。"}</div>}
+      {events.length ? <div className="record-list">{events.map((event) => <div className="record-row" key={event.id}><div><strong>{eventNames[event.event_type] ?? event.event_type}</strong><span>{describeEvent(event)}</span><small>{dateText(event.created_at)}{event.actor_user_id ? ` · 用户 ${event.actor_user_id}` : event.actor_admin_id ? ` · 管理员 ${event.actor_admin_id}` : ""}</small></div></div>)}</div> : <div className="subscription-empty" role="status" aria-live="polite">{historyError ? `订阅历史当前不可用：${historyError}` : overview ? "该工作空间暂时没有订阅事件。" : "订阅信息不可用，当前没有可显示的历史事件。"}</div>}
     </section>
     {dialog}
   </div>;

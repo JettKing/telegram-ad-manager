@@ -1,6 +1,7 @@
 {
   "routes": [
     { "path": "/", "title": "概览" },
+    { "path": "/overview", "title": "概览" },
     { "path": "/channels", "title": "频道" },
     { "path": "/customers", "title": "客户" },
     { "path": "/packages", "title": "广告套餐" },
