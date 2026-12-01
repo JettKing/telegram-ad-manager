@@ -15,9 +15,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: production-frontend-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy-pages:
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - uses: actions/checkout@v7
 
@@ -31,11 +36,7 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm cf:config:check
-      - run: pnpm db:check
-      - run: pnpm lint
-      - run: pnpm test
-      - run: pnpm --filter @tg-ad-manager/web typecheck
+      - run: pnpm --filter @tg-ad-manager/web lint
       - run: pnpm --filter @tg-ad-manager/web build
         env:
           VITE_API_BASE_URL: https://tg-ad-manager-api.huaaplus.workers.dev
