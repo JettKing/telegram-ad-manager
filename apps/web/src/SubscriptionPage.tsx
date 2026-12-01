@@ -10,6 +10,7 @@ import {
   requestSubscriptionCheckout,
   uploadSubscriptionCheckoutProof,
 } from "./lib/api";
+import { useConfirmDialog } from "./ConfirmDialog";
 import type { AuthData, SubscriptionBillingPeriod, SubscriptionCheckoutRequest, SubscriptionEvent, SubscriptionOverview, SubscriptionPlan } from "./lib/api";
 
 type Props = { auth: AuthData };
@@ -83,6 +84,7 @@ export default function SubscriptionPage({ auth }: Props) {
   const [checkoutRequestError, setCheckoutRequestError] = useState("");
   const [message, setMessage] = useState("");
   const canManage = auth.permissions?.includes("settings:write") ?? ["owner", "admin"].includes(auth.role);
+  const { confirm, dialog } = useConfirmDialog();
 
   const load = async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -140,7 +142,7 @@ export default function SubscriptionPage({ auth }: Props) {
   };
 
   const cancelCheckout = async (request: SubscriptionCheckoutRequest) => {
-    if (!window.confirm("确认取消这笔付款申请？取消后精确付款金额将释放，已上传的付款凭证也会删除。")) return;
+    if (!(await confirm({ title: "确认取消付款申请", description: "取消后精确付款金额将释放，已上传的付款凭证也会删除。", confirmLabel: "确认取消" }))) return;
     setBusy(`checkout-cancel:${request.requestId}`); setError(""); setMessage("");
     try {
       await cancelSubscriptionCheckout(request.requestId);
@@ -154,7 +156,7 @@ export default function SubscriptionPage({ auth }: Props) {
   const scheduleCancellation = async () => {
     if (!overview) return;
     const end = dateText(overview.subscription.current_period_end);
-    if (!window.confirm(`取消不会立即终止权益；当前订阅将于 ${end} 期末结束。确认安排取消？`)) return;
+    if (!(await confirm({ title: "确认安排期末取消", description: `取消不会立即终止权益；当前订阅将于 ${end} 期末结束。`, confirmLabel: "安排取消" }))) return;
     setBusy("cancel");
     setError("");
     setMessage("");
@@ -240,5 +242,6 @@ export default function SubscriptionPage({ auth }: Props) {
       <div className="panel-heading"><div><div className="panel-kicker">WORKSPACE SUBSCRIPTION EVENTS</div><h2>订阅变更历史</h2></div><span className="state-chip"><Sparkles size={14} />{events.length} 条事件</span></div>
       {events.length ? <div className="record-list">{events.map((event) => <div className="record-row" key={event.id}><div><strong>{eventNames[event.event_type] ?? event.event_type}</strong><span>{describeEvent(event)}</span><small>{dateText(event.created_at)}{event.actor_user_id ? ` · 用户 ${event.actor_user_id}` : event.actor_admin_id ? ` · 管理员 ${event.actor_admin_id}` : ""}</small></div></div>)}</div> : <div className="subscription-empty">{overview ? "该工作空间暂时没有订阅事件。" : "订阅信息不可用时，历史记录也可能受到后端 schema 状态影响。"}</div>}
     </section>
+    {dialog}
   </div>;
 }

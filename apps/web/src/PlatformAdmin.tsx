@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Activity, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban, LayoutDashboard, ReceiptText, UsersRound, FileClock } from "lucide-react";
 import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, getPlatformAdminSubscriptions, managePlatformAdminSubscription, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, logoutPlatformAdmin, setPlatformAdminUserStatus } from "./lib/api";
+import { useConfirmDialog } from "./ConfirmDialog";
 import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest, PlatformSaasSubscription, PlatformSubscriptionAction } from "./lib/api";
 
 export default function PlatformAdmin() {
@@ -26,6 +27,7 @@ export default function PlatformAdmin() {
   const [busySubscription, setBusySubscription] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const { confirm, dialog } = useConfirmDialog();
 
   async function loadData(userSearch = userQuery, workspaceSearch = workspaceQuery, checkoutStatus = checkoutFilter, subscriptionsStatus = subscriptionFilter) {
     setError("");
@@ -75,7 +77,7 @@ export default function PlatformAdmin() {
     const prompt = status === "suspended"
       ? `停用 ${user.displayName}（Telegram ID ${user.telegramUserId}）将立即撤销该用户的所有活动会话。确认继续？`
       : `恢复 ${user.displayName} 的平台账户访问？用户需要重新登录。`;
-    if (!window.confirm(prompt)) return;
+    if (!(await confirm({ title: "确认平台管理操作", description: prompt, confirmLabel: "确认执行" }))) return;
     setBusyUser(user.id); setError(""); setNotice("");
     try {
       await setPlatformAdminUserStatus(user.id, status);
@@ -92,7 +94,7 @@ export default function PlatformAdmin() {
     const prompt = decision === "approved"
       ? `请确认已通过银行/转账等系统外方式核实收到 ${amount}。批准后会将申请标记为已付款、激活订阅并登记 SaaS 收入流水。继续？`
       : `确认驳回 ${request.workspaceName ?? request.workspaceId} 的 ${request.planCode.toUpperCase()} 订阅申请？`;
-    if (!window.confirm(prompt)) return;
+    if (!(await confirm({ title: "确认平台管理操作", description: prompt, confirmLabel: "确认执行" }))) return;
     setBusyCheckout(request.requestId); setError(""); setNotice("");
     try {
       await reviewPlatformAdminCheckout(request.requestId, decision, note);
@@ -116,7 +118,7 @@ export default function PlatformAdmin() {
     const prompt = action.action === "cancel"
       ? `确认立即取消 ${subscription.workspaceName ?? subscription.workspaceId} 的 ${subscription.planCode.toUpperCase()} 订阅？这不是退款，已收费用不会自动退回。`
       : `确认${actionLabel}：${subscription.workspaceName ?? subscription.workspaceId}（${subscription.planCode.toUpperCase()}）？`;
-    if (!window.confirm(prompt)) return;
+    if (!(await confirm({ title: "确认平台管理操作", description: prompt, confirmLabel: "确认执行" }))) return;
     setBusySubscription(subscription.subscriptionId); setError(""); setNotice("");
     try {
       await managePlatformAdminSubscription(subscription.subscriptionId, action, note);
@@ -196,6 +198,7 @@ export default function PlatformAdmin() {
       </section>
       <footer className="platform-admin-footer">后台使用受限 API；页面数据与按钮状态不构成授权依据，所有读写操作均由服务端校验并留痕。</footer>
     </main>
+    {dialog}
   </div>;
 }
 
