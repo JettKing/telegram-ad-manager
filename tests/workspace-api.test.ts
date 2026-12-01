@@ -69,7 +69,7 @@ function fixture(members = workspaces) {
 
 async function loggedIn(f = fixture(), identity = IDENTITY, extraEnv: Record<string, string> = {}) {
   const issued = await issueProductionPlatformSession(f.db, identity, SECRET, 3600, NOW);
-  const env = { DB: f.db, SESSION_SECRET: SECRET, D1_SCHEMA_CONTRACT: "production-0025", ...extraEnv };
+  const env = { DB: f.db, SESSION_SECRET: SECRET, D1_SCHEMA_CONTRACT: "production-0026", ...extraEnv };
   return { ...f, env, token: issued.token, sessionId: issued.sessionId };
 }
 

@@ -25,6 +25,7 @@ import { ProductionSubscriptionRepository } from "./production-subscription.js";
 import { isProductionSchemaContract } from "./production-contract.js";
 import { renderTelegramDataCommand, type TelegramDataCommand } from "./telegram-bot-commands.js";
 import { isPlatformAdminTelegramId, issuePlatformAdminSession, readPlatformAdminSession, revokePlatformAdminSession, type PlatformAdminIdentity } from "./platform-admin-auth.js";
+import { scanTronUsdtPayments } from "./crypto-usdt.js";
 
 export interface R2BucketLike {
   put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | Blob | string, options?: { httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> }): Promise<unknown>;
@@ -48,6 +49,9 @@ export interface ApiBindings {
   PLATFORM_ADMIN_TELEGRAM_IDS?: string;
   WEB_APP_ORIGIN?: string;
   ENVIRONMENT?: string;
+  TRON_USDT_RECEIVING_ADDRESS?: string;
+  TRONSCAN_API_KEY?: string;
+  TRONSCAN_API_BASE_URL?: string;
 }
 
 type AppEnv = { Bindings: ApiBindings; Variables: { auth?: IdentityContext; adminAuth?: PlatformAdminIdentity } };
@@ -484,7 +488,7 @@ app.post("/api/v1/subscription/checkout", requireAuth("settings:write"), async (
   try {
     const input = parseCheckoutInput(await context.req.json());
     const result = productionContract(env)
-      ? await new ProductionSubscriptionRepository(env.DB).requestCheckout({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId, input)
+      ? await new ProductionSubscriptionRepository(env.DB).requestCheckout({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId, { ...input, paymentAddress: env.TRON_USDT_RECEIVING_ADDRESS })
       : await subscriptionRepository(env.DB).requestCheckout(auth.tenantId, auth.userId, input);
     return context.json(success(result, requestId(context)), 202);
   }
@@ -496,7 +500,7 @@ app.get("/api/v1/subscription/checkouts", requireAuth("workspace:read"), async (
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
   try {
     const requested = Number(context.req.query("limit") ?? 20);
-    const requests = await new ProductionSubscriptionRepository(env.DB).checkoutRequests({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, Number.isFinite(requested) ? requested : 20);
+    const requests = await new ProductionSubscriptionRepository(env.DB).checkoutRequests({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, Number.isFinite(requested) ? requested : 20, env.TRON_USDT_RECEIVING_ADDRESS);
     return context.json(success({ requests }, requestId(context)));
   }
   catch (error) { return businessError(context, error, requestId(context)); }
@@ -538,6 +542,19 @@ app.post("/api/v1/subscription/checkouts/:requestId/proof", requireAuth("setting
     }
     return businessError(context, error, requestId(context));
   }
+});
+
+app.post("/api/v1/subscription/checkouts/:requestId/cancel", requireAuth("settings:write"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
+  try {
+    const result = await new ProductionSubscriptionRepository(env.DB).cancelCheckout({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId, context.req.param("requestId"));
+    if (result.proofObjectKey && env.R2_BUCKET?.delete) {
+      try { await env.R2_BUCKET.delete(result.proofObjectKey); }
+      catch (cleanupError) { console.error("saas_checkout_cancelled_proof_cleanup_failed", { requestId: context.req.param("requestId"), message: cleanupError instanceof Error ? cleanupError.message : "unknown" }); }
+    }
+    return context.json(success({ requestId: context.req.param("requestId"), cancelled: result.cancelled }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
 });
 
 app.post("/api/v1/subscription/cancel", requireAuth("settings:write"), async (context) => {

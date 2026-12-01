@@ -27,6 +27,11 @@ function endOfPeriod(period: BillingPeriod, now: Date): string {
   return end.toISOString();
 }
 function entitlementPeriod(key: EntitlementKey, now: Date): string { return key.startsWith("monthly_") ? monthPeriod(now) : "lifetime"; }
+function randomUsdtOrderAmount(baseUsdMinor: number): number {
+  const suffix = crypto.getRandomValues(new Uint32Array(1))[0] % 999999 + 1;
+  return baseUsdMinor * 10_000 + suffix;
+}
+function formatUsdtMinor(value: number): string { return `${Math.floor(value / 1_000_000)}.${String(value % 1_000_000).padStart(6, "0")}`; }
 
 export class ProductionSubscriptionRepository {
   constructor(private readonly db: D1Like) {}
@@ -78,7 +83,7 @@ export class ProductionSubscriptionRepository {
     return { subscription, plans, periodKey: monthPeriod(now), entitlements: entitlements.map((item) => ({ ...item, usedValue: used.get(item.entitlement_key) ?? 0 })) };
   }
 
-  async requestCheckout(scope: Scope, userId: string, input: { planCode: string; billingPeriod: BillingPeriod; idempotencyKey: string }, now = new Date()): Promise<{ requestId: string; status: string; amountMinor: number; currency: string }> {
+  async requestCheckout(scope: Scope, userId: string, input: { planCode: string; billingPeriod: BillingPeriod; idempotencyKey: string; paymentAddress?: string }, now = new Date()): Promise<{ requestId: string; status: string; amountMinor: number; currency: string; paymentAsset?: "USDT"; paymentNetwork?: "TRC20"; paymentAddress?: string; expectedPaymentAmount?: string }> {
     const plan = await this.db.prepare(`SELECT p.id, p.code, price.amount_minor, price.currency FROM saas_subscription_plans p
       JOIN saas_subscription_prices price ON price.plan_id = p.id AND price.billing_period = ?
       WHERE p.code = ? AND p.is_active = 1 LIMIT 1`).bind(input.billingPeriod, input.planCode).first<{ id: string; code: string; amount_minor: number; currency: string }>();
@@ -87,13 +92,25 @@ export class ProductionSubscriptionRepository {
     const existing = await this.db.prepare("SELECT id, plan_id, billing_period, amount_minor, currency, status FROM saas_checkout_requests WHERE tenant_id = ? AND workspace_id = ? AND idempotency_key = ? LIMIT 1").bind(scope.tenantId, scope.workspaceId, input.idempotencyKey).first<CheckoutRow>();
     if (existing) {
       if (existing.plan_id !== plan.id || existing.billing_period !== input.billingPeriod || existing.amount_minor !== plan.amount_minor || existing.currency !== plan.currency) throw new BusinessValidationError("IDEMPOTENCY_KEY_CONFLICT", "该幂等键已用于不同订阅请求");
-      return { requestId: existing.id, status: existing.status, amountMinor: existing.amount_minor, currency: existing.currency };
+      const crypto = await this.db.prepare("SELECT payment_asset, payment_network, expected_amount_minor, payment_status FROM saas_checkout_requests WHERE id = ? LIMIT 1").bind(existing.id).first<{ payment_asset: "USDT" | null; payment_network: "TRC20" | null; expected_amount_minor: number | null; payment_status: string }>();
+      return { requestId: existing.id, status: existing.status, amountMinor: existing.amount_minor, currency: existing.currency, ...(crypto?.payment_asset && crypto.expected_amount_minor ? { paymentAsset: crypto.payment_asset, paymentNetwork: crypto.payment_network ?? "TRC20", paymentAddress: input.paymentAddress, expectedPaymentAmount: formatUsdtMinor(crypto.expected_amount_minor) } : {}) };
     }
-    const requestId = crypto.randomUUID(); const timestamp = now.toISOString();
     if (!this.db.batch) throw new Error("ATOMIC_CHECKOUT_CREATE_BATCH_UNAVAILABLE");
-    await this.db.batch([this.db.prepare(`INSERT INTO saas_checkout_requests (id, tenant_id, workspace_id, plan_id, billing_period, amount_minor, currency, status, idempotency_key, requested_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`).bind(requestId, scope.tenantId, scope.workspaceId, plan.id, input.billingPeriod, plan.amount_minor, plan.currency, input.idempotencyKey, userId, timestamp, timestamp), productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId: userId, action: 'subscription.checkout_created', entityType: 'saas_checkout_request', entityId: requestId, after: { status: 'pending', planCode: plan.code, billingPeriod: input.billingPeriod, amountMinor: plan.amount_minor }, createdAt: timestamp }, "EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending')", requestId, scope.tenantId, scope.workspaceId)]);
-    return { requestId, status: "pending", amountMinor: plan.amount_minor, currency: plan.currency };
+    const paymentAddress = input.paymentAddress?.trim() || null;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const requestId = crypto.randomUUID(); const timestamp = now.toISOString();
+      const expectedAmount = paymentAddress ? randomUsdtOrderAmount(plan.amount_minor) : null;
+      try {
+        await this.db.batch([this.db.prepare(`INSERT INTO saas_checkout_requests (id, tenant_id, workspace_id, plan_id, billing_period, amount_minor, currency, status, idempotency_key, requested_by, payment_asset, payment_network, expected_amount_minor, payment_status, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`).bind(requestId, scope.tenantId, scope.workspaceId, plan.id, input.billingPeriod, plan.amount_minor, plan.currency, input.idempotencyKey, userId, paymentAddress ? "USDT" : null, paymentAddress ? "TRC20" : null, expectedAmount, paymentAddress ? "pending" : "not_configured", timestamp, timestamp), productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId: userId, action: 'subscription.checkout_created', entityType: 'saas_checkout_request', entityId: requestId, after: { status: 'pending', planCode: plan.code, billingPeriod: input.billingPeriod, amountMinor: plan.amount_minor, paymentAsset: paymentAddress ? "USDT" : null, paymentNetwork: paymentAddress ? "TRC20" : null, expectedPaymentAmount: expectedAmount ? formatUsdtMinor(expectedAmount) : null }, createdAt: timestamp }, "EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending')", requestId, scope.tenantId, scope.workspaceId)]);
+        return { requestId, status: "pending", amountMinor: plan.amount_minor, currency: plan.currency, ...(expectedAmount ? { paymentAsset: "USDT", paymentNetwork: "TRC20", paymentAddress: paymentAddress!, expectedPaymentAmount: formatUsdtMinor(expectedAmount) } : {}) };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const isUniqueAmountConflict = /UNIQUE constraint failed:.*saas_checkout_requests\.expected_amount_minor|idx_saas_checkout_pending_crypto_amount/.test(message);
+        if (!isUniqueAmountConflict || attempt === 7) throw error;
+      }
+    }
+    throw new Error("CHECKOUT_AMOUNT_ALLOCATION_FAILED");
   }
 
   async cancelAtPeriodEnd(scope: Scope, userId: string, now = new Date()): Promise<{ cancelled: boolean; currentPeriodEnd: string }> {
@@ -116,14 +133,18 @@ export class ProductionSubscriptionRepository {
     return { cancelled: true, currentPeriodEnd: current.current_period_end };
   }
 
-  async checkoutRequests(scope: Scope, limit = 20): Promise<Array<{ requestId: string; planCode: string; billingPeriod: BillingPeriod; amountMinor: number; currency: string; status: string; paymentReference: string | null; hasProof: number; createdAt: string; updatedAt: string }>> {
+  async checkoutRequests(scope: Scope, limit = 20, paymentAddress?: string): Promise<Array<{ requestId: string; planCode: string; billingPeriod: BillingPeriod; amountMinor: number; currency: string; status: string; paymentReference: string | null; hasProof: number; paymentAsset: "USDT" | null; paymentNetwork: "TRC20" | null; expectedPaymentAmount: string | null; paymentStatus: string; paymentAddress: string | null; paymentTxHash: string | null; paymentConfirmations: number | null; createdAt: string; updatedAt: string }>> {
     const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
-    return all(this.db, `SELECT request.id AS requestId, plan.code AS planCode, request.billing_period AS billingPeriod,
+    const rows = await all<{ requestId: string; planCode: string; billingPeriod: BillingPeriod; amountMinor: number; currency: string; status: string; paymentReference: string | null; hasProof: number; paymentAsset: "USDT" | null; paymentNetwork: "TRC20" | null; expectedAmountMinor: number | null; paymentStatus: string; paymentTxHash: string | null; paymentConfirmations: number | null; createdAt: string; updatedAt: string }>(this.db, `SELECT request.id AS requestId, plan.code AS planCode, request.billing_period AS billingPeriod,
         request.amount_minor AS amountMinor, request.currency, request.status, request.payment_reference AS paymentReference,
         CASE WHEN request.proof_object_key IS NULL THEN 0 ELSE 1 END AS hasProof,
+        request.payment_asset AS paymentAsset, request.payment_network AS paymentNetwork,
+        request.expected_amount_minor AS expectedAmountMinor, request.payment_status AS paymentStatus,
+        request.payment_tx_hash AS paymentTxHash, request.payment_confirmations AS paymentConfirmations,
         request.created_at AS createdAt, request.updated_at AS updatedAt
       FROM saas_checkout_requests request JOIN saas_subscription_plans plan ON plan.id = request.plan_id
       WHERE request.tenant_id = ? AND request.workspace_id = ? ORDER BY request.created_at DESC LIMIT ${boundedLimit}`, scope.tenantId, scope.workspaceId);
+    return rows.map(({ expectedAmountMinor, ...row }) => ({ ...row, expectedPaymentAmount: expectedAmountMinor === null ? null : formatUsdtMinor(expectedAmountMinor), paymentAddress: row.paymentAsset ? paymentAddress?.trim() || null : null }));
   }
 
   async attachCheckoutProof(scope: Scope, userId: string, requestId: string, objectKey: string, paymentReference: string | null, now = new Date()): Promise<string | null> {
@@ -146,6 +167,26 @@ export class ProductionSubscriptionRepository {
     if ((results[0]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_PROOF_CONFLICT", "订阅申请状态已变化，请刷新后重试");
     if ((results[1]?.meta?.changes ?? 0) !== 1) throw new Error("CHECKOUT_PROOF_AUDIT_WRITE_FAILED");
     return existing.proof_object_key;
+  }
+
+  async cancelCheckout(scope: Scope, userId: string, requestId: string, now = new Date()): Promise<{ cancelled: boolean; proofObjectKey: string | null }> {
+    const existing = await this.db.prepare(`SELECT id, status, payment_status, proof_object_key
+      FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? LIMIT 1`)
+      .bind(requestId, scope.tenantId, scope.workspaceId)
+      .first<{ id: string; status: string; payment_status: string; proof_object_key: string | null }>();
+    if (!existing) throw new BusinessValidationError("CHECKOUT_REQUEST_NOT_FOUND", "订阅申请不存在或不属于当前工作空间");
+    if (existing.status !== "pending") throw new BusinessValidationError("CHECKOUT_ALREADY_REVIEWED", "该订阅申请已处理，不能取消");
+    if (existing.payment_status === "paid" || existing.payment_status === "confirmed") throw new BusinessValidationError("CHECKOUT_PAYMENT_ALREADY_CONFIRMED", "该订阅申请已有确认付款，不能取消");
+    if (!this.db.batch) throw new Error("ATOMIC_CHECKOUT_CANCEL_BATCH_UNAVAILABLE");
+    const timestamp = now.toISOString();
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE saas_checkout_requests SET status = 'cancelled', updated_at = ?
+        WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending' AND payment_status NOT IN ('paid', 'confirmed')`)
+        .bind(timestamp, requestId, scope.tenantId, scope.workspaceId),
+      productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId: userId, action: 'subscription.checkout_cancelled', entityType: 'saas_checkout_request', entityId: requestId, before: { status: 'pending' }, after: { status: 'cancelled' }, createdAt: timestamp }, "EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'cancelled' AND updated_at = ?)", requestId, scope.tenantId, scope.workspaceId, timestamp),
+    ]);
+    if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_CANCEL_CONFLICT", "订阅申请状态已变化，请刷新后重试");
+    return { cancelled: true, proofObjectKey: existing.proof_object_key };
   }
 
   async platformCheckoutRequests(status: "pending" | "all" = "pending", limit = 50): Promise<Array<{ requestId: string; tenantId: string; tenantName: string | null; workspaceId: string; workspaceName: string | null; planCode: string; planName: string; billingPeriod: BillingPeriod; amountMinor: number; currency: string; status: string; requesterTelegramUserId: string | null; requesterDisplayName: string | null; paymentReference: string | null; hasProof: number; createdAt: string; reviewedAt: string | null; reviewNote: string | null }>> {

@@ -20,7 +20,7 @@ describe("production publish queue worker", () => {
 
   it("retries valid messages when the production execution dependencies are unavailable", async () => {
     const msg = message({ type: "publish_task", taskId: "task-1" });
-    await worker.queue({ queue: "tg-ad-manager-publish", messages: [msg] }, { D1_SCHEMA_CONTRACT: "production-0025" });
+    await worker.queue({ queue: "tg-ad-manager-publish", messages: [msg] }, { D1_SCHEMA_CONTRACT: "production-0026" });
     expect(msg.calls).toEqual([{ action: "retry", options: { delaySeconds: 60 } }]);
   });
 
@@ -31,7 +31,7 @@ describe("production publish queue worker", () => {
         return { bind() { return { async first() { return null; } }; } };
       },
     } as never;
-    await worker.queue({ queue: "tg-ad-manager-publish", messages: [msg] }, { D1_SCHEMA_CONTRACT: "production-0025", DB: db, TELEGRAM_BOT_TOKEN: "test-token" });
+    await worker.queue({ queue: "tg-ad-manager-publish", messages: [msg] }, { D1_SCHEMA_CONTRACT: "production-0026", DB: db, TELEGRAM_BOT_TOKEN: "test-token" });
     expect(msg.calls).toEqual([{ action: "ack" }]);
   });
 });

@@ -39,7 +39,7 @@ const summaryTo = new Date(Date.parse(now) + 5 * 60 * 1000).toISOString();
 function setup() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = OFF");
-  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0024_platform_admin_sessions.sql", "0025_payment_proof_rate_limits.sql"]) {
+  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0024_platform_admin_sessions.sql", "0025_payment_proof_rate_limits.sql", "0026_saas_crypto_usdt_tron.sql"]) {
     database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
   }
   database.exec(`
@@ -61,7 +61,7 @@ function setup() {
       VALUES ('charge-1', 'tenant-1', 'workspace-1', 'subscription-1', 'subscription_charge', 'credit', 10000, 'CNY', 'posted', 'fixture_charge', '${now}', '${now}');
   `);
   const db = new SqliteD1Adapter(database);
-  return { database, db: db as unknown as D1Like, env: { DB: db as unknown as D1Like, SESSION_SECRET: SECRET, D1_SCHEMA_CONTRACT: "production-0025", PLATFORM_ADMIN_TELEGRAM_IDS: "111" } };
+  return { database, db: db as unknown as D1Like, env: { DB: db as unknown as D1Like, SESSION_SECRET: SECRET, D1_SCHEMA_CONTRACT: "production-0026", PLATFORM_ADMIN_TELEGRAM_IDS: "111" } };
 }
 
 async function session(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {

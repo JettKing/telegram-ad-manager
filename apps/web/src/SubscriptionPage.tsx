@@ -3,6 +3,7 @@ import { Check, Clock3, CreditCard, RefreshCw, ShieldAlert, Sparkles, Upload, XC
 import {
   ApiError,
   cancelSubscriptionAtPeriodEnd,
+  cancelSubscriptionCheckout,
   getSubscriptionCheckoutRequests,
   getSubscriptionHistory,
   getSubscriptionOverview,
@@ -28,6 +29,7 @@ const eventNames: Record<string, string> = {
   "subscription.created": "订阅已创建",
   checkout_approved: "付款申请已通过",
   "subscription.checkout_rejected": "付款申请已拒绝",
+  "subscription.checkout_cancelled": "付款申请已取消",
   "subscription.cancel_scheduled": "已安排期末取消",
   "subscription.expired": "订阅已到期",
 };
@@ -137,6 +139,18 @@ export default function SubscriptionPage({ auth }: Props) {
     } finally { setBusy(null); }
   };
 
+  const cancelCheckout = async (request: SubscriptionCheckoutRequest) => {
+    if (!window.confirm("确认取消这笔付款申请？取消后精确付款金额将释放，已上传的付款凭证也会删除。")) return;
+    setBusy(`checkout-cancel:${request.requestId}`); setError(""); setMessage("");
+    try {
+      await cancelSubscriptionCheckout(request.requestId);
+      setMessage("付款申请已取消；如需继续订阅，请重新提交申请。");
+      await load(true);
+    } catch (reason) {
+      setError(reason instanceof ApiError ? `[${reason.code}] ${reason.message}（HTTP ${reason.status}）` : reason instanceof Error ? reason.message : "取消付款申请失败");
+    } finally { setBusy(null); }
+  };
+
   const scheduleCancellation = async () => {
     if (!overview) return;
     const end = dateText(overview.subscription.current_period_end);
@@ -160,7 +174,7 @@ export default function SubscriptionPage({ auth }: Props) {
   return <div className="subscription-page">
     <section className="subscription-notice">
       <div className="subscription-notice-icon"><ShieldAlert size={19} /></div>
-      <div><strong>USDT/TRC20 订阅付款已启用</strong><span>请严格按照每笔申请显示的收款地址、网络和精确金额付款。链上确认后会自动激活订阅；人工凭证入口仅作为备用处理方式。广告订单收款与 SaaS 订阅费用是不同账目。</span></div>
+      <div><strong>USDT/TRC20 订阅付款已启用</strong><span>每笔申请都有独立的精确金额；链上确认后自动激活，人工凭证仅作为备用处理方式。</span></div>
     </section>
     {error && <div className="error-banner">{error}</div>}
     {message && <div className="form-message subscription-message">{message}</div>}
@@ -216,8 +230,8 @@ export default function SubscriptionPage({ auth }: Props) {
 
     <section className="panel table-panel subscription-history">
       <div className="panel-heading"><div><div className="panel-kicker">CHECKOUT APPLICATIONS</div><h2>付款申请</h2></div><span className="state-chip"><CreditCard size={14} />{checkoutRequests.length} 条记录</span></div>
-      {checkoutRequests.length ? <div className="record-list">{checkoutRequests.map((request) => <div className="record-row" key={request.requestId}><div><strong>{request.planCode.toUpperCase()} · {formatPrice(request.amountMinor, request.currency)} · {periodName(request.billingPeriod)}</strong><span>状态：{request.status === "pending" ? "待付款/审核" : request.status === "paid" ? "已通过" : request.status === "rejected" ? "已拒绝" : request.status === "cancelled" ? "已取消" : request.status} · 付款：{paymentStatusName(request.paymentStatus)}{request.hasProof ? " · 凭证已上传" : ""}</span>{request.paymentAsset === "USDT" && request.paymentNetwork === "TRC20" && request.paymentAddress && request.expectedPaymentAmount && <div className="subscription-crypto-payment"><div className="subscription-crypto-heading"><strong>USDT / TRC20 链上付款</strong><span className="state-chip"><span className="mini-dot" />{paymentStatusName(request.paymentStatus)}</span></div><div className="subscription-payment-amount"><span>精确付款金额</span><strong>{request.expectedPaymentAmount} USDT</strong></div><div className="subscription-payment-address"><span>收款地址</span><code>{request.paymentAddress}</code></div><div className="subscription-payment-actions"><button className="secondary-button small" onClick={() => { void navigator.clipboard?.writeText(request.paymentAddress ?? ""); setMessage("收款地址已复制"); }}>复制地址</button><button className="secondary-button small" onClick={() => { void navigator.clipboard?.writeText(request.expectedPaymentAmount ?? ""); setMessage("精确付款金额已复制"); }}>复制金额</button></div><small>必须使用 TRON/TRC20 网络发送 USDT，并支付上面的精确金额。少付、多付、错误网络或错误资产不会自动激活。</small>{request.paymentTxHash && <small>交易哈希：{request.paymentTxHash} · 确认数：{request.paymentConfirmations ?? 0}</small>}</div>}{request.paymentReference && <small>付款参考号：{request.paymentReference}</small>}<small>申请编号：{request.requestId} · 创建于 {dateText(request.createdAt)}</small>
-        {request.status === "pending" && canManage && <div className="proof-upload-control subscription-proof-upload"><label>付款凭证 <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) setProofFiles((current) => ({ ...current, [request.requestId]: file })); }} /></label><input aria-label={`付款参考号 ${request.requestId}`} value={proofReferences[request.requestId] ?? ""} maxLength={200} onChange={(event) => setProofReferences((current) => ({ ...current, [request.requestId]: event.target.value }))} placeholder="转账参考号（选填）" /><button className="secondary-button small" onClick={() => void uploadProof(request)} disabled={busy !== null || !proofFiles[request.requestId]}><Upload size={14} />{busy === `proof:${request.requestId}` ? "上传中…" : request.hasProof ? "替换凭证" : "上传凭证"}</button></div>}
+      {checkoutRequests.length ? <div className="record-list">{checkoutRequests.map((request) => <div className="record-row" key={request.requestId}><div><strong>{request.planCode.toUpperCase()} · {formatPrice(request.amountMinor, request.currency)} · {periodName(request.billingPeriod)}</strong><span>申请状态：{request.status === "pending" ? "待处理" : request.status === "paid" ? "已通过" : request.status === "rejected" ? "已拒绝" : request.status === "cancelled" ? "已取消" : request.status}{!request.paymentAsset && request.paymentStatus ? ` · 付款：${paymentStatusName(request.paymentStatus)}` : ""}{request.hasProof ? " · 凭证已上传" : ""}</span>{request.status !== "cancelled" && request.status !== "rejected" && request.paymentAsset === "USDT" && request.paymentNetwork === "TRC20" && request.paymentAddress && request.expectedPaymentAmount && <div className="subscription-crypto-payment"><div className="subscription-crypto-heading"><strong>USDT / TRC20 链上付款</strong><span className="state-chip"><span className="mini-dot" />{paymentStatusName(request.paymentStatus)}</span></div><div className="subscription-payment-amount"><span>精确付款金额</span><strong>{request.expectedPaymentAmount} USDT</strong></div><div className="subscription-payment-address"><span>收款地址</span><code>{request.paymentAddress}</code></div><div className="subscription-payment-actions"><button className="secondary-button small" onClick={() => { void navigator.clipboard?.writeText(request.paymentAddress ?? ""); setMessage("收款地址已复制"); }}>复制地址</button><button className="secondary-button small" onClick={() => { void navigator.clipboard?.writeText(request.expectedPaymentAmount ?? ""); setMessage("精确付款金额已复制"); }}>复制金额</button></div><small>必须使用 TRON/TRC20 网络发送 USDT，并支付上面的精确金额。少付、多付、错误网络或错误资产不会自动激活。</small>{request.paymentTxHash && <small>交易哈希：{request.paymentTxHash} · 确认数：{request.paymentConfirmations ?? 0}</small>}</div>}{request.paymentReference && <small>付款参考号：{request.paymentReference}</small>}<small>申请编号：{request.requestId} · 创建于 {dateText(request.createdAt)}</small>
+        {request.status === "pending" && canManage && <div className="proof-upload-control subscription-proof-upload"><label>付款凭证 <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) setProofFiles((current) => ({ ...current, [request.requestId]: file })); }} /></label><input aria-label={`付款参考号 ${request.requestId}`} value={proofReferences[request.requestId] ?? ""} maxLength={200} onChange={(event) => setProofReferences((current) => ({ ...current, [request.requestId]: event.target.value }))} placeholder="转账参考号（选填）" /><div className="subscription-checkout-actions"><button className="secondary-button small" onClick={() => void uploadProof(request)} disabled={busy !== null || !proofFiles[request.requestId]}><Upload size={14} />{busy === `proof:${request.requestId}` ? "上传中…" : request.hasProof ? "替换凭证" : "上传凭证"}</button><button className="secondary-button small danger-button" onClick={() => void cancelCheckout(request)} disabled={busy !== null}><XCircle size={14} />{busy === `checkout-cancel:${request.requestId}` ? "取消中…" : "取消订单"}</button></div></div>}
       </div></div>)}</div> : <div className="subscription-empty">{checkoutRequestError ? `申请列表暂不可用：${checkoutRequestError}` : "暂无付款申请记录。"}</div>}
     </section>
 
