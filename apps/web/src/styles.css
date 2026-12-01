@@ -19,6 +19,7 @@
   --amber-soft: #fff4df;
   --red: #c33d4b;
   --red-soft: #fff0f1;
+  --muted-detail: #8b97a8;
   --shadow-card: 0 2px 5px rgba(24, 42, 72, .025), 0 12px 34px rgba(24, 42, 72, .055);
   --shadow-float: 0 20px 60px rgba(19, 36, 63, .18);
   --radius-card: 22px;
@@ -227,13 +228,13 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .order-tools { margin-top: 14px; justify-content: flex-start; }
 .order-tools input { min-width: 170px; }
 .order-tools select { min-width: 190px; }
-.order-filter-summary { margin-top: 8px; color: #8b97a8; font-size: 9px; }
+.order-filter-summary { margin-top: 8px; color: var(--muted-detail); font-size: 9px; }
 .timeline-list { margin-top: 14px; padding-left: 8px; }
 .timeline-row { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 .timeline-dot { width: 8px; height: 8px; flex: 0 0 8px; margin-top: 4px; border-radius: 50%; background: #398bed; box-shadow: 0 0 0 4px rgba(57,139,237,.12); }
 .timeline-row div { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
 .timeline-row strong { color: #35435b; font-size: 10px; }
-.timeline-row span:not(.timeline-dot) { color: #8b97a8; font-size: 9px; line-height: 1.5; }
+.timeline-row span:not(.timeline-dot) { color: var(--muted-detail); font-size: 9px; line-height: 1.5; }
 .review-note { min-width: 150px !important; max-width: 190px !important; }
 .proof-upload-control { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .proof-upload-control .form-message { margin-top: 0; }
