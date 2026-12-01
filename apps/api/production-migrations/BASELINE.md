@@ -4,24 +4,24 @@
 
 The production D1 schema is governed by the live schema captured in [`docs/production-schema-inventory.json`](../../docs/production-schema-inventory.json). The inventory contains schema metadata only and no application data.
 
-The production database currently has two historical ledgers:
+The production database has two historical ledgers:
 
-- `schema_migrations`: application baseline versions `0001` through `0008`. These were applied before this repository owned the production migration chain.
-- `d1_migrations`: Cloudflare/Wrangler records `0001_core_foundation.sql` and repository migrations `0018` through `0025`.
+- `schema_migrations`: application baseline versions `0001` through `0008`, applied before this repository owned the production migration chain.
+- `d1_migrations`: Cloudflare/Wrangler records the external baseline and repository migrations `0018` through `0026`.
 
 The `0001`–`0008` application ledger is the external baseline. The repository must not recreate it by copying `apps/api/migrations`, because production uses different table names and production-specific schema evolution.
 
 ## Repository chain
 
 - `archive/0009`–`archive/0017`: reviewed production follow-up migrations.
-- `active/0018`–`active/0025`: deployable production migrations.
-- `D1_SCHEMA_CONTRACT=production-0025`: selects the production adapters and the active production lifecycle.
+- `active/0018`–`active/0026`: deployable production migrations.
+- `D1_SCHEMA_CONTRACT=production-0026`: selects the current production adapters and active production lifecycle, including USDT/TRC20 scanning.
 
-The active migration directory intentionally begins at `0018` because Cloudflare has already recorded those migrations on the live database. A zero-to-production rebuild must first provision the external `0001`–`0008` baseline, then apply the archived and active production chain. Until the SQL for that external baseline is reconstructed and validated on an isolated D1, production is not advertised as independently rebuildable.
+The active migration directory intentionally begins at `0018` because Cloudflare has already recorded the external baseline and historical production migrations on the live database. A zero-to-production rebuild must first provision the external `0001`–`0008` baseline, then apply the archived and active production chain. The checked-in baseline SQL, migration replay and inventory are now validated locally through `pnpm db:baseline:check`; an isolated D1 rebuild remains a separate operational drill and must not be confused with the live database.
 
-## Required next validation
+## Required production safety
 
-1. Reconstruct the pre-`0009` production baseline from the live schema and historical deployment artifacts.
-2. Apply it to a disposable Cloudflare D1, then apply `0009`–`0025` in order.
-3. Compare `sqlite_master` objects and required columns with this inventory.
-4. Run the production API smoke suite against that disposable D1 before changing the production migration directory.
+1. Back up and validate the target D1 before any production migration.
+2. Apply only `apps/api/production-migrations/active/` through the protected deployment workflow.
+3. Run `pnpm db:baseline:check`, the full test/build gate and the post-deploy health/Cron checks.
+4. Keep real Telegram, customer-notification, financial-reconciliation and small-value USDT/TRC20 evidence in `docs/production-acceptance-2026-12-01.md` or a later dated acceptance record.

@@ -1,5 +1,7 @@
 # Telegram 集成依据与实现说明
 
+> 当前状态（2026-12-01）：本文件后文的“尚未进行真实 Telegram 外部联调”是早期快照。当前已完成部分真实 Bot/Mini App/测试频道验收，但完整媒体、订单、通知和付款 E2E 仍未完成。请以 [`../docs/production-acceptance-2026-12-01.md`](production-acceptance-2026-12-01.md) 和 [`../PROJECT_STATUS.md`](../PROJECT_STATUS.md) 为当前事实源。
+
 本阶段实现依据 Telegram 官方文档：Mini App 的 `initData` 必须在服务端验证，不能信任 `initDataUnsafe`；HMAC 校验使用按字母排序的全部字段构造 `data_check_string`，仅排除 `hash`，用 `HMAC-SHA256(bot_token, "WebAppData")` 派生密钥，再校验 `hash`，同时检查 `auth_date` 的新鲜度。官方文档将 `signature` 描述为第三方 Ed25519 校验字段，因此第三方校验另有排除 `hash` 和 `signature` 的数据构造规则；本项目当前是 Bot Token HMAC 路径。
 
 Webhook 由 `setWebhook` 的 `secret_token` 配置，Telegram 会在请求中发送 `X-Telegram-Bot-Api-Secret-Token`；Telegram 在收到非 2xx 时会重试，因此服务端先校验、去重和持久化最小 Update，再交给后续异步处理。

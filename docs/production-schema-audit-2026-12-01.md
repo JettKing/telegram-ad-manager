@@ -55,7 +55,7 @@
 | `apps/api/src/publishing.ts` | 9 | 本地 `ad_publish_tasks`、`planned_at` 等 |
 | `packages/telegram/src/webhook.ts`（`D1WebhookUpdateStore`） | 7 | 本地 webhook schema；生产使用同文件 `ProductionD1WebhookUpdateStore` |
 
-生产契约下，`app.ts` 的 `channelRepository` / `mediaRepository` / `businessRepository` / `paymentRepository` / `publishRepository` 均通过 `productionContract(env)` 选择 `Production*` 仓储；排期创建路由同样显式走 `ProductionPublishRepository`。旧仓储仅在非 `production-0025` 契约下启用，因此其失败不影响生产路径。
+生产契约下，`app.ts` 的 `channelRepository` / `mediaRepository` / `businessRepository` / `paymentRepository` / `publishRepository` 均通过 `productionContract(env)` 选择 `Production*` 仓储；排期创建路由同样显式走 `ProductionPublishRepository`。旧仓储仅在非 `production-0026` 契约下启用，因此其失败不影响生产路径。
 
 ### 按领域覆盖
 
@@ -81,4 +81,4 @@
 
 - `prepare` 编译通过只证明 SQL 的表/列/语法与生产 schema 一致，不证明 CHECK 约束值域、运行时数据、并发和 Telegram 外部行为。
 - 本次未对生产 D1 做任何写入；隔离 D1 的写入回归、付款/退款对账、媒体 Webhook、客户通知送达和发布失败恢复仍需按 `TODO.md` 的 P0 验收项分别执行。
-- 生产迁移 `0025` 已在 `2026-11-30 18:02:54` 应用，生产库当前为 `production-0025` 契约。
+- 本文档在 0026 部署前生成；随后生产迁移 `0026_saas_crypto_usdt_tron.sql` 已由部署 workflow `46598753759` 应用。当前生产 contract 为 `production-0026`，0026 的表和索引已同步到 `docs/production-schema-inventory.json`，并由 `pnpm db:baseline:check` 验证。

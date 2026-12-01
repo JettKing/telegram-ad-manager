@@ -1,12 +1,21 @@
 # TG Ad Manager V1.1
 
-TG Ad Manager 是 Telegram 广告管理 SaaS 的工程基线，按多租户、可审计、可恢复、真实外部服务分层建设。当前阶段聚焦 Cloudflare 生产 schema adapter，避免把开发环境的旧 `ad_*` 契约直接部署到真实 D1。
+TG Ad Manager 是 Telegram 广告管理 SaaS，提供 Telegram Bot、Mini App、Web 管理后台、Cloudflare Workers API 和 Cloudflare D1 持久化。
 
-## 当前阶段
+## 当前生产状态
 
-Cloudflare 生产 D1 迁移 0018（退款实际出款）与 0019（多币种财务）均已受控应用；后端 Worker 与前端 Finance UI 已部署。人工财务支持 CNY、USD、TON、USDT，USDT 网络为 TON、TRON；币种选项仅显示代码。CI、测试、类型检查和构建成功。历史迁移仍在 `apps/api/production-migrations/archive/`，Wrangler 仅扫描 `active/`，避免错误重放。
+当前生产 contract 为 `production-0026`，对应提交 `c884430` 的后端部署已成功完成。生产 D1 已应用 active migrations `0018`–`0026`；其中 `0026_saas_crypto_usdt_tron.sql` 已启用 USDT/TRC20 订阅收款数据结构和 Cron 扫描路径。
 
-必须区分代码/CI 通过、部署完成与真实生产业务验收。操作者已确认 Bot `/start` 回复、Mini App 打开、测试频道绑定，以及通过生产后台向测试频道发送消息并验证到期删除。完整订单/媒体/多币种收款退款对账、客户通知和失败恢复仍需分别验收；订阅生产 schema 尚未接入，相关接口保持阻断。详见 `PROJECT_STATUS.md` 和 `TODO.md`。
+生产地址：
+
+- 前端：`https://telegram-ad-manager.pages.dev`
+- API Worker：`https://tg-ad-manager-api.huaaplus.workers.dev`
+
+已确认的生产基础链路包括 Bot `/start`、Mini App 打开、测试频道绑定、测试频道发布和到期删除。线上 `/health/ready` 和 Cron liveness 正常。USDT/TRC20 自动收款已部署：系统只会在官方 TRON USDT 合约、TRC20 网络、收款地址、唯一金额和至少 20 个确认全部匹配时自动激活订阅。
+
+必须区分代码/CI 通过、部署完成和真实生产业务验收。当前仍需用真实测试账号完成媒体入库/审核、完整订单至付款审核流程、多币种人工财务对账、客户通知送达、失败恢复，以及真实小额 USDT/TRC20 付款的端到端验收。系统不保存私钥/助记词、不自动转账、不实现自动续费。
+
+最新验收证据见 [`docs/production-acceptance-2026-12-01.md`](docs/production-acceptance-2026-12-01.md)。
 
 ## 开发
 
@@ -14,6 +23,7 @@ Cloudflare 生产 D1 迁移 0018（退款实际出款）与 0019（多币种财�
 pnpm install
 pnpm cf:config:check
 pnpm db:check
+pnpm db:baseline:check
 pnpm typecheck
 pnpm lint
 pnpm test
@@ -21,19 +31,19 @@ pnpm build
 pnpm dev
 ```
 
-前端监听 3000，API 监听 8787。浏览器可访问 `/`，健康接口为 `/health`、`/health/ready`、`/api/v1/health`，页面路由清单为 `/manus-routes.json`。
+前端默认监听 3000，API 默认监听 8787。健康接口为 `/health`、`/health/ready`、`/api/v1/health`，页面路由清单为 `/manus-routes.json`。
 
 平台会话需要在受保护环境配置 `SESSION_SECRET`；Telegram 认证还需要 `TELEGRAM_BOT_TOKEN`，生产持久化需要 Cloudflare D1 binding。客户端使用 `Authorization: Bearer <session.token>`，不要把 Bot Token 或 Session Secret 放在前端。
 
 ## 文档
 
-- `plan.md`：实施、架构和 UI 设计计划。
-- `TODO.md`：按阶段拆分的验收任务。
-- `PROJECT_STATUS.md`：真实当前状态。
-- `PRODUCTION_INTEGRATION.md`：Cloudflare 生产资源审计和部署边界。
-- `DATABASE_SCHEMA.md`：仓库表边界、约束和迁移说明。
-- `API_SPEC.md`：已实现与计划 API。
-- `DEPLOYMENT.md`：本地基线、生产配置和 Cloudflare 操作顺序。
-- `TEST_REPORT.md`：实际测试命令和外部联调边界。
-- `KNOWN_ISSUES.md`：未配置的外部依赖与当前限制。
-- `docs/production-schema-adapter.md`：生产 D1 发布契约适配说明。
+- [`plan.md`](plan.md)：实施、架构和 UI 设计计划。
+- [`TODO.md`](TODO.md)：按阶段拆分的验收任务。
+- [`PROJECT_STATUS.md`](PROJECT_STATUS.md)：当前真实状态和上线边界。
+- [`docs/production-acceptance-2026-12-01.md`](docs/production-acceptance-2026-12-01.md)：最新生产验收记录。
+- [`PRODUCTION_INTEGRATION.md`](PRODUCTION_INTEGRATION.md)：生产资源和集成边界；历史段落以时间戳为准。
+- [`DATABASE_SCHEMA.md`](DATABASE_SCHEMA.md)：表边界、约束和迁移说明。
+- [`API_SPEC.md`](API_SPEC.md)：已实现 API 和 production contract。
+- [`DEPLOYMENT.md`](DEPLOYMENT.md)：本地基线、生产配置和部署顺序。
+- [`TEST_REPORT.md`](TEST_REPORT.md)：测试命令和外部联调边界。
+- [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md)：仍存在的限制。

@@ -1,23 +1,47 @@
 # TEST_REPORT
 
-## 2026-11-28 生产验收补充
+## 当前发布门禁（2026-12-01）
 
-- 修复提交 `be8d85efa20c91838eb8a37b95ba7a481863e7cd` 的后端生产部署 workflow `46160931633` 成功；部署后 readiness 返回 HTTP 200、`ready: true`。本地 123 项测试及 typecheck、lint、build、数据库配置检查通过。
-- 操作者确认生产 Bot `/start` 收到回复、Mini App 按钮可打开；并确认测试频道绑定、生产后台向测试频道真实发送消息及验证到期删除均已通过。
-- 以上是操作者确认的生产功能验收，不等同于完整业务 E2E。媒体入库、全订单/多币种收退款对账、客户通知和发布失败恢复仍需分别确认；本报告不声称真实资金交易已执行。
+当前生产发布提交：`c884430`。后端部署 workflow `46598753759` 和 CI run `46598753769` 均成功。
 
-## 2026-11-29 管理功能本地回归
+以下检查已通过：
 
-- 客户资料编辑/停用恢复、套餐编辑改价/停售恢复、频道权限复查/软解绑/显式重绑已完成本地实现；停用客户不能创建新订单，解绑频道不能用于新单或被并发复查重新激活。复查失败会禁用该频道的新下单资格。
-- 新增回归用例覆盖开发/生产仓储停用客户约束、套餐改价/停售仅更新套餐、不改变历史订单价格快照、生产订单同一套餐快照写入、解绑竞态、复查失败 fail-closed、租户范围及角色权限矩阵。
-- `pnpm test`：22 个测试文件、129 项通过；`pnpm typecheck`、`pnpm lint`、`pnpm db:check`、`pnpm build`、`git diff --check` 均通过。本段记录本地代码回归结果，不单独证明 GitHub 发布 workflow 成功或生产业务验收完成。
+- `pnpm cf:config:check`
+- `pnpm db:check`
+- `pnpm db:baseline:check`
+- `pnpm typecheck`
+- `pnpm lint`
+- `pnpm test`
+- `pnpm build`
+- `git diff --check`
 
-## 阶段 11 结果（2026-11-18）
+Vitest 当前结果为 26 个测试文件、165 项通过、0 项失败。SQLite 生产财务、成员邀请和订阅 API 集成 fixture 也通过。生产 baseline check 已包含 0026 的 USDT/TRC20 表和索引，外键检查为空。
 
-阶段 14 完成订阅升级审核、通过后的订阅切换、SaaS 财务流水、FREE 自动续费、付费订阅到期以及订单和频道额度检查，并继续覆盖阶段 13 的订阅基础。新增测试覆盖审核 decision 边界。
+## 线上 smoke test
 
-最终门禁全部通过：`git diff --check`、`pnpm cf:config:check`、`pnpm db:check`、`pnpm typecheck`、`pnpm lint`、`pnpm test` 和 `pnpm build`。测试结果为 10 个测试文件、39 个测试全部通过；本地 Migration 共 11 份且编号连续；生产配置校验确认账户、D1、Queue、Worker 名称和 Cron 配置格式有效。
+部署后已验证：
 
-## 外部边界
+- Worker `/health` 返回依赖 configured。
+- `/health/ready` 返回 HTTP 200、`ready: true`、`blocking: []`。
+- `/api/v1/operations/cron-liveness` 返回 healthy 且未 stale。
+- 未登录访问受保护订阅 API 返回 HTTP 401。
+- Pages 首页返回 HTTP 200。
+- TRONSCAN transfer API 使用配置 Key 的只读查询成功。
 
-本节记录的是 2026-11-18 阶段结果，不能代表后续生产部署状态。2026-11-28 操作者已另行确认 `/start`/Mini App、测试频道绑定、生产后台测试频道实际发送及到期删除通过。生产媒体 source 幂等字段、相册状态表、退款申请表和排期 HTTP adapter仍需结合后续状态文档核验；本节也不证明完整财务业务、客户通知或失败恢复已完成。
+## 外部业务边界
+
+操作者此前已确认 Bot `/start`、Mini App 打开、测试频道绑定、测试频道发布和到期删除。以上不等同于完整业务 E2E。
+
+尚未由本次自动化证据证明的项目包括：真实 Telegram 登录后的媒体入库/审核、完整订单到付款审核、CNY/USD/TON/USDT 真实流水对账、客户通知送达、失败恢复，以及真实小额 USDT/TRC20 付款达到 20 确认后的自动激活。真实资金动作必须由资产所有者自行执行。
+
+## 历史记录
+
+本文件下方的历史报告保留过去日期的测试数量和部署 run，不能覆盖本节当前状态。
+
+### 2026-11-28 生产验收补充
+
+操作者确认生产 Bot `/start`、Mini App、测试频道绑定、后台发送消息和到期删除通过；该记录不声称真实资金交易已执行。
+
+### 2026-11-29 管理功能本地回归
+
+客户、套餐、频道管理增强的本地回归通过；该记录属于当时提交，不代表当前线上部署或完整业务验收。

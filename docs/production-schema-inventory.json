@@ -5,7 +5,7 @@
   "databaseId": "d9a4ad54-d504-40d6-abd5-a3e978a8ff5a",
   "databaseName": "tg-ad-manager",
   "dataIncluded": false,
-  "schemaContract": "production-0025",
+  "schemaContract": "production-0026",
   "externalSchemaMigrations": {
     "table": "schema_migrations",
     "versions": [

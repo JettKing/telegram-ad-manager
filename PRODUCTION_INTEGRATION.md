@@ -1,8 +1,10 @@
-# Production Integration — Stage 9–14 / production-0024
+# Production Integration — current production-0026
 
-> 历史阶段记录：本页的账户、Worker、D1 表数及部署状态来自较早时间点，不代表当前线上状态。请以 `PROJECT_STATUS.md` 的 2026-11-27 Cloudflare 只读核验、`TODO.md` 和最近部署记录为准；本页原始历史结论保留用于追溯。
+> 当前状态（2026-12-01）：本文下方 Stage 9–14 内容是历史快照，保留用于追溯，不代表当前线上状态。生产 active migrations 已到 `0026_saas_crypto_usdt_tron.sql`，Worker 已部署，订阅 schema 和 USDT/TRC20 自动收款已接入。后端部署提交为 `c884430`，workflow run 为 `46598753759`。当前事实源为 [`docs/production-acceptance-2026-12-01.md`](docs/production-acceptance-2026-12-01.md)、`PROJECT_STATUS.md` 和 `DEPLOYMENT.md`。
 
-## 2026-11-27 最新生产状态
+> 历史阶段记录：本页其余账户、Worker、D1 表数及部署状态来自较早时间点，不代表当前线上状态；原始历史结论保留用于追溯。
+
+## 历史快照：2026-11-27
 
 生产发布 workflow `45921992737` 成功应用 `0018_refund_disbursement.sql`；后续 workflow `45931956483` 在迁移前备份并校验 D1 后应用 `0019_multi_currency_finance.sql`，部署 Worker，并配置/验证 Telegram Bot identity。生产财务现支持 CNY、USD、TON、USDT，USDT 网络为 TON、TRON；退款批准与实际出款仍分开。前端最新提交 `fc19b5a` 的 Pages run `45932615514` 与 CI run `45932615488` 均成功。真实业务收款/退款对账仍待验收。
 
