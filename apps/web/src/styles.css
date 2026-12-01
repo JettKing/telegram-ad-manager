@@ -772,3 +772,12 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 }
 .subscription-pending-note { display: flex; align-items: flex-start; gap: 7px; padding: 11px 13px; border: 1px solid #ecd7a8; border-radius: 11px; color: #835d1d; background: #fff8e8; font-size: 11px; line-height: 1.55; }
 .subscription-pending-note svg { flex: 0 0 auto; margin-top: 1px; }
+.subscription-crypto-payment { display: flex; flex-direction: column; gap: 9px; margin-top: 12px; padding: 13px; border: 1px solid #c9d9f7; border-radius: 13px; background: linear-gradient(135deg, #f5f8ff, #fbfcff); }
+.subscription-crypto-heading, .subscription-payment-amount, .subscription-payment-address { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.subscription-crypto-heading strong { color: #315aa9; font-size: 11px; }
+.subscription-payment-amount span, .subscription-payment-address span { color: #72809a; font-size: 10px; }
+.subscription-payment-amount strong { color: #1f4da0; font-size: 18px; letter-spacing: -.02em; }
+.subscription-payment-address { align-items: flex-start; }
+.subscription-payment-address code { min-width: 0; overflow-wrap: anywhere; color: #3e4b63; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; line-height: 1.45; text-align: right; }
+.subscription-payment-actions { display: flex; gap: 7px; }
+.subscription-crypto-payment > small { color: #77859b; font-size: 9px; line-height: 1.5; }

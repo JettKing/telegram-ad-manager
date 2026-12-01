@@ -62,6 +62,10 @@ function planPrice(plan: SubscriptionPlan, period: SubscriptionBillingPeriod) {
   return plan.prices.find((price) => price.billing_period === period);
 }
 
+function paymentStatusName(status?: string): string {
+  return status === "confirmed" ? "链上已确认" : status === "detecting" ? "链上检测中" : status === "mismatch" ? "金额或交易不匹配" : status === "expired" ? "付款已过期" : status === "pending" ? "等待付款" : status === "not_configured" ? "未配置" : status ?? "待付款";
+}
+
 export default function SubscriptionPage({ auth }: Props) {
   const [overview, setOverview] = useState<SubscriptionOverview | null>(null);
   const [events, setEvents] = useState<SubscriptionEvent[]>([]);
@@ -110,7 +114,7 @@ export default function SubscriptionPage({ auth }: Props) {
     setMessage("");
     try {
       const result = await requestSubscriptionCheckout(plan.code, billingPeriod);
-      setMessage(`付款申请已提交（申请编号 ${result.requestId}，${formatPrice(result.amountMinor, result.currency)}）。当前为人工审核申请，不会在此页面直接扣款。`);
+      setMessage(result.paymentAsset ? `付款申请已创建（申请编号 ${result.requestId}）。请按下方显示的精确金额通过 ${result.paymentNetwork} 网络付款。` : `付款申请已提交（申请编号 ${result.requestId}，${formatPrice(result.amountMinor, result.currency)}）。`);
       await load(true);
     } catch (reason) {
       setError(reason instanceof ApiError ? `[${reason.code}] ${reason.message}（HTTP ${reason.status}）` : reason instanceof Error ? reason.message : "付款申请提交失败");
@@ -156,7 +160,7 @@ export default function SubscriptionPage({ auth }: Props) {
   return <div className="subscription-page">
     <section className="subscription-notice">
       <div className="subscription-notice-icon"><ShieldAlert size={19} /></div>
-      <div><strong>订阅服务可用性与后端 schema / Worker 部署状态有关</strong><span>付费计划当前通过提交人工审核申请处理；此页面不会发起即时扣款。广告主订单收款与 SaaS 订阅费用是不同账目。</span></div>
+      <div><strong>USDT/TRC20 订阅付款已启用</strong><span>请严格按照每笔申请显示的收款地址、网络和精确金额付款。链上确认后会自动激活订阅；人工凭证入口仅作为备用处理方式。广告订单收款与 SaaS 订阅费用是不同账目。</span></div>
     </section>
     {error && <div className="error-banner">{error}</div>}
     {message && <div className="form-message subscription-message">{message}</div>}
@@ -212,7 +216,7 @@ export default function SubscriptionPage({ auth }: Props) {
 
     <section className="panel table-panel subscription-history">
       <div className="panel-heading"><div><div className="panel-kicker">CHECKOUT APPLICATIONS</div><h2>付款申请</h2></div><span className="state-chip"><CreditCard size={14} />{checkoutRequests.length} 条记录</span></div>
-      {checkoutRequests.length ? <div className="record-list">{checkoutRequests.map((request) => <div className="record-row" key={request.requestId}><div><strong>{request.planCode.toUpperCase()} · {formatPrice(request.amountMinor, request.currency)} · {periodName(request.billingPeriod)}</strong><span>状态：{request.status === "pending" ? "待审核" : request.status === "paid" ? "已通过" : request.status === "rejected" ? "已拒绝" : request.status === "cancelled" ? "已取消" : request.status} · 凭证：{request.hasProof ? "已上传" : "未上传"}</span>{request.paymentReference && <small>付款参考号：{request.paymentReference}</small>}<small>申请编号：{request.requestId} · 创建于 {dateText(request.createdAt)}</small>
+      {checkoutRequests.length ? <div className="record-list">{checkoutRequests.map((request) => <div className="record-row" key={request.requestId}><div><strong>{request.planCode.toUpperCase()} · {formatPrice(request.amountMinor, request.currency)} · {periodName(request.billingPeriod)}</strong><span>状态：{request.status === "pending" ? "待付款/审核" : request.status === "paid" ? "已通过" : request.status === "rejected" ? "已拒绝" : request.status === "cancelled" ? "已取消" : request.status} · 付款：{paymentStatusName(request.paymentStatus)}{request.hasProof ? " · 凭证已上传" : ""}</span>{request.paymentAsset === "USDT" && request.paymentNetwork === "TRC20" && request.paymentAddress && request.expectedPaymentAmount && <div className="subscription-crypto-payment"><div className="subscription-crypto-heading"><strong>USDT / TRC20 链上付款</strong><span className="state-chip"><span className="mini-dot" />{paymentStatusName(request.paymentStatus)}</span></div><div className="subscription-payment-amount"><span>精确付款金额</span><strong>{request.expectedPaymentAmount} USDT</strong></div><div className="subscription-payment-address"><span>收款地址</span><code>{request.paymentAddress}</code></div><div className="subscription-payment-actions"><button className="secondary-button small" onClick={() => { void navigator.clipboard?.writeText(request.paymentAddress ?? ""); setMessage("收款地址已复制"); }}>复制地址</button><button className="secondary-button small" onClick={() => { void navigator.clipboard?.writeText(request.expectedPaymentAmount ?? ""); setMessage("精确付款金额已复制"); }}>复制金额</button></div><small>必须使用 TRON/TRC20 网络发送 USDT，并支付上面的精确金额。少付、多付、错误网络或错误资产不会自动激活。</small>{request.paymentTxHash && <small>交易哈希：{request.paymentTxHash} · 确认数：{request.paymentConfirmations ?? 0}</small>}</div>}{request.paymentReference && <small>付款参考号：{request.paymentReference}</small>}<small>申请编号：{request.requestId} · 创建于 {dateText(request.createdAt)}</small>
         {request.status === "pending" && canManage && <div className="proof-upload-control subscription-proof-upload"><label>付款凭证 <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) setProofFiles((current) => ({ ...current, [request.requestId]: file })); }} /></label><input aria-label={`付款参考号 ${request.requestId}`} value={proofReferences[request.requestId] ?? ""} maxLength={200} onChange={(event) => setProofReferences((current) => ({ ...current, [request.requestId]: event.target.value }))} placeholder="转账参考号（选填）" /><button className="secondary-button small" onClick={() => void uploadProof(request)} disabled={busy !== null || !proofFiles[request.requestId]}><Upload size={14} />{busy === `proof:${request.requestId}` ? "上传中…" : request.hasProof ? "替换凭证" : "上传凭证"}</button></div>}
       </div></div>)}</div> : <div className="subscription-empty">{checkoutRequestError ? `申请列表暂不可用：${checkoutRequestError}` : "暂无付款申请记录。"}</div>}
     </section>
