@@ -69,6 +69,37 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Validate crypto collection configuration before migration
+        env:
+          TRON_USDT_RECEIVING_ADDRESS: ${{ secrets.TRON_USDT_RECEIVING_ADDRESS }}
+          TRONSCAN_API_KEY: ${{ secrets.TRONSCAN_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$TRON_USDT_RECEIVING_ADDRESS"
+          test -n "$TRONSCAN_API_KEY"
+          python3 - "$TRON_USDT_RECEIVING_ADDRESS" <<'PY'
+          import hashlib
+          import sys
+
+          address = sys.argv[1]
+          alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+          try:
+              number = 0
+              for char in address:
+                  number = number * 58 + alphabet.index(char)
+              raw = number.to_bytes((number.bit_length() + 7) // 8, "big")
+              raw = b"\x00" * (len(address) - len(address.lstrip("1"))) + raw
+              valid = (
+                  len(raw) == 25
+                  and raw[0] == 0x41
+                  and hashlib.sha256(hashlib.sha256(raw[:21]).digest()).digest()[:4] == raw[21:]
+              )
+          except Exception:
+              valid = False
+          if not valid:
+              raise SystemExit("TRON_USDT_RECEIVING_ADDRESS is not a valid TRON mainnet Base58Check address")
+          PY
+
       - name: Apply active production D1 migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -93,6 +124,8 @@ jobs:
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           TELEGRAM_BOT_IDENTITY_ID: ${{ secrets.TELEGRAM_BOT_IDENTITY_ID }}
           PLATFORM_ADMIN_TELEGRAM_IDS: ${{ secrets.PLATFORM_ADMIN_TELEGRAM_IDS }}
+          TRON_USDT_RECEIVING_ADDRESS: ${{ secrets.TRON_USDT_RECEIVING_ADDRESS }}
+          TRONSCAN_API_KEY: ${{ secrets.TRONSCAN_API_KEY }}
         run: |
           set -euo pipefail
           admin_ids="$(printf '%s' "$PLATFORM_ADMIN_TELEGRAM_IDS" | tr -d '[:space:]')"
@@ -105,6 +138,8 @@ jobs:
           printf '%s' "$TELEGRAM_WEBHOOK_SECRET" | npx wrangler secret put TELEGRAM_WEBHOOK_SECRET --config wrangler.production.jsonc
           printf '%s' "$TELEGRAM_BOT_IDENTITY_ID" | npx wrangler secret put TELEGRAM_BOT_IDENTITY_ID --config wrangler.production.jsonc
           printf '%s' "$admin_ids" | npx wrangler secret put PLATFORM_ADMIN_TELEGRAM_IDS --config wrangler.production.jsonc
+          printf '%s' "$TRON_USDT_RECEIVING_ADDRESS" | npx wrangler secret put TRON_USDT_RECEIVING_ADDRESS --config wrangler.production.jsonc
+          printf '%s' "$TRONSCAN_API_KEY" | npx wrangler secret put TRONSCAN_API_KEY --config wrangler.production.jsonc
 
       - name: Verify Telegram Bot identity without exposing token
         env:
