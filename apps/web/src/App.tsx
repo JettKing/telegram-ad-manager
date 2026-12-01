@@ -15,9 +15,20 @@ import Finance from "./Finance";
 
 type Page = "overview" | "channels" | "customers" | "packages" | "orders" | "finance" | "settings" | "schedules" | "media" | "publishes" | "members" | "audit" | "subscription";
 type WorkspaceFocus = "finance-pending" | "media-pending" | "schedules-calendar" | "publishes-tasks" | "publishes-expiration";
-const nav: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
-  { id: "overview", label: "概览", icon: LayoutDashboard }, { id: "channels", label: "频道", icon: Radio }, { id: "customers", label: "客户", icon: Users }, { id: "packages", label: "广告套餐", icon: PackageOpen }, { id: "orders", label: "广告订单", icon: Megaphone }, { id: "finance", label: "财务审核", icon: CircleDollarSign }, { id: "schedules", label: "排期日历", icon: CalendarDays }, { id: "media", label: "素材中心", icon: FileImage }, { id: "publishes", label: "发布任务", icon: Send }, { id: "settings", label: "告警配置", icon: Bell }, { id: "members", label: "成员管理", icon: Users }, { id: "audit", label: "操作审计", icon: ClipboardList }, { id: "subscription", label: "订阅权益", icon: CircleDollarSign },
+type NavItem = { id: Page; label: string; icon: typeof LayoutDashboard };
+type NavGroup = { label: string; items: NavItem[] };
+const navGroups: NavGroup[] = [
+  { label: "工作台", items: [{ id: "overview", label: "概览", icon: LayoutDashboard }] },
+  { label: "业务运营", items: [
+    { id: "channels", label: "频道", icon: Radio }, { id: "customers", label: "客户", icon: Users }, { id: "packages", label: "广告套餐", icon: PackageOpen }, { id: "orders", label: "广告订单", icon: Megaphone },
+  ] },
+  { label: "履约交付", items: [
+    { id: "finance", label: "财务审核", icon: CircleDollarSign }, { id: "schedules", label: "排期日历", icon: CalendarDays }, { id: "media", label: "素材中心", icon: FileImage }, { id: "publishes", label: "发布任务", icon: Send },
+  ] },
+  { label: "工作空间", items: [{ id: "members", label: "成员管理", icon: Users }, { id: "subscription", label: "订阅权益", icon: CircleDollarSign }] },
+  { label: "系统管理", items: [{ id: "settings", label: "告警配置", icon: Bell }, { id: "audit", label: "操作审计", icon: ClipboardList }] },
 ];
+const nav = navGroups.flatMap((group) => group.items);
 
 type DataState = { channels: Channel[]; customers: Customer[]; packages: Package[]; orders: Order[]; schedules: Schedule[]; tasks: PublishTask[]; media: MediaAsset[]; expirationFailures: number; pendingPayments: Payment[]; pendingPaymentsError: string | null };
 const emptyData: DataState = { channels: [], customers: [], packages: [], orders: [], schedules: [], tasks: [], media: [], expirationFailures: 0, pendingPayments: [], pendingPaymentsError: null };
@@ -112,7 +123,7 @@ function WorkspaceApp() {
   return <div className="app-shell">
     <aside id="workspace-navigation" className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}><div className="brand-block"><div className="brand-mark">TG</div><div><div className="brand-name">TG Ad Manager</div><div className="brand-caption">商业广告运营平台</div></div><button className="icon-button mobile-close" aria-label="关闭导航" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
       <div className="workspace-switcher"><div className="workspace-avatar">{auth.workspace.name.slice(0, 1)}</div><div className="workspace-copy"><strong>{auth.workspace.name}</strong><span>{auth.role === "owner" ? "工作空间所有者" : auth.role}</span></div>{workspaces.length > 1 && <select aria-label="切换工作空间" className="workspace-select" value={auth.workspace.id} disabled={switchingWorkspace} onChange={(event) => void changeWorkspace(event.target.value)}>{workspaces.map((workspace) => <option key={workspace.workspaceId} value={workspace.workspaceId}>{workspace.workspaceName}</option>)}</select>}</div>
-      <nav className="main-nav">{nav.filter((item) => !["finance", "settings", "members", "audit"].includes(item.id) || (item.id === "finance" ? ["owner", "admin", "finance"].includes(auth.role) : ["owner", "admin"].includes(auth.role))).map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${page === id ? "active" : ""}`} onClick={() => choose(id)}><Icon size={17} /><span>{label}</span>{page === id && <span className="active-pip" />}</button>)}</nav>{canAccessPlatformAdmin && <button className="nav-item platform-admin-nav" onClick={() => { window.location.assign("/platform-admin"); }}><ShieldCheck size={17} /><span>平台管理</span></button>}
+      <nav className="main-nav">{navGroups.map((group) => { const visibleItems = group.items.filter((item) => !["finance", "settings", "members", "audit"].includes(item.id) || (item.id === "finance" ? ["owner", "admin", "finance"].includes(auth.role) : ["owner", "admin"].includes(auth.role))); return visibleItems.length ? <div className="nav-group" key={group.label}><div className="nav-group-label">{group.label}</div>{visibleItems.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${page === id ? "active" : ""}`} onClick={() => choose(id)}><Icon size={17} /><span>{label}</span>{page === id && <span className="active-pip" />}</button>)}</div> : null; })}</nav>{canAccessPlatformAdmin && <button className="nav-item platform-admin-nav" onClick={() => { window.location.assign("/platform-admin"); }}><ShieldCheck size={17} /><span>平台管理</span></button>}
       <div className="sidebar-footer"><div className="operator-card"><div className="operator-avatar">{auth.user.displayName.slice(0, 1)}</div><div><strong>{auth.user.displayName}</strong><span>已认证 · {auth.role}</span></div></div><button className="nav-item muted" onClick={() => { void logout().finally(() => window.location.reload()); }}><LogOut size={17} /><span>退出登录</span></button></div>
     </aside>
     {mobileOpen && <button className="mobile-backdrop" onClick={() => setMobileOpen(false)} aria-label="关闭导航" />}
