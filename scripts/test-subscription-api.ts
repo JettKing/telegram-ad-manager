@@ -40,7 +40,7 @@ const MEMBER: ProvisionedIdentity = { userId: "member-1", telegramUserId: "222",
 function setup() {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = OFF");
-  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0024_platform_admin_sessions.sql", "0025_payment_proof_rate_limits.sql"]) {
+  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0024_platform_admin_sessions.sql", "0025_payment_proof_rate_limits.sql", "0026_saas_crypto_usdt_tron.sql"]) {
     database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
   }
   database.exec(`
@@ -61,7 +61,7 @@ function setup() {
       VALUES ('subscription-1', 'tenant-1', 'workspace-1', 'saas-pro-v1', 'active', '${NOW}', '${ACTIVE_PERIOD_END}', '${NOW}', '${NOW}'),
              ('subscription-2', 'tenant-2', 'workspace-2', 'saas-free-v1', 'active', '${NOW}', '${ACTIVE_PERIOD_END}', '${NOW}', '${NOW}');
     INSERT INTO saas_financial_ledger_entries (id, tenant_id, workspace_id, subscription_id, entry_type, direction, amount_minor, currency, status, reason, occurred_at, created_at)
-      VALUES ('charge-1', 'tenant-1', 'workspace-1', 'subscription-1', 'subscription_charge', 'credit', 7900, 'CNY', 'posted', 'fixture_charge', '${NOW}', '${NOW}');
+      VALUES ('charge-1', 'tenant-1', 'workspace-1', 'subscription-1', 'subscription_charge', 'credit', 1200, 'USD', 'posted', 'fixture_charge', '${NOW}', '${NOW}');
   `);
   const d1 = new SqliteD1Adapter(database);
   const proofObjects = new Map<string, { body: ArrayBuffer; contentType: string }>();
@@ -79,7 +79,7 @@ function setup() {
     database,
     proofObjects,
     db: d1 as unknown as D1Like,
-    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, TELEGRAM_BOT_TOKEN: BOT_TOKEN, D1_SCHEMA_CONTRACT: "production-0025", PLATFORM_ADMIN_TELEGRAM_IDS: "111", R2_BUCKET: r2 },
+    env: { DB: d1 as unknown as D1Like, SESSION_SECRET: SECRET, TELEGRAM_BOT_TOKEN: BOT_TOKEN, D1_SCHEMA_CONTRACT: "production-0026", PLATFORM_ADMIN_TELEGRAM_IDS: "111", R2_BUCKET: r2 },
   };
 }
 async function token(fixture: ReturnType<typeof setup>, identity: ProvisionedIdentity) {
@@ -139,7 +139,7 @@ async function testProductionSubscriptionRoutes() {
   assert.equal(checkout.status, 202);
   const checkoutData = (await responseData(checkout)).data;
   assert.equal(checkoutData.status, "pending");
-  assert.equal(checkoutData.amountMinor, 19900);
+  assert.equal(checkoutData.amountMinor, 3000);
   const ownCheckoutRequests = await app.request("/api/v1/subscription/checkouts", { headers: ownerHeaders }, f.env);
   assert.equal(ownCheckoutRequests.status, 200);
   const ownRequests = (await responseData(ownCheckoutRequests)).data?.requests as Array<{ requestId: string; status: string; hasProof: number; paymentReference: string | null }>;

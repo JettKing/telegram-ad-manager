@@ -41,7 +41,7 @@ function applyWorkspaceSaasMigrations(database: DatabaseSync) {
     action TEXT NOT NULL, object_type TEXT NOT NULL, object_id TEXT, before_summary TEXT, after_summary TEXT,
     source TEXT, result TEXT NOT NULL, created_at TEXT NOT NULL
   )`);
-  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0025_payment_proof_rate_limits.sql"]) {
+  for (const file of ["0020_workspace_subscriptions.sql", "0021_saas_financial_ledger.sql", "0022_workspace_member_invitations.sql", "0023_saas_ledger_adjustments.sql", "0025_payment_proof_rate_limits.sql", "0026_saas_crypto_usdt_tron.sql"]) {
     database.exec(readFileSync(resolve(process.cwd(), `apps/api/production-migrations/active/${file}`), "utf8"));
   }
 }
@@ -53,7 +53,7 @@ function testWorkspaceSubscriptionSchema() {
   const plans = database.prepare("SELECT code FROM saas_subscription_plans ORDER BY code").all() as Array<{ code: string }>;
   assert.deepEqual(plans.map((plan) => plan.code), ["business", "free", "pro"]);
   const prices = database.prepare("SELECT billing_period, amount_minor FROM saas_subscription_prices WHERE plan_id = 'saas-pro-v1' ORDER BY amount_minor").all() as Array<{ billing_period: string; amount_minor: number }>;
-  assert.deepEqual(prices.map((row) => ({ ...row })), [{ billing_period: "monthly", amount_minor: 7900 }, { billing_period: "yearly", amount_minor: 79000 }]);
+  assert.deepEqual(prices.map((row) => ({ ...row })), [{ billing_period: "monthly", amount_minor: 1200 }, { billing_period: "yearly", amount_minor: 12000 }]);
   const orderLimit = database.prepare("SELECT limit_value FROM saas_plan_entitlements WHERE plan_id = 'saas-free-v1' AND entitlement_key = 'monthly_orders'").get() as { limit_value: number };
   assert.equal(orderLimit.limit_value, 5);
   const insertSubscription = database.prepare("INSERT INTO workspace_subscriptions (id, tenant_id, workspace_id, plan_id, status, current_period_start, current_period_end, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)");
@@ -62,7 +62,7 @@ function testWorkspaceSubscriptionSchema() {
   assert.throws(() => insertSubscription.run("sub-3", "tenant-1", "workspace-1", "saas-pro-v1", "2026-11-01", "2026-12-01", "2026-11-01", "2026-11-01"));
   database.prepare("UPDATE workspace_subscriptions SET status = 'cancelled' WHERE id = 'sub-1'").run();
   assert.doesNotThrow(() => insertSubscription.run("sub-3", "tenant-1", "workspace-1", "saas-pro-v1", "2026-11-01", "2026-12-01", "2026-11-01", "2026-11-01"));
-  const insertCheckout = database.prepare("INSERT INTO saas_checkout_requests (id, tenant_id, workspace_id, plan_id, billing_period, amount_minor, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'saas-pro-v1', 'monthly', 7900, ?, ?, ?)");
+  const insertCheckout = database.prepare("INSERT INTO saas_checkout_requests (id, tenant_id, workspace_id, plan_id, billing_period, amount_minor, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'saas-pro-v1', 'monthly', 1200, ?, ?, ?)");
   insertCheckout.run("checkout-1", "tenant-1", "workspace-1", "request-1", "2026-11-01", "2026-11-01");
   assert.throws(() => insertCheckout.run("checkout-2", "tenant-1", "workspace-1", "request-1", "2026-11-01", "2026-11-01"));
   assert.doesNotThrow(() => insertCheckout.run("checkout-3", "tenant-1", "workspace-2", "request-1", "2026-11-01", "2026-11-01"));
@@ -94,17 +94,17 @@ async function testProductionSubscriptionLifecycle() {
   assert.equal((await repo.current(scope, now))?.code, "pro");
   assert.equal((await repo.history(scope)).length, 1);
   const ledger = database.prepare("SELECT entry_type, direction, amount_minor, currency, checkout_request_id FROM saas_financial_ledger_entries WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-a'").get() as { entry_type: string; direction: string; amount_minor: number; currency: string; checkout_request_id: string };
-  assert.deepEqual({ ...ledger }, { entry_type: "subscription_charge", direction: "credit", amount_minor: 7900, currency: "CNY", checkout_request_id: first.requestId });
-  const refund = await repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "refund", direction: "debit", amountMinor: 2000, reason: "partial service refund", idempotencyKey: "refund-ledger-0001", adminTelegramId: "admin-telegram-1" }, now);
+  assert.deepEqual({ ...ledger }, { entry_type: "subscription_charge", direction: "credit", amount_minor: 1200, currency: "USD", checkout_request_id: first.requestId });
+  const refund = await repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "refund", direction: "debit", amountMinor: 200, reason: "partial service refund", idempotencyKey: "refund-ledger-0001", adminTelegramId: "admin-telegram-1" }, now);
   assert.equal(refund.duplicate, false);
-  assert.deepEqual(await repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "refund", direction: "debit", amountMinor: 2000, reason: "partial service refund", idempotencyKey: "refund-ledger-0001", adminTelegramId: "admin-telegram-1" }, now), { ...refund, duplicate: true });
+  assert.deepEqual(await repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "refund", direction: "debit", amountMinor: 200, reason: "partial service refund", idempotencyKey: "refund-ledger-0001", adminTelegramId: "admin-telegram-1" }, now), { ...refund, duplicate: true });
   await assert.rejects(() => repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "refund", direction: "debit", amountMinor: 6000, reason: "refund exceeds remaining balance", idempotencyKey: "refund-ledger-0002", adminTelegramId: "admin-telegram-1" }, now), { code: "SAAS_REFUND_EXCEEDS_CHARGES" });
   await assert.rejects(() => repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "adjustment", direction: "credit", amountMinor: 300, reason: "goodwill adjustment", idempotencyKey: "short", adminTelegramId: "admin-telegram-1" }, now), { code: "INVALID_IDEMPOTENCY_KEY" });
   const adjustment = await repo.postFinancialEntry({ tenantId: scope.tenantId, workspaceId: scope.workspaceId, subscriptionId: approved.subscriptionId!, entryType: "adjustment", direction: "credit", amountMinor: 300, reason: "goodwill adjustment", idempotencyKey: "adjustment-ledger-0001", adminTelegramId: "admin-telegram-1" }, now);
   assert.equal(adjustment.duplicate, false);
   const revenue = await repo.saasRevenueSummary("2026-11-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
-  assert.deepEqual(revenue.currencies.map((row) => ({ ...row })), [{ currency: "CNY", grossCharges: 7900, refunds: 2000, adjustmentsCredit: 300, adjustmentsDebit: 0, netRevenue: 6200 }]);
-  assert.deepEqual(revenue.daily.map((row) => ({ ...row })), [{ day: "2026-11-30", currency: "CNY", netRevenue: 6200 }]);
+  assert.deepEqual(revenue.currencies.map((row) => ({ ...row })), [{ currency: "USD", grossCharges: 1200, refunds: 200, adjustmentsCredit: 300, adjustmentsDebit: 0, netRevenue: 1300 }]);
+  assert.deepEqual(revenue.daily.map((row) => ({ ...row })), [{ day: "2026-11-30", currency: "USD", netRevenue: 1300 }]);
   await assert.rejects(() => repo.saasRevenueSummary("2025-11-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z"), { code: "INVALID_SAAS_REVENUE_RANGE" });
   await assert.rejects(() => repo.reviewCheckout(undefined, first.requestId, "admin-telegram-1", "approved", "duplicate", now), { code: "CHECKOUT_ALREADY_REVIEWED" });
   assert.equal((database.prepare("SELECT COUNT(*) AS count FROM workspace_subscriptions WHERE tenant_id = 'tenant-a' AND workspace_id = 'workspace-a' AND status = 'active'").get() as { count: number }).count, 1);

@@ -5,6 +5,7 @@ import { processNotificationOutbox, recordProductionCronSnapshot } from "./produ
 import { processCustomerNotificationOutbox } from "./production-customer-notifications.js";
 import { ProductionSubscriptionRepository } from "./production-subscription.js";
 import { isProductionSchemaContract } from "./production-contract.js";
+import { scanTronUsdtPayments } from "./crypto-usdt.js";
 
 interface ScheduledEvent {
   scheduledTime: number;
@@ -58,12 +59,13 @@ export default {
   scheduled(_event: ScheduledEvent, env: ApiBindings, context: WorkerExecutionContext) {
     const startedAt = Date.now();
     context.waitUntil(Promise.all([processScheduledPublishTasks(env), processScheduledSubscriptions(env)]).then(async ([publish, subscriptions]) => {
+      const cryptoPayments = isProductionSchemaContract(env.D1_SCHEMA_CONTRACT) ? await scanTronUsdtPayments(env) : { scanned: 0, paid: 0, unmatched: 0, failed: 0 };
       const notifications = isProductionSchemaContract(env.D1_SCHEMA_CONTRACT) ? await processNotificationOutbox(env.DB, env.TELEGRAM_BOT_TOKEN) : { sent: 0, failed: 0 }; const customerNotifications = isProductionSchemaContract(env.D1_SCHEMA_CONTRACT) ? await processCustomerNotificationOutbox(env.DB, env.TELEGRAM_BOT_TOKEN) : { sent: 0, failed: 0 };
-      const details = { schemaContract: env.D1_SCHEMA_CONTRACT ?? "legacy", publish, subscriptions, notifications, customerNotifications, durationMs: Date.now() - startedAt };
+      const details = { schemaContract: env.D1_SCHEMA_CONTRACT ?? "legacy", publish, subscriptions, cryptoPayments, notifications, customerNotifications, durationMs: Date.now() - startedAt };
       console.info("scheduled_cron_completed", details);
       if (isProductionSchemaContract(env.D1_SCHEMA_CONTRACT)) {
         const publishResult = publish as { failed?: number; retried?: number; expirationFailed?: number };
-        await recordProductionCronSnapshot(env.DB, publishResult.failed || publishResult.retried || publishResult.expirationFailed || notifications.failed || customerNotifications.failed ? "degraded" : "ok", details);
+        await recordProductionCronSnapshot(env.DB, publishResult.failed || publishResult.retried || publishResult.expirationFailed || cryptoPayments.failed || notifications.failed || customerNotifications.failed ? "degraded" : "ok", details);
       }
     }).catch(async (error) => {
       const details = { schemaContract: env.D1_SCHEMA_CONTRACT ?? "legacy", error: error instanceof Error ? error.message : "unknown", durationMs: Date.now() - startedAt };
