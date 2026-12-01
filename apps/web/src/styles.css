@@ -157,6 +157,12 @@ h1 { margin-top: 7px; color: #17243a; font-size: clamp(27px, 3vw, 35px); font-we
 .runtime-row:last-child { border-bottom: 0; }
 .state-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px; border-radius: 999px; background: #f0f2f6; color: #6e7a8d; font-size: 9px; white-space: nowrap; }
 .state-chip.good { background: var(--green-soft); color: var(--green); }
+.status-badge { display: inline-flex; align-items: center; gap: 7px; width: max-content; max-width: 100%; padding: 6px 9px; border-radius: 999px; background: #f0f2f6; color: #6e7a8d; font-size: 9px; line-height: 1.2; white-space: nowrap; }
+.status-badge-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: currentColor; opacity: .7; }
+.status-badge-success { background: var(--green-soft); color: var(--green); }
+.status-badge-info { background: var(--blue-soft); color: #176fc8; }
+.status-badge-warning { background: var(--amber-soft); color: var(--amber); }
+.status-badge-danger { background: var(--red-soft); color: var(--red); }
 .table-panel { margin-top: 14px; }
 .data-table { margin-top: 15px; overflow-x: auto; border: 1px solid var(--line); border-radius: 15px; -webkit-overflow-scrolling: touch; }
 .table-head, .table-row { display: grid; grid-template-columns: 1.35fr 1fr .8fr .9fr; align-items: center; gap: 12px; min-width: 600px; }
