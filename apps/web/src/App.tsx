@@ -19,15 +19,15 @@ type WorkspaceFocus = "finance-pending" | "media-pending" | "schedules-calendar"
 type NavItem = { id: Page; label: string; icon: typeof LayoutDashboard };
 type NavGroup = { label: string; items: NavItem[] };
 const navGroups: NavGroup[] = [
-  { label: "工作台", items: [{ id: "overview", label: "概览", icon: LayoutDashboard }] },
-  { label: "业务运营", items: [
-    { id: "channels", label: "频道", icon: Radio }, { id: "customers", label: "客户", icon: Users }, { id: "packages", label: "广告套餐", icon: PackageOpen }, { id: "orders", label: "广告订单", icon: Megaphone },
+  { label: "工作台", items: [{ id: "overview", label: "概览", icon: LayoutDashboard }, { id: "channels", label: "频道", icon: Radio }, { id: "customers", label: "客户", icon: Users }] },
+  { label: "订单处理", items: [
+    { id: "orders", label: "广告订单", icon: Megaphone }, { id: "schedules", label: "排期日历", icon: CalendarDays }, { id: "publishes", label: "发布任务", icon: Send }, { id: "finance", label: "财务审核", icon: CircleDollarSign },
   ] },
-  { label: "履约交付", items: [
-    { id: "finance", label: "财务审核", icon: CircleDollarSign }, { id: "schedules", label: "排期日历", icon: CalendarDays }, { id: "media", label: "素材中心", icon: FileImage }, { id: "publishes", label: "发布任务", icon: Send },
+  { label: "广告资源", items: [
+    { id: "packages", label: "广告套餐", icon: PackageOpen }, { id: "media", label: "素材中心", icon: FileImage },
   ] },
-  { label: "工作空间", items: [{ id: "members", label: "成员管理", icon: Users }, { id: "subscription", label: "订阅权益", icon: CircleDollarSign }] },
-  { label: "系统管理", items: [{ id: "settings", label: "告警配置", icon: Bell }, { id: "audit", label: "操作审计", icon: ClipboardList }] },
+  { label: "团队管理", items: [{ id: "members", label: "成员管理", icon: Users }, { id: "subscription", label: "订阅权益", icon: CircleDollarSign }] },
+  { label: "系统设置", items: [{ id: "settings", label: "告警配置", icon: Bell }, { id: "audit", label: "操作审计", icon: ClipboardList }] },
 ];
 const nav = navGroups.flatMap((group) => group.items);
 
