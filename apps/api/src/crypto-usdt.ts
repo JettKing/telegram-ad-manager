@@ -71,9 +71,11 @@ export async function scanTronUsdtPayments(env: CryptoScanEnv, now = new Date())
     try {
       // TRONSCAN's transfer record is confirmed, but we require a conservative confirmation floor.
       const detail = await fetch(`${base}/api/transaction-info?hash=${encodeURIComponent(txHash)}`, { headers: { "TRON-PRO-API-KEY": env.TRONSCAN_API_KEY, accept: "application/json" } });
-      const transaction = detail.ok ? await detail.json() as { confirmed?: boolean; confirmations?: number; revert?: boolean; contractRet?: string } : {};
+      const transaction = detail.ok ? await detail.json() as { confirmed?: boolean; confirmations?: number; revert?: boolean; contractRet?: string; contract_ret?: string } : {};
       const confirmations = Number(transaction.confirmations ?? (transfer.confirmed ? MIN_CONFIRMATIONS : 0));
-      if (!transaction.confirmed || transaction.revert || transaction.contractRet === "REVERT" || confirmations < MIN_CONFIRMATIONS) continue;
+      const confirmed = transaction.confirmed ?? Boolean(transfer.confirmed);
+      const contractRet = transaction.contractRet ?? transaction.contract_ret;
+      if (!confirmed || transaction.revert || contractRet === "REVERT" || confirmations < MIN_CONFIRMATIONS) continue;
       await new ProductionSubscriptionRepository(env.DB).reviewCheckout(undefined, matches[0].id, "tron_scan", "approved", "USDT/TRC20 confirmed on TRON");
       await env.DB.batch([
         env.DB.prepare("UPDATE saas_checkout_requests SET payment_status = 'paid', payment_tx_hash = ?, payment_confirmations = ?, payment_detected_at = ?, updated_at = ? WHERE id = ? AND status = 'paid'").bind(txHash, confirmations, now.toISOString(), now.toISOString(), matches[0].id),
