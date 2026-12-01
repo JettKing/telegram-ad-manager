@@ -148,6 +148,26 @@ export class ProductionSubscriptionRepository {
     return existing.proof_object_key;
   }
 
+  async cancelCheckout(scope: Scope, userId: string, requestId: string, now = new Date()): Promise<{ cancelled: boolean; proofObjectKey: string | null }> {
+    const existing = await this.db.prepare(`SELECT id, status, payment_status, proof_object_key
+      FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? LIMIT 1`)
+      .bind(requestId, scope.tenantId, scope.workspaceId)
+      .first<{ id: string; status: string; payment_status: string; proof_object_key: string | null }>();
+    if (!existing) throw new BusinessValidationError("CHECKOUT_REQUEST_NOT_FOUND", "订阅申请不存在或不属于当前工作空间");
+    if (existing.status !== "pending") throw new BusinessValidationError("CHECKOUT_ALREADY_REVIEWED", "该订阅申请已处理，不能取消");
+    if (existing.payment_status === "paid" || existing.payment_status === "confirmed") throw new BusinessValidationError("CHECKOUT_PAYMENT_ALREADY_CONFIRMED", "该订阅申请已有确认付款，不能取消");
+    if (!this.db.batch) throw new Error("ATOMIC_CHECKOUT_CANCEL_BATCH_UNAVAILABLE");
+    const timestamp = now.toISOString();
+    const results = await this.db.batch([
+      this.db.prepare(`UPDATE saas_checkout_requests SET status = 'cancelled', updated_at = ?
+        WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending' AND payment_status NOT IN ('paid', 'confirmed')`)
+        .bind(timestamp, requestId, scope.tenantId, scope.workspaceId),
+      productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId: userId, action: 'subscription.checkout_cancelled', entityType: 'saas_checkout_request', entityId: requestId, before: { status: 'pending' }, after: { status: 'cancelled' }, createdAt: timestamp }, "EXISTS (SELECT 1 FROM saas_checkout_requests WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'cancelled' AND updated_at = ?)", requestId, scope.tenantId, scope.workspaceId, timestamp),
+    ]);
+    if ((results[0]?.meta?.changes ?? 0) !== 1 || (results[1]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("CHECKOUT_CANCEL_CONFLICT", "订阅申请状态已变化，请刷新后重试");
+    return { cancelled: true, proofObjectKey: existing.proof_object_key };
+  }
+
   async platformCheckoutRequests(status: "pending" | "all" = "pending", limit = 50): Promise<Array<{ requestId: string; tenantId: string; tenantName: string | null; workspaceId: string; workspaceName: string | null; planCode: string; planName: string; billingPeriod: BillingPeriod; amountMinor: number; currency: string; status: string; requesterTelegramUserId: string | null; requesterDisplayName: string | null; paymentReference: string | null; hasProof: number; createdAt: string; reviewedAt: string | null; reviewNote: string | null }>> {
     const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
     const statusFilter = status === "pending" ? "WHERE request.status = 'pending'" : "";

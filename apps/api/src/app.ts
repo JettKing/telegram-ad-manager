@@ -540,6 +540,19 @@ app.post("/api/v1/subscription/checkouts/:requestId/proof", requireAuth("setting
   }
 });
 
+app.post("/api/v1/subscription/checkouts/:requestId/cancel", requireAuth("settings:write"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
+  try {
+    const result = await new ProductionSubscriptionRepository(env.DB).cancelCheckout({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, auth.userId, context.req.param("requestId"));
+    if (result.proofObjectKey && env.R2_BUCKET?.delete) {
+      try { await env.R2_BUCKET.delete(result.proofObjectKey); }
+      catch (cleanupError) { console.error("saas_checkout_cancelled_proof_cleanup_failed", { requestId: context.req.param("requestId"), message: cleanupError instanceof Error ? cleanupError.message : "unknown" }); }
+    }
+    return context.json(success({ requestId: context.req.param("requestId"), cancelled: result.cancelled }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
 app.post("/api/v1/subscription/cancel", requireAuth("settings:write"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
