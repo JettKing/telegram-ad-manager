@@ -328,9 +328,29 @@
         "sql": "CREATE INDEX idx_publish_tasks_tenant_status ON publish_tasks(tenant_id, workspace_id, status, created_at)"
       },
       {
+        "name": "idx_saas_checkout_payment_tx_hash",
+        "table": "saas_checkout_requests",
+        "sql": "CREATE UNIQUE INDEX idx_saas_checkout_payment_tx_hash\n  ON saas_checkout_requests(payment_tx_hash)\n  WHERE payment_tx_hash IS NOT NULL"
+      },
+      {
+        "name": "idx_saas_checkout_pending_crypto_amount",
+        "table": "saas_checkout_requests",
+        "sql": "CREATE UNIQUE INDEX idx_saas_checkout_pending_crypto_amount\n  ON saas_checkout_requests(expected_amount_minor)\n  WHERE status = 'pending' AND payment_status = 'pending' AND expected_amount_minor IS NOT NULL"
+      },
+      {
         "name": "idx_saas_checkout_workspace_status",
         "table": "saas_checkout_requests",
         "sql": "CREATE INDEX idx_saas_checkout_workspace_status\n  ON saas_checkout_requests(tenant_id, workspace_id, status, created_at)"
+      },
+      {
+        "name": "idx_saas_crypto_payment_events_checkout",
+        "table": "saas_crypto_payment_events",
+        "sql": "CREATE INDEX idx_saas_crypto_payment_events_checkout\n  ON saas_crypto_payment_events(checkout_request_id, observed_at)"
+      },
+      {
+        "name": "idx_saas_crypto_payment_events_status",
+        "table": "saas_crypto_payment_events",
+        "sql": "CREATE INDEX idx_saas_crypto_payment_events_status\n  ON saas_crypto_payment_events(status, observed_at)"
       },
       {
         "name": "idx_saas_financial_ledger_idempotency",
@@ -592,7 +612,17 @@
       {
         "name": "saas_checkout_requests",
         "table": "saas_checkout_requests",
-        "sql": "CREATE TABLE saas_checkout_requests (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  plan_id TEXT NOT NULL REFERENCES saas_subscription_plans(id) ON DELETE RESTRICT,\n  billing_period TEXT NOT NULL CHECK (billing_period IN ('monthly', 'yearly', 'lifetime')),\n  amount_minor INTEGER NOT NULL CHECK (amount_minor >= 0),\n  currency TEXT NOT NULL DEFAULT 'CNY' CHECK (length(currency) = 3),\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'rejected', 'cancelled')),\n  idempotency_key TEXT NOT NULL,\n  payment_reference TEXT,\n  proof_object_key TEXT,\n  requested_by TEXT,\n  reviewed_by TEXT,\n  reviewed_at TEXT,\n  review_note TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  UNIQUE (tenant_id, workspace_id, idempotency_key)\n)"
+        "sql": "CREATE TABLE saas_checkout_requests (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  workspace_id TEXT NOT NULL,\n  plan_id TEXT NOT NULL REFERENCES saas_subscription_plans(id) ON DELETE RESTRICT,\n  billing_period TEXT NOT NULL CHECK (billing_period IN ('monthly', 'yearly', 'lifetime')),\n  amount_minor INTEGER NOT NULL CHECK (amount_minor >= 0),\n  currency TEXT NOT NULL DEFAULT 'CNY' CHECK (length(currency) = 3),\n  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'rejected', 'cancelled')),\n  idempotency_key TEXT NOT NULL,\n  payment_reference TEXT,\n  proof_object_key TEXT,\n  requested_by TEXT,\n  reviewed_by TEXT,\n  reviewed_at TEXT,\n  review_note TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL, payment_asset TEXT, payment_network TEXT, expected_amount_minor INTEGER, payment_status TEXT NOT NULL DEFAULT 'not_configured', payment_tx_hash TEXT, payment_confirmations INTEGER, payment_detected_at TEXT,\n  UNIQUE (tenant_id, workspace_id, idempotency_key)\n)"
+      },
+      {
+        "name": "saas_crypto_payment_events",
+        "table": "saas_crypto_payment_events",
+        "sql": "CREATE TABLE saas_crypto_payment_events (\n  tx_hash TEXT PRIMARY KEY,\n  checkout_request_id TEXT REFERENCES saas_checkout_requests(id) ON DELETE RESTRICT,\n  tenant_id TEXT,\n  workspace_id TEXT,\n  asset TEXT NOT NULL,\n  network TEXT NOT NULL,\n  token_contract TEXT NOT NULL,\n  amount_minor INTEGER NOT NULL,\n  from_address TEXT NOT NULL,\n  to_address TEXT NOT NULL,\n  block_number INTEGER,\n  confirmations INTEGER NOT NULL DEFAULT 0,\n  status TEXT NOT NULL CHECK (status IN ('observed', 'paid', 'underpaid', 'overpaid', 'unmatched', 'ambiguous', 'wrong_asset', 'wrong_network', 'late_payment', 'manual_review')),\n  raw_json TEXT NOT NULL,\n  observed_at TEXT NOT NULL,\n  processed_at TEXT\n)"
+      },
+      {
+        "name": "saas_crypto_scan_state",
+        "table": "saas_crypto_scan_state",
+        "sql": "CREATE TABLE saas_crypto_scan_state (\n  scanner TEXT PRIMARY KEY,\n  last_timestamp INTEGER NOT NULL DEFAULT 0,\n  updated_at TEXT NOT NULL\n)"
       },
       {
         "name": "saas_financial_ledger_entries",
