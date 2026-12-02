@@ -724,6 +724,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .platform-subscription-action-body { padding: 0 10px 10px; }
 .platform-admin-footer { margin-top: 18px; color: #7c8798; font-size: 11px; line-height: 1.55; }
 .platform-admin-state { min-height: 100vh; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; color: #34435b; background: var(--canvas); font-size: 13px; }
+.platform-admin-state-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 .platform-admin-state .loader { width: 27px; height: 27px; border: 3px solid #deddd5; border-top-color: var(--blue); border-radius: 50%; animation: spin 1s linear infinite; }
 .platform-mobile-tabs { display: none; }
 

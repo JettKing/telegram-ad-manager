@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Activity, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban, LayoutDashboard, ReceiptText, UsersRound, FileClock } from "lucide-react";
 import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, getPlatformAdminSubscriptions, managePlatformAdminSubscription, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, logoutPlatformAdmin, setPlatformAdminUserStatus } from "./lib/api";
 import { useConfirmDialog } from "./ConfirmDialog";
+import { getTelegramWebApp } from "./telegram";
 import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest, PlatformSaasSubscription, PlatformSubscriptionAction } from "./lib/api";
 
 type Section = "overview" | "reviews" | "subscriptions" | "directory" | "audit";
@@ -113,6 +114,12 @@ export default function PlatformAdmin() {
     finally { setLoading(false); }
   }
 
+  function returnToTelegram() {
+    const webApp = getTelegramWebApp();
+    if (webApp?.close) webApp.close();
+    else window.location.assign("/");
+  }
+
   async function refresh() {
     if (refreshing) return;
     setRefreshing(true);
@@ -196,7 +203,10 @@ export default function PlatformAdmin() {
   }
 
   if (loading) return <div className="platform-admin-state" role="status" aria-live="polite" aria-busy="true"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
-  if (authError || !auth) return <div className="platform-admin-state" role="alert" aria-live="assertive"><ShieldCheck size={22} /><strong>无法验证平台管理员身份</strong><span>{authError || "当前独立管理员会话不可用。"}</span><span>未加载或显示平台管理操作。请返回后从 Telegram 平台管理员入口重新连接。</span><div><a className="secondary-button small platform-header-button platform-back-link" href="/">返回</a><button className="secondary-button small" disabled={loading} aria-busy={loading} onClick={() => void reconnect()}><RefreshCw size={14} />重新连接</button></div></div>;
+  if (authError || !auth) {
+    const replayedRequest = authError.includes("[TELEGRAM_REPLAY]");
+    return <div className="platform-admin-state" role="alert" aria-live="assertive"><ShieldCheck size={22} /><strong>无法验证平台管理员身份</strong><span>{replayedRequest ? "当前登录请求已失效，请返回重新进入管理助手" : authError || "当前独立管理员会话不可用。"}</span>{!replayedRequest && <span>未加载或显示平台管理操作。请返回后从 Telegram 平台管理员入口重新连接。</span>}<div className="platform-admin-state-actions"><button className="primary-button" disabled={loading} aria-busy={loading} onClick={() => void reconnect()}><RefreshCw size={14} />重新连接</button><button className="secondary-button" onClick={returnToTelegram}>返回 Telegram</button></div></div>;
+  }
 
   const pendingCheckoutCount = checkoutRequests.filter((request) => request.status === "pending").length;
   return <div className="platform-admin-shell" aria-busy={refreshing || userSearching || workspaceSearching}>
