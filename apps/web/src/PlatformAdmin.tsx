@@ -205,7 +205,8 @@ export default function PlatformAdmin() {
   if (loading) return <div className="platform-admin-state" role="status" aria-live="polite" aria-busy="true"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
   if (authError || !auth) {
     const replayedRequest = authError.includes("[TELEGRAM_REPLAY]");
-    return <div className="platform-admin-state" role="alert" aria-live="assertive"><ShieldCheck size={22} /><strong>平台管理员身份验证失败</strong><span>{replayedRequest ? "当前登录请求已失效，请返回 Telegram 后重新打开管理助手。" : authError || "当前平台管理员会话不可用，请返回 Telegram 后重新打开。"}</span>{!replayedRequest && <span>平台管理功能暂不可用，请从 Telegram 的平台管理员入口重新连接。</span>}<div className="platform-admin-state-actions"><button className="secondary-button" disabled={loading} aria-busy={loading} onClick={() => void reconnect()}><RefreshCw size={14} />重新连接</button><button className="primary-button" onClick={returnToTelegram}>返回 Telegram</button></div></div>;
+    const authMessage = authError.includes("[TELEGRAM_EXPIRED]") ? "登录已过期，请重新打开 Mini App。" : authError.replace(/^\[[A-Z0-9_]+\]\s*/, "") || "当前登录不可用，请重新打开 Mini App。";
+    return <div className="platform-admin-state" role="alert" aria-live="assertive"><ShieldCheck size={22} /><strong>无法打开平台管理</strong><span>{replayedRequest ? "登录请求已失效，请重新打开 Mini App。" : authMessage}</span><div className="platform-admin-state-actions"><button className="secondary-button" disabled={loading} aria-busy={loading} onClick={() => void reconnect()}><RefreshCw size={14} />重新连接</button><button className="primary-button" onClick={returnToTelegram}>返回 Telegram</button></div></div>;
   }
 
   const pendingCheckoutCount = checkoutRequests.filter((request) => request.status === "pending").length;
