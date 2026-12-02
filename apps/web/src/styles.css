@@ -862,7 +862,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .subscription-payment-actions { display: flex; justify-content: center; gap: 9px; }
 .subscription-payment-actions .secondary-button { min-width: 112px; }
 .subscription-crypto-payment > p.subscription-payment-note { margin: 2px 0 0; padding-top: 10px; border-top: 1px solid #e5ebf5; color: #71809a; font-size: 10px; line-height: 1.65; }
-.subscription-request-meta { margin-top: 9px; color: #7d899d; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; text-align: center; }
+.subscription-request-meta { margin-top: 9px; overflow: hidden; color: #7d899d; font-size: 10px; line-height: 1.6; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .subscription-crypto-payment > small { color: #77859b; font-size: 9px; line-height: 1.5; }
 
 
