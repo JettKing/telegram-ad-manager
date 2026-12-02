@@ -314,6 +314,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .center-state .brand-mark { margin-bottom: 7px; }
 .center-state h1 { font-size: 25px; }
 .center-state p { max-width: 320px; color: #8290a3; line-height: 1.7; text-align: center; }
+.platform-admin-loading > span { max-width: 320px; color: #8290a3; line-height: 1.7; text-align: center; }
 .auth-state .primary-button { margin-top: 8px; }
 .loader { width: 26px; height: 26px; border: 3px solid #dce9f8; border-top-color: var(--blue); border-radius: 50%; animation: spin .9s linear infinite; }
 .spin { animation: spin 1s linear infinite; }

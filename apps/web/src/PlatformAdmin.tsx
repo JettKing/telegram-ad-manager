@@ -202,7 +202,7 @@ export default function PlatformAdmin() {
     finally { setBusySubscription(null); }
   }
 
-  if (loading) return <div className="platform-admin-state" role="status" aria-live="polite" aria-busy="true"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
+  if (loading) return <div className="center-state platform-admin-loading" role="status" aria-live="polite" aria-busy="true"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
   if (authError || !auth) {
     const replayedRequest = authError.includes("[TELEGRAM_REPLAY]");
     const authMessage = authError.includes("[TELEGRAM_EXPIRED]") ? "登录已过期，请重新打开 Mini App。" : authError.replace(/^\[[A-Z0-9_]+\]\s*/, "") || "当前登录不可用，请重新打开 Mini App。";
