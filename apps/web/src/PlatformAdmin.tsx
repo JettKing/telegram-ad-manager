@@ -16,7 +16,6 @@ const SECTIONS: Array<{ id: Section; label: string; icon: typeof Users }> = [
 
 export default function PlatformAdmin() {
   const [auth, setAuth] = useState<PlatformAdminAuth | null>(null);
-  const [identityOpen, setIdentityOpen] = useState(false);
   const [overview, setOverview] = useState<PlatformAdminOverview | null>(null);
   const [users, setUsers] = useState<PlatformUser[]>([]);
   const [workspaces, setWorkspaces] = useState<PlatformWorkspace[]>([]);
@@ -213,10 +212,7 @@ export default function PlatformAdmin() {
   return <div className="platform-admin-shell" aria-busy={refreshing || userSearching || workspaceSearching}>
     <header className="platform-admin-header">
       <a className="secondary-button small platform-header-button platform-back-link" href="/">返回</a>
-      <div className="platform-admin-account">
-        <button type="button" className="secondary-button small platform-header-button" aria-expanded={identityOpen} aria-controls="platform-admin-identity" onClick={() => setIdentityOpen((open) => !open)}>我的</button>
-        {identityOpen && <div id="platform-admin-identity" className="platform-admin-identity" role="status" aria-live="polite"><ShieldCheck size={16} aria-hidden="true" /><span>{auth.admin.displayName}</span></div>}
-      </div>
+      <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth.admin.displayName}</span></div>
     </header>
     <main className="platform-admin-content">
       <section className="platform-admin-intro"><div><div className="eyebrow">平台管理员</div><h2>运营总览</h2><p>审核付款、管理订阅、处理账户状态，并追踪平台上的关键变更。</p></div><button className="secondary-button toolbar-action-button" disabled={refreshing} aria-busy={refreshing} onClick={() => void refresh()}><RefreshCw size={15} className={refreshing ? "spin" : undefined} />刷新数据</button></section>
