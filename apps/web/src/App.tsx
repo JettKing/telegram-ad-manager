@@ -162,7 +162,7 @@ function WorkspaceApp() {
   const routeTitle = nav.find((item) => item.id === page)?.label ?? "概览";
   useEffect(() => { document.title = `${unknownRoute ? "页面未找到" : routeTitle} · TG Ad Manager`; }, [unknownRoute, routeTitle]);
   if (loading) return <div className="center-state" role="status" aria-live="polite"><div className="loader" /><strong>正在连接 TG Ad Manager</strong><span>验证 Telegram 身份并加载工作空间…</span></div>;
-  if (!auth) return <div className="center-state auth-state"><div className="brand-mark">TG</div><h1>TG Ad Manager</h1><p>{error || "请点击 Telegram 输入框旁的 Open 按钮打开此 Mini App。"}</p><button className="primary-button" onClick={() => window.location.reload()}>重新连接</button></div>;
+  if (!auth) return <div className="center-state auth-state"><h1>TG Ad Manager</h1><p>{error || "请点击 Telegram 输入框旁的 Open 按钮打开此 Mini App。"}</p><button className="primary-button" onClick={() => window.location.reload()}>重新连接</button></div>;
 
   const current = nav.find((item) => item.id === page) ?? nav[0];
   const choose = (id: Page, focus?: WorkspaceFocus) => {
@@ -186,7 +186,7 @@ function WorkspaceApp() {
       <header className="topbar">
         <div className="topbar-leading">
           <button ref={mobileMenuButtonRef} type="button" className="glass-menu-trigger" aria-label="打开工作空间菜单" aria-expanded={mobileOpen} aria-controls="workspace-navigation" onClick={() => setMobileOpen(true)}><Menu size={19} /></button>
-          <div className="topbar-brand" aria-label="TG Ad Manager"><span className="brand-mark">TG</span><span className="brand-name">TG Ad Manager</span></div>
+          <div className="topbar-brand" aria-label="TG Ad Manager"><span className="brand-name">TG Ad Manager</span></div>
           <div className="breadcrumb"><span>运营工作台</span><ChevronRight size={15} /><strong>{unknownRoute ? "页面未找到" : current.label}</strong></div>
         </div>
         <div className="topbar-actions"><div className="connection-pill" aria-label={readiness?.ready ? "基础依赖可用" : readiness ? "基础依赖异常" : "基础依赖检查中"} title={readiness?.ready ? "基础依赖可用" : readiness ? "基础依赖异常" : "基础依赖检查中"}><span className={`status-dot ${readiness?.ready ? "online" : ""}`} aria-hidden="true" /><span className="connection-label">{readiness?.ready ? "基础依赖可用" : readiness ? "基础依赖异常" : "基础依赖检查中"}</span></div><div className="profile-chip" aria-label={`当前用户：${auth.user.displayName}`}>{auth.user.displayName.slice(0, 1)}</div></div>

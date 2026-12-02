@@ -372,6 +372,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   h1 { font-size: 28px; }
   .page-heading p { font-size: 12px; line-height: 1.5; }
   .toolbar-action-button { min-width: 42px; min-height: 42px; padding: 8px 10px; font-size: 0; }
+  .page-heading .toolbar-action-button { flex: 0 0 auto; width: auto; min-width: max-content; gap: 6px; font-size: 11px; }
   .toolbar-action-button svg { width: 17px; height: 17px; }
   .metric-grid { gap: 9px; }
   .metric-card { min-height: 126px; padding: 14px; border-radius: var(--radius-card); }
@@ -969,7 +970,7 @@ button { -webkit-appearance: none; appearance: none; }
   .content-wrap { padding: 22px 13px calc(36px + var(--safe-bottom)); }
   .page-heading { gap: 9px; }
   .page-heading h1 { font-size: 28px; }
-  .page-heading .toolbar-action-button { flex: 0 0 var(--touch-target); width: var(--touch-target); min-width: var(--touch-target); font-size: 0; }
+  .page-heading .toolbar-action-button { flex: 0 0 auto; width: auto; min-width: max-content; font-size: 11px; }
   .breadcrumb { display: none; }
   .topbar-actions { margin-left: auto; }
   .metric-grid, .todo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
