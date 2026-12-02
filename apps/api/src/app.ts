@@ -117,7 +117,7 @@ export function parsePrivateTelegramCommand(value: unknown): { chatId: string; c
   return { chatId: String(chatRecord.id), command: match[1].toLowerCase(), ...(match[2]?.trim() ? { args: match[2].trim() } : {}), ...(telegramUserId ? { telegramUserId } : {}) };
 }
 
-const START_WELCOME_MESSAGE = "欢迎使用 TG Ad Manager！\n这里可以管理 Telegram 广告频道、客户、套餐、订单和发布流程。\n点击输入框旁的 Open 菜单按钮打开广告管理后台。";
+const START_WELCOME_MESSAGE = "欢迎使用 TG Ad Manager！\n点击输入框旁的 Open 菜单，进入广告管理后台。";
 const BOT_HELP_MESSAGE = "TG Ad Manager 可用命令：\n/start — 查看欢迎信息\n/help — 查看帮助\n/channels [编号] — 查看工作空间频道\n/orders [编号] — 查看最近广告订单\n/media [编号] — 查看最近广告素材\n/plan [编号] — 查看订阅方案\n/account [页码] — 查看账号与工作空间\n\n点击输入框旁的 Open 菜单按钮打开广告管理 Mini App。有多个工作空间时先发送 /account 查看编号；列表每页显示 10 个，后续用 /account 2 翻页。查询命令附加对应编号，例如 /channels 12。订单金额、付款状态及付款/退款相关订单状态仅对具备 finance:read 权限的角色显示。";
 
 export function healthPayload(env: ApiBindings = defaultRuntimeEnv()): HealthPayload {
