@@ -723,8 +723,11 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .platform-subscription-actions > summary small { margin-left: auto; color: #657168; font-size: 11px; font-weight: 500; }
 .platform-subscription-action-body { padding: 0 10px 10px; }
 .platform-admin-footer { margin-top: 18px; color: #7c8798; font-size: 11px; line-height: 1.55; }
-.platform-admin-state { min-height: 100vh; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; color: #34435b; background: var(--canvas); font-size: 13px; }
+.platform-admin-state { min-height: 100dvh; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; padding: 24px 16px; color: #34435b; background: var(--canvas); font-size: 13px; text-align: center; }
+.platform-admin-state > strong { max-width: 360px; color: #2c3a53; font-size: 18px; line-height: 1.35; }
+.platform-admin-state > span { display: block; width: min(100%, 360px); color: #66738a; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
 .platform-admin-state-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.platform-admin-state-actions button { min-height: 44px; }
 .platform-admin-state .loader { width: 27px; height: 27px; border: 3px solid #deddd5; border-top-color: var(--blue); border-radius: 50%; animation: spin 1s linear infinite; }
 .platform-mobile-tabs { display: none; }
 
