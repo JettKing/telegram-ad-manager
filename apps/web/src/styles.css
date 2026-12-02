@@ -553,7 +553,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .platform-brand .platform-kicker { display: none; }
   .platform-brand h1 { overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
   .platform-admin-identity { flex: 0 0 auto; margin-left: 0; gap: 5px; font-size: 10px; }
-  .platform-admin-identity > span { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .platform-admin-identity > span { max-width: 100%; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
   .platform-admin-identity .secondary-button { min-height: 32px; padding: 6px 9px; font-size: 10px; }
   .platform-admin-content { padding: 20px 13px 36px; }
   .platform-admin-intro { gap: 12px; margin-bottom: 14px; }
@@ -653,10 +653,9 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .platform-admin-header { position: sticky; top: 0; z-index: 20; min-height: 66px; padding: 0 clamp(18px, 4vw, 58px); display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 12px; border-bottom: 1px solid var(--line); background: #ffffff; }
 .platform-header-button { min-height: 40px; padding: 8px 12px; color: #34435b; font-size: 12px; font-weight: 680; }
 .platform-back-link { justify-self: start; text-decoration: none; }
-.platform-logout-button { justify-self: end; }
 .platform-admin-identity { justify-self: center; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: min(52vw, 420px); color: #34435b; font-size: 12px; font-weight: 700; }
 .platform-admin-identity svg { flex: 0 0 auto; color: var(--blue); }
-.platform-admin-identity > span { overflow-wrap: anywhere; }
+.platform-admin-identity > span { min-width: 0; max-width: 100%; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
 .platform-brand { display: flex; align-items: center; gap: 12px; margin-left: 24px; }
 .platform-brand h1 { margin: 2px 0 0; color: var(--ink); font-size: 17px; }
 .platform-kicker { color: #60705f; font-size: 10px; font-weight: 750; letter-spacing: .1em; }
@@ -736,7 +735,6 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .platform-admin-header { min-height: calc(58px + max(env(safe-area-inset-top, 0px), var(--app-safe-area-top, 0px))); padding: max(8px, env(safe-area-inset-top, 0px), var(--app-safe-area-top, 0px)) 12px 8px; grid-template-columns: auto minmax(0,1fr) auto; gap: 7px; }
   .platform-header-button { min-height: 40px; padding: 7px 9px; font-size: 11px; }
   .platform-admin-identity { max-width: 100%; gap: 5px; font-size: 11px; text-align: center; }
-  .platform-admin-identity > span { max-width: 120px; }
   .platform-admin-content { padding: 20px 13px calc(32px + max(env(safe-area-inset-bottom, 0px), var(--app-safe-area-bottom, 0px))); }
   .platform-admin-intro { align-items: flex-start; gap: 10px; margin-bottom: 15px; }
   .platform-admin-intro > div:first-child { min-width: 0; flex: 1; }

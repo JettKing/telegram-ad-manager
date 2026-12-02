@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Activity, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban, LayoutDashboard, ReceiptText, UsersRound, FileClock } from "lucide-react";
-import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, getPlatformAdminSubscriptions, managePlatformAdminSubscription, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, logoutPlatformAdmin, setPlatformAdminUserStatus } from "./lib/api";
+import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, getPlatformAdminSubscriptions, managePlatformAdminSubscription, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, setPlatformAdminUserStatus } from "./lib/api";
 import { useConfirmDialog } from "./ConfirmDialog";
 import { getTelegramWebApp } from "./telegram";
 import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest, PlatformSaasSubscription, PlatformSubscriptionAction } from "./lib/api";
@@ -213,7 +213,6 @@ export default function PlatformAdmin() {
     <header className="platform-admin-header">
       <a className="secondary-button small platform-header-button platform-back-link" href="/">返回</a>
       <div className="platform-admin-identity"><ShieldCheck size={16} /><span>{auth.admin.displayName}</span></div>
-      <button className="secondary-button small platform-header-button platform-logout-button" onClick={() => { void logoutPlatformAdmin().finally(() => window.location.reload()); }}>退出</button>
     </header>
     <main className="platform-admin-content">
       <section className="platform-admin-intro"><div><div className="eyebrow">平台管理员</div><h2>运营总览</h2><p>审核付款、管理订阅、处理账户状态，并追踪平台上的关键变更。</p></div><button className="secondary-button toolbar-action-button" disabled={refreshing} aria-busy={refreshing} onClick={() => void refresh()}><RefreshCw size={15} className={refreshing ? "spin" : undefined} />刷新数据</button></section>
@@ -281,7 +280,6 @@ export default function PlatformAdmin() {
         <PanelHeading icon={History} title="平台操作审计" detail={`最近 ${events.length} 条（最多 100 条，非全量）`} />
         {events.length ? <div className="platform-list">{events.map((event) => <div className="platform-row" key={event.id}><div className="platform-row-copy"><strong>{event.action}</strong><span>{event.entityType} · {event.entityId}{event.tenantId ? ` · tenant ${event.tenantId}` : ""}</span><small>操作者 Telegram ID：{event.actorAdminId ?? event.actorUserId ?? "系统"} · {formatDate(event.createdAt)}</small></div><div className="platform-row-copy"><small>变更前：{event.before ?? "—"}</small><small>变更后：{event.after ?? "—"}</small></div></div>)}</div> : <Empty text="平台审计事件会显示在这里。" />}
       </section>
-      <footer className="platform-admin-footer">后台使用受限 API；页面数据与按钮状态不构成授权依据，所有读写操作均由服务端校验并留痕。</footer>
     </main>
     {dialog}
   </div>;
