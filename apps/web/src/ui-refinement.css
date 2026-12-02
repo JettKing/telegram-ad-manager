@@ -217,3 +217,38 @@ textarea { border-radius: var(--radius-control); }
   .platform-mobile-tabs,
   .glass-nav-backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* Keep narrow-screen content inside its cards without changing page behavior. */
+@media (max-width: 840px) {
+  .metric-grid { overflow: visible; }
+  .action-panel h2,
+  .package-type,
+  .package-card h3,
+  .record-row strong,
+  .record-row span,
+  .record-row small,
+  .subscription-current-actions > strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .package-top { min-width: 0; }
+  .media-panel-heading { align-items: flex-start; flex-wrap: wrap; }
+  .media-panel-heading > .media-filter { flex: 1 1 100%; width: 100%; min-width: 0; }
+  .media-filter { min-width: 0; }
+  .media-filter > select { width: 100%; min-width: 0; }
+}
+
+@media (max-width: 560px) {
+  .platform-admin-identity { flex: 0 1 auto; min-width: 0; }
+  .platform-admin-identity > span {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    text-overflow: clip;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+  .platform-admin-identity > span::-webkit-scrollbar { display: none; }
+}
