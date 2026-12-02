@@ -968,8 +968,13 @@ button { -webkit-appearance: none; appearance: none; }
   .confirm-dialog { width: 100%; max-height: min(84dvh, 720px); overflow-y: auto; overscroll-behavior: contain; padding: 20px; border-radius: 22px 22px 14px 14px; }
   .confirm-dialog-actions { padding-bottom: max(0px, env(safe-area-inset-bottom, 0px)); }
   .subscription-plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .subscription-crypto-payment { min-width: 0; }
+  .subscription-crypto-heading { align-items: flex-start; flex-wrap: wrap; }
+  .subscription-payment-amount { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .subscription-payment-amount span, .subscription-payment-amount strong, .subscription-payment-address span { max-width: 100%; overflow-wrap: anywhere; }
   .subscription-payment-address { flex-direction: column; align-items: stretch; }
-  .subscription-payment-actions { flex-wrap: wrap; }
+  .subscription-payment-actions { width: 100%; flex-wrap: wrap; }
+  .subscription-payment-actions .secondary-button { min-width: 0; flex: 1 1 130px; }
   .platform-admin-content { padding-bottom: calc(36px + var(--safe-bottom)); }
 }
 
