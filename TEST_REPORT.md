@@ -1,8 +1,8 @@
 # TEST_REPORT
 
-## 当前发布门禁（2026-12-01）
+## 当前发布门禁（2026-12-03）
 
-当前生产发布提交：`c884430`。后端部署 workflow `46598753759` 和 CI run `46598753769` 均成功。
+当前生产发布提交：`9c32404`。后端部署 workflow `46976928838` 和 CI run `46976928904` 均成功。
 
 以下检查已通过：
 
@@ -15,7 +15,7 @@
 - `pnpm build`
 - `git diff --check`
 
-Vitest 当前结果为 26 个测试文件、165 项通过、0 项失败。SQLite 生产财务、成员邀请和订阅 API 集成 fixture 也通过。生产 baseline check 已包含 0026 的 USDT/TRC20 表和索引，外键检查为空。
+Vitest 当前结果为 27 个测试文件、177 项通过、0 项失败。SQLite 生产财务、成员邀请和订阅 API 集成 fixture 也通过。生产 baseline check 已包含 0026 的 USDT/TRC20 表和索引，外键检查为空。
 
 ## 线上 smoke test
 

@@ -1,10 +1,10 @@
 # PROJECT_STATUS
 
-状态核对日期：2026-12-01（Asia/Shanghai）
+状态核对日期：2026-12-03（Asia/Shanghai）
 
 ## 总体判断
 
-项目已完成核心运营代码、生产迁移、前后端部署和 USDT/TRC20 自动收款部署。当前生产 contract 为 `production-0026`，后端部署提交为 `c884430`，部署 workflow `46598753759` 成功。
+项目已完成核心运营代码、生产迁移、前后端部署和 USDT/TRC20 自动收款部署。当前生产 contract 为 `production-0026`，后端部署提交为 `9c32404`，部署 workflow `46976928838` 成功。
 
 首发生产范围包括 Telegram Bot、Mini App、Web 管理后台、频道绑定、客户/套餐/订单、付款审核、财务流水、排期发布、到期处理、订阅 checkout 和 USDT/TRC20 自动收款。操作者已确认 Bot `/start`、Mini App 打开、测试频道绑定、测试频道发布和到期删除。
 
@@ -12,11 +12,11 @@
 
 ## 当前验证
 
-- 当前仓库：`main`，最新提交 `b4435bf`；生产代码提交为 `c884430`。
-- 后端部署：`46598753759` 成功；CI：`46598753769` 成功。
+- 当前仓库：`main`，最新提交 `9c32404`；生产代码提交为 `9c32404`。
+- 后端部署：`46976928838` 成功；CI：`46976928904` 成功。
 - 生产 D1：active migrations `0018`–`0026` 已应用；0026 启用 USDT/TRC20 checkout 字段、交易事件和扫描状态表。
 - 本地门禁：`cf:config:check`、`db:check`、`db:baseline:check`、typecheck、lint、test、build、`git diff --check` 均通过。
-- Vitest：26 个测试文件、165 项通过、0 项失败；SQLite 财务、成员邀请和订阅 API fixture 通过。
+- Vitest：27 个测试文件、177 项通过、0 项失败；SQLite 财务、成员邀请和订阅 API fixture 通过。
 - Schema baseline：135 个应用对象、74 个索引、外键检查为空；inventory 已同步 0026 对象。
 - 线上 `/health`、`/health/ready`、Cron liveness、Pages 首页和未授权访问边界均已核验通过。
 - TRONSCAN transfer API 只读查询成功；TRON 收款地址已通过主网 Base58Check 校验。
