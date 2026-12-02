@@ -286,7 +286,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .proof-upload-control { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .proof-upload-control .form-message { margin-top: 0; }
 .subscription-proof-upload { justify-content: flex-start; margin-top: 10px; }
-.subscription-checkout-actions { display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; }
+.subscription-checkout-actions { display: flex; width: 100%; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; }
 .danger-button { color: #a34b58; border-color: #edcbd0; background: #fff8f8; }
 .danger-button:hover { border-color: #df9da7; background: #fff; }
 .subscription-proof-upload label { display: flex; width: 100%; align-items: center; justify-content: center; gap: 8px; color: #647187; font-size: 10px; text-align: center; }
