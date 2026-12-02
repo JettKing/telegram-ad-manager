@@ -239,21 +239,6 @@ textarea { border-radius: var(--radius-control); }
 }
 
 @media (max-width: 560px) {
-  .form-grid:has(> .form-field > input[type="datetime-local"]) {
-    min-width: 0;
-    max-width: 100%;
-  }
-  .form-grid > .form-field:has(> input[type="datetime-local"]) {
-    min-width: 0;
-    max-width: 100%;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .form-grid > .form-field > input[type="datetime-local"] {
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-    box-sizing: border-box;
-  }
   .platform-admin-identity { flex: 0 1 auto; min-width: 0; }
   .platform-admin-identity > span {
     flex: 0 1 auto;
