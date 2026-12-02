@@ -240,8 +240,8 @@ textarea { border-radius: var(--radius-control); }
 
 @media (max-width: 560px) {
   .platform-admin-identity { flex: 0 1 auto; min-width: 0; }
-  .form-grid > .schedule-time-field { width: 100%; min-width: 0; }
-  .schedule-time-field > input[type="datetime-local"] { display: block; width: 100%; max-width: 100%; min-width: 0; padding-inline: 8px; }
+  .form-grid > .schedule-time-field { box-sizing: border-box; width: 100%; min-width: 0; flex: 0 0 auto; margin-inline: 0; }
+  .schedule-time-field > input[type="datetime-local"] { box-sizing: border-box; display: block; width: 100%; max-width: 100%; min-width: 0; margin-inline: 0; padding-inline: 12px; }
   .platform-admin-identity > span {
     flex: 0 1 auto;
     min-width: 0;
