@@ -803,7 +803,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .subscription-usage-heading span { color: #69778d; font-size: 10px; font-weight: 700; }
 .subscription-usage-item .progress-track { height: 6px; }
 .subscription-plans-section { min-width: 0; }
-.subscription-plans-heading { align-items: center; margin: 11px 0 11px; padding: 0 2px 12px; border-bottom: 1px solid #dfe6f0; }
+.subscription-plans-heading { align-items: center; margin: 11px 0 8px; padding: 0 2px 4px; }
 .subscription-plans-copy { min-width: 0; }
 .subscription-plans-heading h2 { margin-top: 3px; font-size: 18px; }
 .subscription-period-select { display: inline-flex; align-items: center; gap: 9px; flex: 0 0 auto; color: #65738a; font-size: 10px; font-weight: 650; }
