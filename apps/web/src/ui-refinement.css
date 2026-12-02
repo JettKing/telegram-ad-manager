@@ -239,6 +239,8 @@ textarea { border-radius: var(--radius-control); }
 }
 
 @media (max-width: 560px) {
+  .form-grid > .schedule-time-field { box-sizing: border-box; align-self: stretch; width: 100%; max-width: 100%; min-width: 0; margin: 0; padding: 0; }
+  .schedule-time-field > input[type="datetime-local"] { display: block; box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; margin: 0; }
   .platform-admin-identity { flex: 0 1 auto; min-width: 0; }
   .platform-admin-identity > span {
     flex: 0 1 auto;
