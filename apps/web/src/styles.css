@@ -1489,20 +1489,24 @@ input, select, textarea { border-color: rgba(31,48,75,.14); background-color: rg
     bottom: calc(var(--safe-bottom, 0px) + 10px);
     left: 10px;
     width: auto;
+    height: calc(var(--tg-height) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 20px);
     max-height: calc(var(--tg-height) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 20px);
-    padding: 15px 17px calc(14px + var(--safe-bottom, 0px));
+    padding: 10px 14px;
+    overflow-y: hidden;
     border-radius: 29px;
     transform: translateY(18px) scale(.985);
     transform-origin: center bottom;
   }
-  .glass-navigation::before { content: ""; display: block; width: 36px; height: 4px; flex: 0 0 4px; margin: 0 auto 12px; border-radius: 999px; background: rgba(71,94,126,.2); }
+  .glass-navigation::before { content: ""; display: block; width: 36px; height: 4px; flex: 0 0 4px; margin: 0 auto 8px; border-radius: 999px; background: rgba(71,94,126,.2); }
   .glass-navigation.is-open { transform: translateY(0) scale(1); }
-  .glass-navigation-heading { margin-bottom: 12px; }
-  .glass-navigation .main-nav { grid-template-columns: 1fr; gap: 7px; margin-top: 11px; }
-  .glass-navigation .nav-group { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 7px; padding-top: 7px; }
-  .glass-navigation .nav-group-label { grid-column: 1 / -1; padding-bottom: 3px; }
-  .glass-navigation .nav-item { min-height: 46px; }
-  .glass-navigation .platform-admin-nav { min-height: 46px; }
+  .glass-navigation-heading { margin-bottom: 8px; }
+  .glass-navigation .workspace-switcher { padding: 10px; }
+  .glass-navigation .main-nav { flex: 1 1 auto; grid-template-columns: 1fr; align-content: space-between; gap: 5px; margin-top: 8px; }
+  .glass-navigation .nav-group { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 7px; padding-top: 5px; }
+  .glass-navigation .nav-group:first-child { gap: 4px; padding-top: 5px; }
+  .glass-navigation .nav-group-label { grid-column: 1 / -1; padding-bottom: 2px; }
+  .glass-navigation .nav-item { min-height: 44px; }
+  .glass-navigation .platform-admin-nav { min-height: 44px; margin-top: 6px; }
   .glass-navigation .glass-navigation-footer { margin-top: 9px; }
   .platform-admin-header { top: calc(var(--safe-top, 0px) + 8px); min-height: 58px; margin: 8px 12px 0; padding: 8px 12px; border-radius: 20px; }
   .platform-admin-content { padding-top: 23px; }
