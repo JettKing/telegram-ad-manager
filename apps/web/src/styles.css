@@ -803,9 +803,11 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .subscription-usage-heading span { color: #69778d; font-size: 10px; font-weight: 700; }
 .subscription-usage-item .progress-track { height: 6px; }
 .subscription-plans-section { min-width: 0; }
-.subscription-plans-heading { align-items: flex-end; margin: 17px 0 12px; }
-.subscription-period-select { display: flex; align-items: center; gap: 8px; color: #748096; font-size: 10px; }
-.subscription-period-select select { min-height: 36px; padding: 0 10px; border: 1px solid #dfe5ee; border-radius: 9px; color: #38465d; background: #fff; font-size: 10px; }
+.subscription-plans-heading { align-items: center; margin: 11px 0 11px; padding: 0 2px 12px; border-bottom: 1px solid #dfe6f0; }
+.subscription-plans-copy { min-width: 0; }
+.subscription-plans-heading h2 { margin-top: 3px; font-size: 18px; }
+.subscription-period-select { display: inline-flex; align-items: center; gap: 9px; flex: 0 0 auto; color: #65738a; font-size: 10px; font-weight: 650; }
+.subscription-period-select select { min-width: 86px; min-height: 38px; padding: 0 28px 0 11px; border: 1px solid #d6dfec; border-radius: 10px; color: #2f405a; background: #fff; box-shadow: 0 2px 7px rgba(37,58,91,.045); font-size: 10px; font-weight: 700; }
 .subscription-plan-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; align-items: stretch; }
 .subscription-plan-card { min-width: 0; display: flex; flex-direction: column; padding: 17px; border: 1px solid #e7ebf2; border-radius: 16px; background: #fff; box-shadow: 0 5px 20px rgba(29,46,79,.035); }
 .subscription-plan-current { border-color: #9eafe8; box-shadow: 0 0 0 2px rgba(94,120,214,.08), 0 8px 22px rgba(29,46,79,.05); }
@@ -837,7 +839,9 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
   .subscription-current-actions > span, .subscription-current-actions > strong { grid-column: 1 / -1; }
   .subscription-current-actions .secondary-button { justify-content: center; }
   .subscription-usage-list { grid-template-columns: 1fr; gap: 12px; }
-  .subscription-plans-heading { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .subscription-plans-heading { align-items: center; gap: 12px; }
+  .subscription-period-select { align-items: flex-start; flex-direction: column; gap: 5px; }
+  .subscription-period-select select { min-width: 88px; }
   .subscription-plan-grid { grid-template-columns: 1fr; }
   .subscription-plan-card > p { min-height: 0; }
 }

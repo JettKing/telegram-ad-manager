@@ -250,7 +250,7 @@ export default function SubscriptionPage({ auth }: Props) {
       </section>
 
       <section className="subscription-plans-section">
-        <div className="panel-heading subscription-plans-heading"><div><div className="panel-kicker">PLANS & PRICING</div><h2>选择适合工作空间的计划</h2></div><label className="subscription-period-select">计费周期<select value={billingPeriod} onChange={(event) => setBillingPeriod(event.target.value as SubscriptionBillingPeriod)}><option value="monthly">按月</option><option value="yearly">按年</option><option value="lifetime">一次性</option></select></label></div>
+        <div className="panel-heading subscription-plans-heading"><div className="subscription-plans-copy"><div className="panel-kicker">PLANS & PRICING</div><h2>选择适合工作空间的计划</h2></div><label className="subscription-period-select"><span>计费周期</span><select aria-label="选择计费周期" value={billingPeriod} onChange={(event) => setBillingPeriod(event.target.value as SubscriptionBillingPeriod)}><option value="monthly">按月</option><option value="yearly">按年</option><option value="lifetime">一次性</option></select></label></div>
         <div className="subscription-plan-grid">{overview.plans.map((plan) => {
           const price = planPrice(plan, billingPeriod);
           const current = plan.id === overview.subscription.plan_id;
