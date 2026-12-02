@@ -172,8 +172,24 @@ textarea { border-radius: var(--radius-control); }
   .platform-metric > strong { font-size: 21px; }
   .todo-panel { padding-bottom: 6px; }
   .todo-item { min-height: 54px; padding: 8px 4px; }
-  .orders-mobile-tabs { margin-right: -13px; margin-left: -13px; padding-inline: 10px; }
-  .orders-mobile-tab { min-width: 66px; min-height: 44px; }
+  .orders-mobile-tabs {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 6px 0;
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+  .orders-mobile-tab {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 7px 1px;
+    font-size: 10px;
+    white-space: nowrap;
+    scroll-snap-align: none;
+  }
   .confirm-dialog { border-radius: 16px 16px 12px 12px; }
   .platform-admin-header { min-height: 54px; margin-inline: 8px; border-radius: 14px; }
   .platform-admin-content { padding: 18px 13px calc(28px + var(--safe-bottom, 0px)); }
