@@ -125,11 +125,36 @@ function WorkspaceApp() {
     getWorkspaces().then((result) => setWorkspaces(result.workspaces)).catch(() => setWorkspaces([]));
   }, [auth?.workspace.id]);
   useEffect(() => {
-    document.documentElement.classList.toggle("mobile-drawer-open", mobileOpen);
-    document.body.classList.toggle("mobile-drawer-open", mobileOpen);
+    const root = document.documentElement;
+    const body = document.body;
+    if (!mobileOpen) {
+      root.classList.remove("mobile-drawer-open");
+      body.classList.remove("mobile-drawer-open");
+      return;
+    }
+
+    const scrollY = window.scrollY;
+    const previousBodyStyles = {
+      position: body.style.position,
+      top: body.style.top,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    };
+    root.classList.add("mobile-drawer-open");
+    body.classList.add("mobile-drawer-open");
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.width = "100%";
+    body.style.overflow = "hidden";
+
     return () => {
-      document.documentElement.classList.remove("mobile-drawer-open");
-      document.body.classList.remove("mobile-drawer-open");
+      root.classList.remove("mobile-drawer-open");
+      body.classList.remove("mobile-drawer-open");
+      body.style.position = previousBodyStyles.position;
+      body.style.top = previousBodyStyles.top;
+      body.style.width = previousBodyStyles.width;
+      body.style.overflow = previousBodyStyles.overflow;
+      window.scrollTo(0, scrollY);
     };
   }, [mobileOpen]);
   useEffect(() => {
