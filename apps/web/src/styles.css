@@ -995,7 +995,7 @@ button { -webkit-appearance: none; appearance: none; }
   .record-row .button-row { width: 100%; }
   .record-row .button-row > button { flex: 1 1 auto; }
   .media-actions > button, .media-actions > select { min-height: var(--touch-target); }
-  .orders-mobile-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; margin-right: 0; margin-left: 0; padding-right: 0; padding-left: 0; overflow: visible; }
+  .orders-mobile-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-right: 0; margin-left: 0; padding-right: 0; padding-left: 0; overflow: visible; }
   .orders-mobile-tab { width: 100%; min-width: 0; padding: 7px 1px; font-size: 10px; white-space: nowrap; }
   .subscription-plan-grid { grid-template-columns: 1fr; }
   .subscription-current-actions { grid-template-columns: 1fr; }
