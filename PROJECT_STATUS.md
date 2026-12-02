@@ -12,7 +12,7 @@
 
 ## 当前验证
 
-- 当前仓库：`main`，最新提交 `9c32404`；生产代码提交为 `9c32404`。
+- 当前仓库：`main`，最新提交 `47bd085`（文档同步）；生产代码提交为 `9c32404`。
 - 后端部署：`46976928838` 成功；CI：`46976928904` 成功。
 - 生产 D1：active migrations `0018`–`0026` 已应用；0026 启用 USDT/TRC20 checkout 字段、交易事件和扫描状态表。
 - 本地门禁：`cf:config:check`、`db:check`、`db:baseline:check`、typecheck、lint、test、build、`git diff --check` 均通过。
