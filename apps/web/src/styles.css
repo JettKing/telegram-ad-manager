@@ -290,7 +290,9 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .danger-button { color: #a34b58; border-color: #edcbd0; background: #fff8f8; }
 .danger-button:hover { border-color: #df9da7; background: #fff; }
 .subscription-proof-upload label { display: flex; width: 100%; align-items: center; justify-content: center; gap: 8px; color: #647187; font-size: 10px; text-align: center; }
-.subscription-proof-upload input[type="file"] { max-width: 250px; padding: 7px; font-size: 10px; text-align: center; }
+.subscription-proof-file { position: relative; width: min(100%, 280px) !important; min-height: 42px; padding: 0 12px; border: 1px solid #dfe5ee; border-radius: 10px; background: #fff; cursor: pointer; }
+.subscription-proof-file span { min-width: 0; overflow: hidden; color: #647187; text-overflow: ellipsis; white-space: nowrap; }
+.subscription-proof-file input[type="file"] { position: absolute; inset: 0; width: 100%; max-width: none; height: 100%; padding: 0; opacity: 0; cursor: pointer; }
 .subscription-proof-reference { display: block; width: min(100%, 280px); margin: 0 auto; text-align: center !important; white-space: nowrap; }
 .subscription-proof-reference::placeholder { color: #8995a8; text-align: center; }
 .file-button { position: relative; overflow: hidden; }
