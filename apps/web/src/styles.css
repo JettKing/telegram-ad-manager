@@ -943,11 +943,14 @@ button { -webkit-appearance: none; appearance: none; }
 .order-detail-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--muted-detail); font-size: 11px; }
 .order-detail-section h3 { color: var(--ink); font-size: 12px; }
 .order-detail-section p { margin-top: 8px; overflow-wrap: anywhere; color: var(--muted-detail); font-size: 11px; line-height: 1.7; white-space: pre-wrap; }
-.order-detail-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
-.order-detail-facts div { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-muted); }
+.order-detail-timeline { min-width: 0; }
+.order-detail-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.order-detail-section-heading h3 { color: var(--ink); font-size: 12px; }
+.order-detail-timeline .timeline-row { padding: 10px 0; }
+.order-detail-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.order-detail-facts div { min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); }
 .order-detail-facts dt { color: var(--muted-detail); font-size: 10px; }
-.order-detail-facts dd { margin-top: 5px; color: var(--ink); font-size: 12px; font-weight: 700; }
-.order-detail-timeline-button { width: 100%; margin-top: auto; }
+.order-detail-facts dd { min-width: 0; margin-top: 4px; overflow: hidden; color: var(--ink); font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .bulk-action-bar label { min-height: var(--touch-target); }
 .bulk-action-bar input[type="checkbox"], .bulk-select input[type="checkbox"] { width: 20px; height: 20px; }
 .subscription-crypto-payment code { font-size: 12px; }
