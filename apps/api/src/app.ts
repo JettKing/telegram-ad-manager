@@ -247,7 +247,7 @@ app.use("/api/*", cors({
     const allowedOrigin = runtimeEnv(context.env).WEB_APP_ORIGIN?.trim();
     return allowedOrigin && origin === allowedOrigin ? origin : undefined;
   },
-  allowHeaders: ["Content-Type", "Authorization", "X-Telegram-Init-Data"],
+  allowHeaders: ["Content-Type", "Authorization", "X-Telegram-Init-Data", "Idempotency-Key"],
   allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   exposeHeaders: ["X-Request-Id"],
 }));
