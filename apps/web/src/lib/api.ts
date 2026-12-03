@@ -12,6 +12,7 @@ export type PlatformAdminAuth = { authenticated: boolean; admin: { telegramUserI
 type AuthMeData = { authenticated?: boolean; userId?: string; tenantId?: string; workspaceId?: string; role?: string; permissions?: string[]; expiresAt?: string };
 export type Channel = { id: string; telegram_chat_id: string; username?: string; title: string; status: string; can_post: number; can_pin: number; can_delete: number };
 export type Customer = { id: string; name: string; contact?: string; telegram_user_id?: string; telegram_username?: string; source?: string; notes?: string; status: string; total_spend_minor: number; updated_at: string };
+export type CustomerTelegramLookup = { name: string; telegramUserId: string; telegramUsername?: string };
 export type Package = { id: string; name: string; description?: string; ad_type: string; publish_count: number; display_duration_seconds?: number | null; pin_duration_seconds?: number | null; publish_interval_seconds?: number | null; auto_unpin?: number; attempt_auto_delete?: number; delete_failure_policy?: string; price_minor: number; currency: string; currency_scale: number; network?: string | null; discount_price_minor?: number | null; is_enabled: number; is_public: number };
 export type Order = { id: string; order_no: string; customer_id: string; channel_id: string; package_id: string; receivable_minor: number; currency: string; currency_scale: number; network?: string | null; payment_status: string; status: string; content_json: string; created_at: string; updated_at: string };
 export type Schedule = { id: string; orderId: string; channelId: string; scheduleType: string; startAt: string; endAt: string; timezone: string; status: string; createdAt: string; updatedAt: string } & Record<string, unknown>;
@@ -129,6 +130,7 @@ export const bindChannel = (chatId: string) => request<{ channelId: string; stat
 export const recheckChannel = (channelId: string) => request<{ channelId: string; status: string; permissions: Record<string, boolean> }>(`/api/v1/channels/${encodeURIComponent(channelId)}/recheck`, { method: "POST" });
 export const unbindChannel = (channelId: string) => request<{ unbound: boolean; channelId: string }>(`/api/v1/channels/${encodeURIComponent(channelId)}/unbind`, { method: "POST" });
 export const getCustomers = () => request<{ customers: Customer[] }>("/api/v1/customers");
+export const lookupCustomerTelegram = (query: string) => request<CustomerTelegramLookup>(`/api/v1/customers/telegram-lookup?q=${encodeURIComponent(query.trim())}`);
 export const createCustomer = (input: Record<string, unknown>) => request<{ customerId: string }>("/api/v1/customers", { method: "POST", body: JSON.stringify(input) });
 export const updateCustomer = (customerId: string, input: Record<string, unknown>) => request<{ updated: boolean }>(`/api/v1/customers/${encodeURIComponent(customerId)}`, { method: "PATCH", body: JSON.stringify(input) });
 export const setCustomerStatus = (customerId: string, status: "normal" | "inactive") => request<{ updated: boolean; status: string }>(`/api/v1/customers/${encodeURIComponent(customerId)}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
