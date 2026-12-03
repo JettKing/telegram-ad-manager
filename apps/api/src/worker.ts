@@ -47,12 +47,21 @@ function processScheduledSubscriptions(env: ApiBindings) {
   return Promise.resolve({ renewed: 0, expired: 0 });
 }
 
+type MediaCleanupMode = "off" | "mark" | "execute";
+
+function mediaCleanupMode(env: ApiBindings): MediaCleanupMode {
+  const configured = env.MEDIA_CLEANUP_MODE?.trim().toLowerCase();
+  return configured === "off" || configured === "mark" || configured === "execute" ? configured : "execute";
+}
+
 async function processScheduledMediaCleanup(env: ApiBindings) {
-  if (!env.DB || !isProductionSchemaContract(env.D1_SCHEMA_CONTRACT)) return { mark: { scanned: 0, marked: 0, skipped: 0, failed: 0 }, execute: { scanned: 0, deleted: 0, skipped: 0, failed: 0 } };
+  const mode = mediaCleanupMode(env);
+  if (!env.DB || !isProductionSchemaContract(env.D1_SCHEMA_CONTRACT) || mode === "off") return { mode, mark: { scanned: 0, marked: 0, skipped: 0, failed: 0 }, execute: { scanned: 0, deleted: 0, skipped: 0, failed: 0 } };
   const mark = await markProductionMediaCleanupCandidates(env.DB);
+  if (mode === "mark") return { mode, mark, execute: { scanned: 0, deleted: 0, skipped: 0, failed: 0 } };
   const bucket = env.R2_BUCKET?.delete ? { delete: async (key: string) => { await env.R2_BUCKET!.delete!(key); } } : undefined;
   const execute = await executeProductionMediaCleanup(env.DB, bucket);
-  return { mark, execute };
+  return { mode, mark, execute };
 }
 
 function parseQueueTask(body: unknown): string | null {

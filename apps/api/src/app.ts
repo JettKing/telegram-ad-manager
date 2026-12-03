@@ -40,6 +40,7 @@ export interface ApiBindings {
   TELEGRAM_BOT_IDENTITY_ID?: string;
   TELEGRAM_API_BASE_URL?: string;
   D1_SCHEMA_CONTRACT?: string;
+  MEDIA_CLEANUP_MODE?: string;
   DATABASE_URL?: string;
   R2_BUCKET?: R2BucketLike;
   PUBLISH_QUEUE?: { send(message: { type: "publish_task"; taskId: string }): Promise<unknown> };
