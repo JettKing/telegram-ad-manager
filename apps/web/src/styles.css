@@ -922,6 +922,7 @@ button { -webkit-appearance: none; appearance: none; }
 .table-field strong { overflow-wrap: anywhere; }
 .table-actions .button-row { min-width: 0; }
 .order-field-label { display: none; }
+.order-field-value { min-width: 0; overflow-wrap: anywhere; }
 .data-table { scrollbar-color: rgba(113,127,148,.32) transparent; scrollbar-width: thin; }
 .data-table:focus-within { outline: 2px solid rgba(8,124,255,.16); outline-offset: 2px; }
 .data-table::-webkit-scrollbar { height: 8px; }
@@ -959,11 +960,18 @@ button { -webkit-appearance: none; appearance: none; }
   .data-table.channel-table .table-row, .data-table.customer-table .table-row { gap: 0; padding: 7px 14px; }
   .data-table.channel-table .table-row > .table-field, .data-table.customer-table .table-row > .table-field { display: flex; }
   .data-table.channel-table .table-row > .table-field::before, .data-table.customer-table .table-row > .table-field::before { content: none; }
-  .orders-data-table .table-row { gap: 0; padding: 8px 14px; }
-  .orders-data-table .table-row > [role="cell"], .orders-data-table .table-row > [role="rowheader"] { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; padding: 8px 0; border-bottom: 1px solid var(--line); }
-  .orders-data-table .table-row > :last-child { border-bottom: 0; }
-  .order-field-label { display: inline; flex: 0 0 auto; color: var(--text-muted); font-size: var(--text-caption); font-weight: 700; }
-  .orders-data-table .table-row > * > :not(.order-field-label) { min-width: 0; max-width: 75%; text-align: right; }
+  .orders-data-table .table-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; min-width: 0; padding: 14px; }
+  .orders-data-table .table-row > [role="cell"], .orders-data-table .table-row > [role="rowheader"] { display: block; width: auto; min-width: 0; padding: 0; border: 0; }
+  .orders-data-table .table-row > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .orders-data-table .table-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .orders-data-table .table-row > :nth-child(3) { grid-column: 2; grid-row: 1; align-self: start; justify-self: end; }
+  .orders-data-table .table-row > :nth-child(4) { grid-column: 1; grid-row: 3; margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .orders-data-table .table-row > :nth-child(5) { grid-column: 2; grid-row: 3; align-self: end; justify-self: end; margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--line); text-align: right; }
+  .order-field-label { display: block; margin-bottom: 5px; color: var(--text-muted); font-size: var(--text-caption); font-weight: 700; }
+  .orders-data-table .table-row > :nth-child(3) .order-field-label { display: none; }
+  .orders-data-table .order-field-value { display: block; min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: left; white-space: normal; }
+  .orders-data-table .table-row > :nth-child(2) .order-field-value { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .orders-data-table .order-field-value .status-badge { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
   .orders-data-table .table-row > strong { font-size: var(--text-label); }
   .finance-table .table-row { display: flex; gap: 0; margin-top: 8px; padding: 8px 14px; }
   .finance-table .table-row > strong, .finance-table .table-row > span:not(.row-actions), .finance-table .row-actions { display: flex; width: 100%; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; padding: 8px 0; border-bottom: 1px solid var(--line); }
