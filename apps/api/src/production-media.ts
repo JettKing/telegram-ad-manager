@@ -5,6 +5,25 @@ import { parseTelegramMediaUpdate, resolveTelegramMediaScope, transitionMediaGro
 interface AssetRow { id: string; media_type: "photo" | "video" | "animation" | "document"; file_id?: string; file_unique_id?: string; file_name?: string; mime_type?: string; file_size?: number; width?: number; height?: number; duration_seconds?: number; caption?: string; media_group_id?: string; review_status?: string; review_note?: string; reviewed_at?: string; created_at: string }
 interface ScopeRow { tenantId: string; workspaceId: string }
 interface GroupRow { id: string; tenant_id: string; workspace_id: string; state: MediaGroupState; version: number }
+interface CleanupCandidateRow { id: string; review_status: "pending" | "approved" | "rejected"; storage_object_key?: string | null }
+
+export interface MediaCleanupResult {
+  scanned: number;
+  marked: number;
+  skipped: number;
+  failed: number;
+}
+
+export interface MediaCleanupExecutionResult {
+  scanned: number;
+  deleted: number;
+  skipped: number;
+  failed: number;
+}
+
+export interface MediaCleanupBucket {
+  delete(key: string): Promise<void>;
+}
 
 function supportedMedia(media: ParsedMediaMessage): media is ParsedMediaMessage & { fileId: string } {
   return media.mediaType !== "text" && media.mediaType !== "unsupported" && !media.incomplete && typeof media.fileId === "string" && media.fileId.length > 0;
@@ -94,4 +113,120 @@ export class ProductionMediaRepository {
   async startSettlement(groupId: string, tenantId: string, workspaceId: string): Promise<boolean> { const result = await this.db.prepare("UPDATE media_groups SET state = 'settling' WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND state = 'collecting'").bind(groupId, tenantId, workspaceId).run(); return (result.meta?.changes ?? 0) > 0; }
   async markPendingConfirmation(groupId: string, tenantId: string, workspaceId: string): Promise<boolean> { const result = await this.db.prepare("UPDATE media_groups SET state = 'pending_confirmation' WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND state = 'settling'").bind(groupId, tenantId, workspaceId).run(); return (result.meta?.changes ?? 0) > 0; }
   async confirmGroup(groupId: string, tenantId: string, workspaceId: string, completedAt: string): Promise<boolean> { const result = await this.db.prepare("UPDATE media_groups SET state = 'completed', completed_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND state = 'pending_confirmation'").bind(completedAt, groupId, tenantId, workspaceId).run(); return (result.meta?.changes ?? 0) > 0; }
+}
+
+function cleanupCutoff(now: string, days: number): string {
+  return new Date(Date.parse(now) - days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function cleanupDeleteAfter(now: string): string {
+  return new Date(Date.parse(now) + 7 * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/**
+ * Phase 1 of media retention: mark only unreferenced, old assets as candidates.
+ * This intentionally does not delete D1 rows, Telegram references, or R2 objects.
+ */
+export async function markProductionMediaCleanupCandidates(db: D1Like, now = new Date().toISOString()): Promise<MediaCleanupResult> {
+  const runId = crypto.randomUUID();
+  const result: MediaCleanupResult = { scanned: 0, marked: 0, skipped: 0, failed: 0 };
+  await db.prepare("INSERT INTO media_cleanup_runs (id, started_at, status) VALUES (?, ?, 'running')").bind(runId, now).run();
+  try {
+    const prepared = db.prepare(`SELECT cm.id, cm.review_status
+      FROM creative_media cm
+      WHERE cm.cleanup_status = 'active'
+        AND (
+          (cm.review_status = 'rejected' AND cm.created_at <= ?)
+          OR (cm.review_status = 'pending' AND cm.created_at <= ?)
+          OR (cm.review_status = 'approved' AND cm.created_at <= ?)
+        )
+        AND NOT EXISTS (SELECT 1 FROM ad_orders o WHERE o.creative_id = cm.creative_id)
+        AND NOT EXISTS (SELECT 1 FROM payment_submissions p WHERE p.proof_file_ref = cm.id)
+        AND NOT EXISTS (
+          SELECT 1 FROM media_group_items gi
+          JOIN media_groups mg ON mg.id = gi.media_group_id
+          WHERE gi.media_asset_id = cm.id
+            AND mg.state IN ('collecting', 'settling', 'pending_confirmation')
+        )
+      ORDER BY cm.created_at ASC
+      LIMIT 100`).bind(cleanupCutoff(now, 30), cleanupCutoff(now, 90), cleanupCutoff(now, 180));
+    const candidates = prepared.all ? (await prepared.all<CleanupCandidateRow>()).results : [];
+    result.scanned = candidates.length;
+    const deleteAfter = cleanupDeleteAfter(now);
+    for (const candidate of candidates) {
+      try {
+        const updated = await db.prepare(`UPDATE creative_media
+          SET cleanup_status = 'candidate', cleanup_marked_at = ?, cleanup_delete_after = ?, cleanup_reason = ?, cleanup_error = NULL, updated_at = ?
+          WHERE id = ? AND cleanup_status = 'active' AND review_status = ?
+            AND NOT EXISTS (SELECT 1 FROM ad_orders o WHERE o.creative_id = creative_media.creative_id)
+            AND NOT EXISTS (SELECT 1 FROM payment_submissions p WHERE p.proof_file_ref = creative_media.id)
+            AND NOT EXISTS (
+              SELECT 1 FROM media_group_items gi
+              JOIN media_groups mg ON mg.id = gi.media_group_id
+              WHERE gi.media_asset_id = creative_media.id
+                AND mg.state IN ('collecting', 'settling', 'pending_confirmation')
+            )`
+        ).bind(now, deleteAfter, `retention_${candidate.review_status}`, now, candidate.id, candidate.review_status).run();
+        if ((updated.meta?.changes ?? 0) === 1) result.marked += 1;
+        else result.skipped += 1;
+      } catch (error) {
+        result.failed += 1;
+        await db.prepare("UPDATE creative_media SET cleanup_error = ?, updated_at = ? WHERE id = ? AND cleanup_status = 'active'").bind(error instanceof Error ? error.message.slice(0, 500) : "cleanup_mark_failed", now, candidate.id).run();
+      }
+    }
+    await db.prepare("UPDATE media_cleanup_runs SET finished_at = ?, status = 'succeeded', scanned_count = ?, marked_count = ?, skipped_count = ?, failed_count = ?, details_json = ? WHERE id = ?").bind(now, result.scanned, result.marked, result.skipped, result.failed, JSON.stringify({ phase: "mark_candidates", batchSize: 100 }), runId).run();
+    return result;
+  } catch (error) {
+    await db.prepare("UPDATE media_cleanup_runs SET finished_at = ?, status = 'failed', scanned_count = ?, marked_count = ?, skipped_count = ?, failed_count = 1, error_message = ? WHERE id = ?").bind(now, result.scanned, result.marked, result.skipped, error instanceof Error ? error.message.slice(0, 500) : "media_cleanup_scan_failed", runId).run();
+    throw error;
+  }
+}
+
+/**
+ * Phase 2 of media retention: delete only candidates past the cooling-off period.
+ * R2 deletion is allowed only for an explicit storage_object_key; Telegram file_id
+ * values are never used as R2 keys. D1 is deleted only after R2 succeeds.
+ */
+export async function executeProductionMediaCleanup(db: D1Like, bucket: MediaCleanupBucket | undefined, now = new Date().toISOString()): Promise<MediaCleanupExecutionResult> {
+  const runId = crypto.randomUUID();
+  const result: MediaCleanupExecutionResult = { scanned: 0, deleted: 0, skipped: 0, failed: 0 };
+  await db.prepare("INSERT INTO media_cleanup_runs (id, started_at, status) VALUES (?, ?, 'running')").bind(runId, now).run();
+  try {
+    const prepared = db.prepare(`SELECT id, review_status, storage_object_key
+      FROM creative_media
+      WHERE cleanup_status = 'candidate'
+        AND cleanup_delete_after IS NOT NULL
+        AND cleanup_delete_after <= ?
+      ORDER BY cleanup_delete_after ASC, created_at ASC
+      LIMIT 50`).bind(now);
+    const candidates = prepared.all ? (await prepared.all<CleanupCandidateRow>()).results : [];
+    result.scanned = candidates.length;
+    for (const candidate of candidates) {
+      try {
+        if (candidate.storage_object_key && !bucket) throw new Error("MEDIA_CLEANUP_R2_NOT_CONFIGURED");
+        if (candidate.storage_object_key) await bucket!.delete(candidate.storage_object_key);
+        const deleted = await db.prepare(`DELETE FROM creative_media
+          WHERE id = ? AND cleanup_status = 'candidate'
+            AND cleanup_delete_after IS NOT NULL AND cleanup_delete_after <= ?
+            AND NOT EXISTS (SELECT 1 FROM ad_orders o WHERE o.creative_id = creative_media.creative_id)
+            AND NOT EXISTS (SELECT 1 FROM payment_submissions p WHERE p.proof_file_ref = creative_media.id)
+            AND NOT EXISTS (
+              SELECT 1 FROM media_group_items gi
+              JOIN media_groups mg ON mg.id = gi.media_group_id
+              WHERE gi.media_asset_id = creative_media.id
+                AND mg.state IN ('collecting', 'settling', 'pending_confirmation')
+            )`).bind(candidate.id, now).run();
+        if ((deleted.meta?.changes ?? 0) === 1) result.deleted += 1;
+        else result.skipped += 1;
+      } catch (error) {
+        result.failed += 1;
+        await db.prepare("UPDATE creative_media SET cleanup_error = ?, updated_at = ? WHERE id = ? AND cleanup_status = 'candidate'").bind(error instanceof Error ? error.message.slice(0, 500) : "media_cleanup_delete_failed", now, candidate.id).run();
+      }
+    }
+    await db.prepare("UPDATE media_cleanup_runs SET finished_at = ?, status = 'succeeded', scanned_count = ?, marked_count = ?, skipped_count = ?, failed_count = ?, details_json = ? WHERE id = ?").bind(now, result.scanned, result.deleted, result.skipped, result.failed, JSON.stringify({ phase: "execute_candidates", batchSize: 50, r2DeleteMode: "explicit_storage_object_key_only" }), runId).run();
+    return result;
+  } catch (error) {
+    await db.prepare("UPDATE media_cleanup_runs SET finished_at = ?, status = 'failed', scanned_count = ?, marked_count = ?, skipped_count = ?, failed_count = 1, error_message = ? WHERE id = ?").bind(now, result.scanned, result.deleted, result.skipped, error instanceof Error ? error.message.slice(0, 500) : "media_cleanup_execution_failed", runId).run();
+    throw error;
+  }
 }

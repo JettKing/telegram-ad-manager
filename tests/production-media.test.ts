@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { D1MediaRepository, parseTelegramMediaUpdate } from "../apps/api/src/media";
-import { ProductionMediaRepository } from "../apps/api/src/production-media";
+import { executeProductionMediaCleanup, ProductionMediaRepository } from "../apps/api/src/production-media";
 
 const base = {
   update_id: 29,
@@ -40,6 +40,51 @@ function dbForScope(scopeCount: number, queries: string[] = []) {
 }
 
 describe("production media ownership and safety", () => {
+  it("deletes an expired candidate from R2 before deleting its D1 row", async () => {
+    const events: string[] = [];
+    const db = {
+      prepare(query: string) {
+        return {
+          bind() {
+            return {
+              async all<T>() { return { results: [{ id: "asset-expired", review_status: "rejected", storage_object_key: "media/asset-expired" }] as T[] }; },
+              async run() {
+                if (query.startsWith("DELETE FROM creative_media")) events.push("d1-delete");
+                return { meta: { changes: query.startsWith("DELETE FROM creative_media") ? 1 : 0 } };
+              },
+            };
+          },
+        };
+      },
+    } as never;
+    const bucket = { async delete(key: string) { events.push(`r2-delete:${key}`); } };
+
+    await expect(executeProductionMediaCleanup(db, bucket, "2026-12-03T00:00:00.000Z")).resolves.toMatchObject({ scanned: 1, deleted: 1, failed: 0 });
+    expect(events).toEqual(["r2-delete:media/asset-expired", "d1-delete"]);
+  });
+
+  it("keeps the D1 row when R2 deletion fails", async () => {
+    const queries: string[] = [];
+    const db = {
+      prepare(query: string) {
+        queries.push(query);
+        return {
+          bind() {
+            return {
+              async all<T>() { return { results: [{ id: "asset-r2-failure", review_status: "rejected", storage_object_key: "media/asset-r2-failure" }] as T[] }; },
+              async run() { return { meta: { changes: 0 } }; },
+            };
+          },
+        };
+      },
+    } as never;
+    const bucket = { async delete() { throw new Error("simulated R2 delete failure"); } };
+
+    await expect(executeProductionMediaCleanup(db, bucket, "2026-12-03T00:00:00.000Z")).resolves.toMatchObject({ scanned: 1, deleted: 0, failed: 1 });
+    expect(queries.some((query) => query.startsWith("DELETE FROM creative_media"))).toBe(false);
+    expect(queries.some((query) => query.includes("SET cleanup_error"))).toBe(true);
+  });
+
   it("rejects ambiguous user membership without falling back to an arbitrary workspace", async () => {
     const queries: string[] = [];
     const repository = new ProductionMediaRepository(dbForScope(2, queries));

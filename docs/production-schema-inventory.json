@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T02:43:08+08:00",
+  "generatedAt": "2026-12-03T08:59:00Z",
   "source": "Cloudflare D1 sqlite_master read-only query",
   "accountId": "bf9869d76a7fcbd9f75aefc5f98f3fbb",
   "databaseId": "d9a4ad54-d504-40d6-abd5-a3e978a8ff5a",
@@ -441,6 +441,21 @@
         "name": "idx_workspaces_tenant_status",
         "table": "workspaces",
         "sql": "CREATE INDEX idx_workspaces_tenant_status ON workspaces(tenant_id, status)"
+      },
+      {
+        "name": "idx_creative_media_cleanup",
+        "table": "creative_media",
+        "sql": "CREATE INDEX idx_creative_media_cleanup ON creative_media(cleanup_status, cleanup_delete_after, created_at)"
+      },
+      {
+        "name": "idx_media_cleanup_runs_started",
+        "table": "media_cleanup_runs",
+        "sql": "CREATE INDEX idx_media_cleanup_runs_started ON media_cleanup_runs(started_at DESC)"
+      },
+      {
+        "name": "idx_creative_media_cleanup_execution",
+        "table": "creative_media",
+        "sql": "CREATE INDEX idx_creative_media_cleanup_execution ON creative_media(cleanup_status, cleanup_delete_after, storage_object_key)"
       }
     ],
     "table": [
@@ -507,7 +522,7 @@
       {
         "name": "creative_media",
         "table": "creative_media",
-        "sql": "CREATE TABLE creative_media (\n  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, creative_id TEXT NOT NULL, bot_identity_id TEXT,\n  media_type TEXT NOT NULL CHECK (media_type IN ('photo', 'video', 'document', 'animation')), file_id TEXT NOT NULL, file_unique_id TEXT,\n  file_name TEXT, mime_type TEXT, file_size INTEGER, width INTEGER, height INTEGER, duration_seconds INTEGER, thumbnail_file_id TEXT,\n  media_group_id TEXT, caption TEXT, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, telegram_message_id INTEGER, source_chat_id TEXT, review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending', 'approved', 'rejected')), review_note TEXT, reviewed_by TEXT, reviewed_at TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (creative_id) REFERENCES ad_creatives(id) ON DELETE CASCADE, FOREIGN KEY (bot_identity_id) REFERENCES telegram_bot_identities(id) ON DELETE SET NULL\n)"
+        "sql": "CREATE TABLE creative_media (\n  id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, creative_id TEXT NOT NULL, bot_identity_id TEXT,\n  media_type TEXT NOT NULL CHECK (media_type IN ('photo', 'video', 'document', 'animation')), file_id TEXT NOT NULL, file_unique_id TEXT,\n  file_name TEXT, mime_type TEXT, file_size INTEGER, width INTEGER, height INTEGER, duration_seconds INTEGER, thumbnail_file_id TEXT,\n  media_group_id TEXT, caption TEXT, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, telegram_message_id INTEGER, source_chat_id TEXT, review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending', 'approved', 'rejected')), review_note TEXT, reviewed_by TEXT, reviewed_at TEXT, cleanup_status TEXT NOT NULL DEFAULT 'active' CHECK (cleanup_status IN ('active', 'candidate', 'quarantined', 'deleted')), cleanup_marked_at TEXT, cleanup_delete_after TEXT, cleanup_reason TEXT, cleanup_error TEXT, deleted_at TEXT, storage_object_key TEXT,\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE RESTRICT,\n  FOREIGN KEY (creative_id) REFERENCES ad_creatives(id) ON DELETE CASCADE, FOREIGN KEY (bot_identity_id) REFERENCES telegram_bot_identities(id) ON DELETE SET NULL\n)"
       },
       {
         "name": "customer_notification_outbox",
@@ -763,6 +778,11 @@
         "name": "workspaces",
         "table": "workspaces",
         "sql": "CREATE TABLE workspaces (\n  id TEXT PRIMARY KEY,\n  tenant_id TEXT NOT NULL,\n  name TEXT NOT NULL,\n  slug TEXT NOT NULL,\n  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL,\n  UNIQUE (tenant_id, slug),\n  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT\n)"
+      },
+      {
+        "name": "media_cleanup_runs",
+        "table": "media_cleanup_runs",
+        "sql": "CREATE TABLE media_cleanup_runs (\n  id TEXT PRIMARY KEY,\n  started_at TEXT NOT NULL,\n  finished_at TEXT,\n  status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),\n  scanned_count INTEGER NOT NULL DEFAULT 0,\n  marked_count INTEGER NOT NULL DEFAULT 0,\n  skipped_count INTEGER NOT NULL DEFAULT 0,\n  failed_count INTEGER NOT NULL DEFAULT 0,\n  details_json TEXT NOT NULL DEFAULT '{}',\n  error_message TEXT\n)"
       }
     ]
   }

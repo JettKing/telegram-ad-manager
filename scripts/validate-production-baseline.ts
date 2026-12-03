@@ -102,6 +102,13 @@ const requiredColumns: Record<string, string[]> = {
     "telegram_message_id",
     "source_chat_id",
     "review_status",
+    "cleanup_status",
+    "cleanup_marked_at",
+    "cleanup_delete_after",
+    "cleanup_reason",
+    "cleanup_error",
+    "deleted_at",
+    "storage_object_key",
   ],
 };
 for (const [table, columns] of Object.entries(requiredColumns)) {
