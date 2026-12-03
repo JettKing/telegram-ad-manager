@@ -179,7 +179,7 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
       {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
       {payments.length ? <>
         <BulkActionBar label="全选当前付款" selectedCount={selectedPaymentIds.filter((id) => payments.some((payment) => payment.id === id)).length} totalCount={payments.length} onSelectAll={(selected) => setSelectedPaymentIds(selected ? payments.map((payment) => payment.id) : [])} actions={[{ label: "批量批准", disabled: busy || !selectedPaymentIds.some((id) => payments.some((payment) => payment.id === id)), onClick: () => void bulkReview("approved") }, { label: "批量驳回", disabled: busy || !selectedPaymentIds.some((id) => payments.some((payment) => payment.id === id)), onClick: () => void bulkReview("rejected") }]} />
-        <div className="data-table finance-table">
+        <div className="data-table finance-table finance-pending-table">
           <div className="table-head"><span>选择</span><span>订单</span><span>金额</span><span>方式 / 交易号</span><span>凭证</span><span>审核</span></div>
           {payments.map((payment) => <div className="table-row" key={payment.id}>
             <label className="bulk-select" data-label="选择"><input type="checkbox" checked={selectedPaymentIds.includes(payment.id)} onChange={() => togglePayment(payment.id)} aria-label={`选择付款 ${payment.id}`} /></label>
