@@ -1666,3 +1666,4 @@ input, select, textarea { border-color: rgba(31,48,75,.14); background-color: rg
   .media-detail-preview img, .media-detail-preview video { max-height: 270px; }
   .media-detail-preview iframe { height: 270px; }
 }
+.media-detail-body { scroll-padding-bottom: 180px; }
