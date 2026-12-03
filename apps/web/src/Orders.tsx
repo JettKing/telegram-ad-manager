@@ -88,12 +88,29 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
       setBusy(false);
     }
   };
+  const advanceTo = (section: OrderMobileSection) => {
+    setMobileSection(section);
+    window.setTimeout(() => document.querySelector(`.order-flow-${section}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  };
   const create = async () => run(async () => {
     const result = await createOrder({ customerId, channelId, packageId, content: { text: content, assetIds: selectedAssetIds, entities: [] } });
+    setSubmitOrderId(result.orderId);
     setCustomerId(""); setChannelId(""); setPackageId(""); setContent(""); setSelectedAssetIds([]);
+    advanceTo("submit");
     return result;
-  }, (result) => `订单 ${result.orderNo} 已创建`);
-  const submitOrderForPayment = () => run(async () => { await submitOrder(submitOrderId); setSubmitOrderId(""); }, "订单已提交，现可录入付款");
+  }, (result) => `订单 ${result.orderNo} 已创建，下一步：提交订单`);
+  const submitOrderForPayment = () => {
+    const order = data.orders.find((item) => item.id === submitOrderId);
+    return run(async () => {
+      await submitOrder(submitOrderId);
+      if (order) {
+        setPaymentOrderId(order.id);
+        setPaymentAmount(minorToInput(order.receivable_minor, assetScale(order.currency, order.currency_scale)));
+      }
+      setSubmitOrderId("");
+      advanceTo("payment");
+    }, "订单已提交，下一步：提交付款");
+  };
   const selectedPaymentOrder = data.orders.find((order) => order.id === paymentOrderId); const paymentScale = selectedPaymentOrder ? assetScale(selectedPaymentOrder.currency, selectedPaymentOrder.currency_scale) : 2;
   const submitPayment = async () => {
     if (proofUploadBusy) return;
@@ -102,8 +119,9 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
       const idempotencyKey = paymentIdempotencyKey.current || crypto.randomUUID(); paymentIdempotencyKey.current = idempotencyKey; localStorage.setItem("tg_ad_manager_payment_idempotency_key", idempotencyKey);
       await createPayment(paymentOrderId, { idempotencyKey, amountMinor: parseAtomicAmount(paymentAmount, paymentScale), method: paymentMethod, transactionRef: transactionRef.trim() || undefined, proofAssetId: proofAssetId || undefined });
       paymentIdempotencyKey.current = ""; localStorage.removeItem("tg_ad_manager_payment_idempotency_key");
+      if (financeRole) { setApprovalOrderId(paymentOrderId); advanceTo("approval"); } else advanceTo("orders");
       setPaymentOrderId(""); setPaymentAmount(""); setTransactionRef(""); setProofAssetId(""); setProofFileName(""); setProofUploadMessage("");
-    }, "付款已提交，等待 Finance 审核");
+    }, financeRole ? "付款已提交，下一步：Finance 审核" : "付款已提交，订单进入审核流程");
   };
   const submitRefund = async () => {
     if (!(await confirm({ title: "确认提交退款申请", description: "请确认退款订单、金额与原因。申请提交后将由 Finance 审核。", confirmLabel: "确认申请" }))) return;
@@ -145,7 +163,14 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
   const timelineOptions = visibleOrders.slice();
   if (timelineOrder && !timelineOptions.some((order) => order.id === timelineOrder.id)) timelineOptions.unshift(timelineOrder);
   const availableStatuses = [...orderStatusOptions.filter((status) => data.orders.some((order) => order.status === status)), ...Array.from(new Set(data.orders.map((order) => order.status))).filter((status) => !orderStatusOptions.includes(status as typeof orderStatusOptions[number]))];
+  const workflowSteps: Array<{ key: OrderMobileSection; index: string; title: string; text: string }> = [
+    { key: "create", index: "01", title: "创建订单", text: "填写订单信息" },
+    { key: "submit", index: "02", title: "提交订单", text: "送交付款流程" },
+    { key: "payment", index: "03", title: "提交付款", text: "填写付款信息" },
+    ...(financeRole ? [{ key: "approval" as const, index: "04", title: "审核订单", text: "确认付款并通过" }] : []),
+  ];
   return <>
+    <div className="order-workflow-guide" aria-label="订单办理流程"><div><div className="panel-kicker">ORDER WORKFLOW</div><strong>按步骤完成订单</strong><span>每一步完成后，系统会自动带你进入下一步。</span></div><div className="order-workflow-steps">{workflowSteps.map((step) => <button type="button" key={step.key} className={`order-workflow-step ${mobileSection === step.key ? "active" : ""}`} onClick={() => advanceTo(step.key)}><b>{step.index}</b><span><strong>{step.title}</strong><small>{step.text}</small></span><ChevronRight size={14} /></button>)}</div></div>
     <div className="orders-mobile-tabs" aria-label="订单工作流分区"><OrderMobileTab active={mobileSection === "create"} label="新建" onClick={() => setMobileSection("create")} /><OrderMobileTab active={mobileSection === "submit"} label="提交" onClick={() => setMobileSection("submit")} /><OrderMobileTab active={mobileSection === "payment"} label="付款" onClick={() => setMobileSection("payment")} /><OrderMobileTab active={mobileSection === "orders"} label="订单" onClick={() => setMobileSection("orders")} /><OrderMobileTab active={mobileSection === "refund"} label="退款" onClick={() => setMobileSection("refund")} />{financeRole && <OrderMobileTab active={mobileSection === "approval"} label="审核" onClick={() => setMobileSection("approval")} />}</div>
     <section className={`action-panel panel order-flow-panel order-flow-create ${mobileSection === "create" ? "mobile-order-active" : ""}`}><div><div className="panel-kicker">ORDER INTAKE</div><h2>创建广告订单</h2><p>选择客户、频道和套餐，填写广告正文或选择已审核素材。</p></div><div className="form-grid">
       <label className="form-field"><span>客户 *</span><select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">选择客户</option>{data.customers.filter((c) => c.status !== "inactive").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
