@@ -15,6 +15,19 @@ function LongValue({ value, limit = 18 }: { value: string; limit?: number }) {
   const display = value.length > limit ? `${value.slice(0, limit)}…` : value;
   return <span title={value} aria-label={value} data-full-value={value}>{display}</span>;
 }
+function formatPaymentTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "时间未知" : date.toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+function sortPendingPayments(payments: Payment[]) {
+  return [...payments].sort((a, b) => {
+    const aTime = Date.parse(a.created_at);
+    const bTime = Date.parse(b.created_at);
+    if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) return aTime - bTime;
+    if (Number.isFinite(aTime) !== Number.isFinite(bTime)) return Number.isFinite(aTime) ? -1 : 1;
+    return a.id.localeCompare(b.id);
+  });
+}
 
 export default function Finance({ payments, paymentsError, orders, auth, onRefresh }: { payments: Payment[]; paymentsError: string | null; orders: Order[]; auth: AuthData; onRefresh: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -30,6 +43,7 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
   const [disbursementMethods, setDisbursementMethods] = useState<Record<string, string>>({});
   const [proofBusy, setProofBusy] = useState<string | null>(null);
   const [confirmRefund, setConfirmRefund] = useState<{ refund: Refund; method: string; transactionRef: string; actualAmountMinor: number } | null>(null);
+  const pendingPayments = sortPendingPayments(payments);
 
   const togglePayment = (id: string) => setSelectedPaymentIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   const loadFinance = async () => {
@@ -178,12 +192,12 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
       <PanelTitle title="Finance 待审核付款" kicker={`${payments.length} PENDING`} />
       {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
       {payments.length ? <>
-        <BulkActionBar label="全选当前付款" selectedCount={selectedPaymentIds.filter((id) => payments.some((payment) => payment.id === id)).length} totalCount={payments.length} onSelectAll={(selected) => setSelectedPaymentIds(selected ? payments.map((payment) => payment.id) : [])} actions={[{ label: "批量批准", disabled: busy || !selectedPaymentIds.some((id) => payments.some((payment) => payment.id === id)), onClick: () => void bulkReview("approved") }, { label: "批量驳回", disabled: busy || !selectedPaymentIds.some((id) => payments.some((payment) => payment.id === id)), onClick: () => void bulkReview("rejected") }]} />
+        <BulkActionBar label="全选当前付款" selectedCount={selectedPaymentIds.filter((id) => pendingPayments.some((payment) => payment.id === id)).length} totalCount={pendingPayments.length} onSelectAll={(selected) => setSelectedPaymentIds(selected ? pendingPayments.map((payment) => payment.id) : [])} actions={[{ label: "批量批准", disabled: busy || !selectedPaymentIds.some((id) => pendingPayments.some((payment) => payment.id === id)), onClick: () => void bulkReview("approved") }, { label: "批量驳回", disabled: busy || !selectedPaymentIds.some((id) => pendingPayments.some((payment) => payment.id === id)), onClick: () => void bulkReview("rejected") }]} />
         <div className="data-table finance-table finance-pending-table">
           <div className="table-head"><span>选择</span><span>订单</span><span>金额</span><span>方式 / 交易号</span><span>凭证</span><span>审核</span></div>
-          {payments.map((payment) => <div className="table-row" key={payment.id}>
+          {pendingPayments.map((payment) => <div className="table-row" key={payment.id}>
             <label className="bulk-select" data-label="选择"><input type="checkbox" checked={selectedPaymentIds.includes(payment.id)} onChange={() => togglePayment(payment.id)} aria-label={`选择付款 ${payment.id}`} /></label>
-            <strong data-label="订单"><LongValue value={payment.order_id.slice(0, 8)} /></strong>
+            <strong data-label="订单"><LongValue value={payment.order_id.slice(0, 8)} /><small className="finance-payment-time">提交于 {formatPaymentTime(payment.created_at)}</small></strong>
             <span data-label="金额">{money(payment.amount_minor, payment.currency, payment.amount_scale, payment.network)}</span>
             <span data-label="方式 / 交易号">{paymentMethodText[payment.method] ?? payment.method}{payment.transaction_ref && <> · <LongValue value={payment.transaction_ref} /></>}</span>
             <span data-label="凭证">{payment.proof_asset_id ? <button className="link-button" onClick={() => void openProof(payment.proof_asset_id!)} disabled={proofBusy !== null}>{proofBusy === payment.proof_asset_id ? "打开中…" : "查看凭证"}</button> : "未提供"}</span>

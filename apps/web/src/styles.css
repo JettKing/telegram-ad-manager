@@ -312,6 +312,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .finance-pending-table .table-head, .finance-pending-table .table-row { min-width: 920px; grid-template-columns: .45fr 1fr .8fr 1.6fr .8fr 2.4fr; }
 .finance-table .row-actions { display: flex; gap: 6px; }
 .finance-table .row-actions .secondary-button { white-space: nowrap; }
+.finance-payment-time { display: block; margin-top: 4px; color: var(--text-muted); font-size: var(--text-caption); font-weight: 500; white-space: nowrap; }
 .center-state { display: flex; min-height: 100vh; min-height: 100dvh; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: var(--canvas); color: #6c7b90; font-size: 12px; }
 .center-state .brand-mark { margin-bottom: 7px; }
 .center-state h1 { font-size: 25px; }
@@ -1003,6 +1004,7 @@ button { -webkit-appearance: none; appearance: none; }
   .finance-pending-table .table-row > .bulk-select { grid-column: 1; grid-row: 1; display: flex; align-items: center; width: auto; }
   .finance-pending-table .table-row > .bulk-select::before { display: none; }
   .finance-pending-table .table-row > strong { grid-column: 1; grid-row: 2; display: block; width: auto; padding: 10px 0; border-top: 1px solid var(--line); }
+  .finance-pending-table .finance-payment-time { overflow: hidden; text-overflow: ellipsis; }
   .finance-pending-table .table-row > :nth-child(3) { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
   .finance-pending-table .table-row > :nth-child(4) { grid-column: 1 / -1; grid-row: 3; padding: 10px 0; border-top: 1px solid var(--line); }
   .finance-pending-table .table-row > :nth-child(5) { grid-column: 1 / -1; grid-row: 4; padding: 10px 0; border-top: 1px solid var(--line); }
