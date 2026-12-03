@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { ChevronRight, Activity } from "lucide-react";
+import { Activity } from "lucide-react";
 import { createOrder, submitOrder, createPayment, uploadPaymentProof, createRefund, transitionOrder, getOrderTimeline } from "./lib/api";
 import type { AuthData, Channel, Customer, MediaAsset, Package, Order, TimelineEvent } from "./lib/api";
 import { ASSETS, assetScale, formatMoney, parseAtomicAmount } from "./lib/money";
@@ -163,15 +163,8 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
   const timelineOptions = visibleOrders.slice();
   if (timelineOrder && !timelineOptions.some((order) => order.id === timelineOrder.id)) timelineOptions.unshift(timelineOrder);
   const availableStatuses = [...orderStatusOptions.filter((status) => data.orders.some((order) => order.status === status)), ...Array.from(new Set(data.orders.map((order) => order.status))).filter((status) => !orderStatusOptions.includes(status as typeof orderStatusOptions[number]))];
-  const workflowSteps: Array<{ key: OrderMobileSection; index: string; title: string; text: string }> = [
-    { key: "create", index: "01", title: "创建订单", text: "填写订单信息" },
-    { key: "submit", index: "02", title: "提交订单", text: "送交付款流程" },
-    { key: "payment", index: "03", title: "提交付款", text: "填写付款信息" },
-    ...(financeRole ? [{ key: "approval" as const, index: "04", title: "审核订单", text: "确认付款并通过" }] : []),
-  ];
   return <>
-    <div className="order-workflow-guide" aria-label="订单办理流程"><div><div className="panel-kicker">ORDER WORKFLOW</div><strong>按步骤完成订单</strong><span>每一步完成后，系统会自动带你进入下一步。</span></div><div className="order-workflow-steps">{workflowSteps.map((step) => <button type="button" key={step.key} className={`order-workflow-step ${mobileSection === step.key ? "active" : ""}`} onClick={() => advanceTo(step.key)}><b>{step.index}</b><span><strong>{step.title}</strong><small>{step.text}</small></span><ChevronRight size={14} /></button>)}</div></div>
-    <div className="orders-mobile-tabs" aria-label="订单工作流分区"><OrderMobileTab active={mobileSection === "create"} label="新建" onClick={() => setMobileSection("create")} /><OrderMobileTab active={mobileSection === "submit"} label="提交" onClick={() => setMobileSection("submit")} /><OrderMobileTab active={mobileSection === "payment"} label="付款" onClick={() => setMobileSection("payment")} /><OrderMobileTab active={mobileSection === "orders"} label="订单" onClick={() => setMobileSection("orders")} /><OrderMobileTab active={mobileSection === "refund"} label="退款" onClick={() => setMobileSection("refund")} />{financeRole && <OrderMobileTab active={mobileSection === "approval"} label="审核" onClick={() => setMobileSection("approval")} />}</div>
+    <div className="orders-mobile-tabs" aria-label="订单工作流分区"><OrderMobileTab active={mobileSection === "create"} label="新建" onClick={() => advanceTo("create")} /><OrderMobileTab active={mobileSection === "submit"} label="提交" onClick={() => advanceTo("submit")} /><OrderMobileTab active={mobileSection === "payment"} label="付款" onClick={() => advanceTo("payment")} />{financeRole && <OrderMobileTab active={mobileSection === "approval"} label="审核" onClick={() => advanceTo("approval")} />}<OrderMobileTab active={mobileSection === "orders"} label="订单" onClick={() => advanceTo("orders")} /><OrderMobileTab active={mobileSection === "refund"} label="退款" onClick={() => advanceTo("refund")} /></div>
     <section className={`action-panel panel order-flow-panel order-flow-create ${mobileSection === "create" ? "mobile-order-active" : ""}`}><div><div className="panel-kicker">ORDER INTAKE</div><h2>创建广告订单</h2><p>选择客户、频道和套餐，填写广告正文或选择已审核素材。</p></div><div className="form-grid">
       <label className="form-field"><span>客户 *</span><select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">选择客户</option>{data.customers.filter((c) => c.status !== "inactive").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <label className="form-field"><span>频道 *</span><select value={channelId} onChange={(e) => setChannelId(e.target.value)}><option value="">选择频道</option>{data.channels.filter((c) => c.status === "active").map((c) => <option key={c.id} value={c.id}>{c.title || c.username || c.telegram_chat_id}</option>)}</select></label>
