@@ -5,7 +5,7 @@ import type { ApiErrorPayload, ApiSuccessPayload, HealthPayload, ServiceState } 
 import { D1ReplayStore, D1WebhookUpdateStore, MemoryWebhookUpdateStore, ProductionD1WebhookUpdateStore, parseTelegramUpdate, validateTelegramInitData, validateWebhookSecret, type D1Like } from "@tg-ad-manager/telegram";
 import { telegramServiceState } from "@tg-ad-manager/telegram";
 import { hasPermission, issuePlatformSession, provisionTelegramIdentity, readPlatformSession, revokePlatformSession, type IdentityContext, type Permission } from "./identity.js";
-import { ChannelCheckError, D1ChannelRepository, TelegramApiError, TelegramBotApiClient, verifyTelegramChannel } from "./channels.js";
+import { ChannelCheckError, D1ChannelRepository, TelegramBotApiClient, verifyTelegramChannel } from "./channels.js";
 import { D1MediaRepository, type MediaIngestResult } from "./media.js";
 import { BusinessValidationError, D1BusinessRepository, canTransitionOrder, parseCustomerInput, parsePackageInput, type OrderStatus } from "./business.js";
 import { D1PaymentRepository, parsePaymentInput, parsePaymentReviewInput, parseRefundInput, parseRefundReviewInput } from "./payments.js";
@@ -912,24 +912,6 @@ app.get("/api/v1/customers", requireAuth("customer:read"), async (context) => {
   const auth = context.get("auth");
   if (!env.DB || !auth) return context.json(failure("CRM_NOT_CONFIGURED", "CRM 数据库上下文尚未配置", requestId(context)), 503);
   return context.json(success({ customers: await businessRepository(env.DB, env).listCustomers(auth.tenantId, auth.workspaceId) }, requestId(context)));
-});
-
-app.get("/api/v1/customers/telegram-lookup", requireAuth("customer:write"), async (context) => {
-  const env = runtimeEnv(context.env);
-  const rawQuery = context.req.query("q")?.trim() ?? "";
-  if (!env.TELEGRAM_BOT_TOKEN) return context.json(failure("TELEGRAM_LOOKUP_NOT_CONFIGURED", "Telegram Bot 尚未配置，暂时无法识别客户", requestId(context)), 503);
-  if (!rawQuery) return context.json(failure("TELEGRAM_LOOKUP_QUERY_REQUIRED", "请输入 Telegram 用户名或用户 ID", requestId(context)), 400);
-  const chatId = /^@/.test(rawQuery) || !/^[-]?\d+$/.test(rawQuery) ? (rawQuery.startsWith("@") ? rawQuery : `@${rawQuery}`) : rawQuery;
-  try {
-    const chat = await new TelegramBotApiClient(env.TELEGRAM_BOT_TOKEN, fetch, env.TELEGRAM_API_BASE_URL ?? "https://api.telegram.org").getChat(chatId);
-    if (chat.type !== "private") return context.json(failure("TELEGRAM_LOOKUP_NOT_USER", "该标识对应的不是 Telegram 私人用户，请输入用户 ID 或用户名", requestId(context)), 422);
-    const telegramUsername = chat.username ? `@${chat.username.replace(/^@/, "")}` : undefined;
-    const name = [chat.first_name, chat.last_name].filter(Boolean).join(" ").trim() || telegramUsername || `Telegram ${chat.id}`;
-    return context.json(success({ name, telegramUserId: String(chat.id), telegramUsername }, requestId(context)));
-  } catch (error) {
-    if (error instanceof TelegramApiError) return context.json(failure("TELEGRAM_LOOKUP_NOT_FOUND", "未找到该 Telegram 用户。请确认用户名或用户 ID 正确，并确认对方曾与 Bot 建立过联系。", requestId(context)), error.errorCode === 429 ? 429 : 404);
-    return businessError(context, error, requestId(context));
-  }
 });
 
 app.post("/api/v1/customers", requireAuth("customer:write"), async (context) => {
