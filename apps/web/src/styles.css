@@ -905,6 +905,12 @@ button { -webkit-appearance: none; appearance: none; }
 .form-field > span:first-child { color: var(--text-secondary); }
 .form-field > input, .form-field > select, .form-field > textarea { width: 100%; }
 .form-grid > .form-field, .inline-form > .form-field { min-width: min(100%, 190px); }
+.panel.customer-form-panel { padding: 16px; }
+.customer-form-panel p { margin-top: 5px; }
+.customer-form-grid { gap: 7px; margin-top: 12px; }
+.customer-form-grid .form-field { gap: 4px; }
+.customer-form-grid input { min-height: 38px; padding-top: 8px; padding-bottom: 8px; }
+.customer-form-grid .primary-button, .customer-form-grid .secondary-button { min-height: 38px; padding-top: 8px; padding-bottom: 8px; }
 .field-counter { justify-self: end; color: var(--text-muted); font-size: var(--text-caption); font-weight: 500; }
 .table-field { min-width: 0; overflow-wrap: anywhere; }
 .table-field-label { display: none; }
@@ -968,6 +974,10 @@ button { -webkit-appearance: none; appearance: none; }
   .todo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .package-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .form-grid > .form-field, .inline-form > .form-field { flex-basis: 100%; }
+  .panel.customer-form-panel { padding: 14px; }
+  .customer-form-grid { gap: 8px; margin-top: 11px; }
+  .customer-form-grid input { min-height: var(--touch-target); padding-top: 10px; padding-bottom: 10px; }
+  .customer-form-grid .primary-button, .customer-form-grid .secondary-button { min-height: var(--touch-target); }
   .confirm-dialog-backdrop { align-items: flex-end; padding: 10px 10px calc(10px + var(--safe-bottom)); }
   .confirm-dialog { width: 100%; max-height: min(84dvh, 720px); overflow-y: auto; overscroll-behavior: contain; padding: 20px; border-radius: 22px 22px 14px 14px; }
   .confirm-dialog-actions { padding-bottom: max(0px, env(safe-area-inset-bottom, 0px)); }
