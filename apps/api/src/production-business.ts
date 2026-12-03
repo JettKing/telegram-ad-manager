@@ -69,6 +69,7 @@ export class ProductionBusinessRepository {
       if (!this.db.batch) throw new Error("ATOMIC_ORDER_QUOTA_BATCH_UNAVAILABLE");
       const eventKey = `order:${orderId}`;
       const eventExists = "EXISTS (SELECT 1 FROM workspace_subscription_usage_events WHERE tenant_id = ? AND workspace_id = ? AND event_key = ?)";
+      const mediaInsertSelectSql = `INSERT INTO creative_media (id, tenant_id, workspace_id, creative_id, media_type, file_id, file_unique_id, file_name, mime_type, file_size, width, height, duration_seconds, caption, review_status, sort_order, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`;
       const gateValues = [scope.tenantId, scope.workspaceId, eventKey];
       const statements = [
         this.db.prepare("INSERT OR IGNORE INTO workspace_subscription_usage (tenant_id, workspace_id, period_key, entitlement_key, used_value, updated_at) VALUES (?, ?, ?, 'monthly_orders', 0, ?)").bind(scope.tenantId, scope.workspaceId, quota.periodKey, now),
@@ -78,7 +79,7 @@ export class ProductionBusinessRepository {
           .bind(now, scope.tenantId, scope.workspaceId, quota.periodKey, quota.limit, ...gateValues),
         this.db.prepare(`INSERT INTO ad_creatives (id, tenant_id, workspace_id, name, title, content_text, content_format, media_type, status, version, created_by, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, 'plain', ?, 'ready', 1, ?, ?, ? WHERE ${eventExists}`)
           .bind(...creativeValues, ...gateValues),
-        ...mediaValues.map((values) => this.db.prepare(`${mediaSql.replace(" VALUES (", " SELECT ")} WHERE ${eventExists}`).bind(...values, ...gateValues)),
+        ...mediaValues.map((values) => this.db.prepare(`${mediaInsertSelectSql} WHERE ${eventExists}`).bind(...values, ...gateValues)),
         this.db.prepare(`INSERT INTO ad_orders (id, order_no, tenant_id, workspace_id, channel_id, customer_id, package_id, customer_name, package_name, content_text, content_format, amount_minor, currency, currency_scale, network, status, idempotency_key, created_at, updated_at, media_type, media_items_json, list_price_minor, discount_minor, total_due_minor, payment_status, creative_id) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'plain', ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ? WHERE ${eventExists}`)
           .bind(...orderValues, ...gateValues),
         productionAuditStatement(this.db, { tenantId: scope.tenantId, workspaceId: scope.workspaceId, actorUserId, action: 'order.created', entityType: 'ad_order', entityId: orderId, after: { orderNo, status: 'draft', totalDueMinor: total }, createdAt: now }, `EXISTS (SELECT 1 FROM ad_orders WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'draft') AND ${eventExists}`, orderId, scope.tenantId, scope.workspaceId, ...gateValues),
