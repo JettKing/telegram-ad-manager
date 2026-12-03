@@ -1083,9 +1083,9 @@ button { -webkit-appearance: none; appearance: none; }
   input[type="datetime-local"]::-webkit-datetime-edit,
   input[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
   textarea { min-height: 110px; }
-  .bulk-action-bar { display: grid; grid-template-columns: 1fr auto; }
+  .bulk-action-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .bulk-action-bar > label { grid-column: 1 / -1; }
-  .bulk-action-bar > span { margin-right: 0; }
+  .bulk-action-bar > span { grid-column: 1 / -1; margin-right: 0; }
   .bulk-action-bar > button { width: 100%; }
   .record-row, .schedule-row { align-items: flex-start; }
   .record-row .button-row { width: 100%; }
