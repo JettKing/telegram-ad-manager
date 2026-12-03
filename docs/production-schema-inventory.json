@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T08:59:00Z",
+  "generatedAt": "2026-12-03T09:16:00Z",
   "source": "Cloudflare D1 sqlite_master read-only query",
   "accountId": "bf9869d76a7fcbd9f75aefc5f98f3fbb",
   "databaseId": "d9a4ad54-d504-40d6-abd5-a3e978a8ff5a",
@@ -783,6 +783,11 @@
         "name": "media_cleanup_runs",
         "table": "media_cleanup_runs",
         "sql": "CREATE TABLE media_cleanup_runs (\n  id TEXT PRIMARY KEY,\n  started_at TEXT NOT NULL,\n  finished_at TEXT,\n  status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed')),\n  scanned_count INTEGER NOT NULL DEFAULT 0,\n  marked_count INTEGER NOT NULL DEFAULT 0,\n  skipped_count INTEGER NOT NULL DEFAULT 0,\n  failed_count INTEGER NOT NULL DEFAULT 0,\n  details_json TEXT NOT NULL DEFAULT '{}',\n  error_message TEXT\n)"
+      },
+      {
+        "name": "media_cleanup_lock",
+        "table": "media_cleanup_lock",
+        "sql": "CREATE TABLE media_cleanup_lock (\n  id INTEGER PRIMARY KEY CHECK (id = 1),\n  run_id TEXT NOT NULL,\n  acquired_at TEXT NOT NULL\n)"
       }
     ]
   }

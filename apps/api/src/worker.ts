@@ -6,7 +6,7 @@ import { processCustomerNotificationOutbox } from "./production-customer-notific
 import { ProductionSubscriptionRepository } from "./production-subscription.js";
 import { isProductionSchemaContract } from "./production-contract.js";
 import { scanTronUsdtPayments } from "./crypto-usdt.js";
-import { executeProductionMediaCleanup, markProductionMediaCleanupCandidates } from "./production-media.js";
+import { acquireProductionMediaCleanupLock, executeProductionMediaCleanup, markProductionMediaCleanupCandidates, previewProductionMediaCleanup, releaseProductionMediaCleanupLock } from "./production-media.js";
 
 interface ScheduledEvent {
   scheduledTime: number;
@@ -47,21 +47,29 @@ function processScheduledSubscriptions(env: ApiBindings) {
   return Promise.resolve({ renewed: 0, expired: 0 });
 }
 
-type MediaCleanupMode = "off" | "mark" | "execute";
+type MediaCleanupMode = "off" | "mark" | "dry-run" | "execute";
 
 function mediaCleanupMode(env: ApiBindings): MediaCleanupMode {
   const configured = env.MEDIA_CLEANUP_MODE?.trim().toLowerCase();
-  return configured === "off" || configured === "mark" || configured === "execute" ? configured : "execute";
+  return configured === "off" || configured === "mark" || configured === "dry-run" || configured === "execute" ? configured : "execute";
 }
 
 async function processScheduledMediaCleanup(env: ApiBindings) {
   const mode = mediaCleanupMode(env);
-  if (!env.DB || !isProductionSchemaContract(env.D1_SCHEMA_CONTRACT) || mode === "off") return { mode, mark: { scanned: 0, marked: 0, skipped: 0, failed: 0 }, execute: { scanned: 0, deleted: 0, skipped: 0, failed: 0 } };
-  const mark = await markProductionMediaCleanupCandidates(env.DB);
-  if (mode === "mark") return { mode, mark, execute: { scanned: 0, deleted: 0, skipped: 0, failed: 0 } };
-  const bucket = env.R2_BUCKET?.delete ? { delete: async (key: string) => { await env.R2_BUCKET!.delete!(key); } } : undefined;
-  const execute = await executeProductionMediaCleanup(env.DB, bucket);
-  return { mode, mark, execute };
+  const empty = { mode, mark: { scanned: 0, marked: 0, skipped: 0, failed: 0 }, execute: { scanned: 0, deleted: 0, skipped: 0, failed: 0 } };
+  if (!env.DB || !isProductionSchemaContract(env.D1_SCHEMA_CONTRACT) || mode === "off") return empty;
+  if (mode === "dry-run") return { ...empty, preview: await previewProductionMediaCleanup(env.DB) };
+  const runId = crypto.randomUUID();
+  if (!(await acquireProductionMediaCleanupLock(env.DB, runId, new Date().toISOString()))) return { ...empty, lockSkipped: 1 };
+  try {
+    const mark = await markProductionMediaCleanupCandidates(env.DB);
+    if (mode === "mark") return { ...empty, mark };
+    const bucket = env.R2_BUCKET?.delete ? { delete: async (key: string) => { await env.R2_BUCKET!.delete!(key); } } : undefined;
+    const execute = await executeProductionMediaCleanup(env.DB, bucket);
+    return { ...empty, mark, execute };
+  } finally {
+    await releaseProductionMediaCleanupLock(env.DB, runId);
+  }
 }
 
 function parseQueueTask(body: unknown): string | null {

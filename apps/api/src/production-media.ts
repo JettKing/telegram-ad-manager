@@ -25,6 +25,47 @@ export interface MediaCleanupBucket {
   delete(key: string): Promise<void>;
 }
 
+export interface MediaCleanupPreview {
+  markEligible: number;
+  dueCandidates: number;
+  dueWithR2Objects: number;
+}
+
+export interface MediaCleanupSummary extends MediaCleanupPreview {
+  candidateCount: number;
+  recentRuns: Array<{ id: string; startedAt: string; finishedAt?: string; status: string; scanned: number; marked: number; skipped: number; failed: number }>;
+}
+
+export interface MediaCleanupCandidate {
+  id: string;
+  reviewStatus: string;
+  cleanupStatus: string;
+  createdAt: string;
+  cleanupMarkedAt?: string;
+  cleanupDeleteAfter?: string;
+  cleanupReason?: string;
+  cleanupError?: string;
+  hasR2Object: boolean;
+}
+
+export interface MediaCleanupGovernanceReport {
+  orphanCreatives: number;
+  orphanCompletedMediaGroups: number;
+  r2OrphanScan: { supported: false; reason: string };
+}
+
+export async function acquireProductionMediaCleanupLock(db: D1Like, runId: string, now: string, staleAfterMinutes = 15): Promise<boolean> {
+  const inserted = await db.prepare("INSERT INTO media_cleanup_lock (id, run_id, acquired_at) VALUES (1, ?, ?) ON CONFLICT(id) DO NOTHING").bind(runId, now).run();
+  if ((inserted.meta?.changes ?? 0) === 1) return true;
+  const staleBefore = new Date(Date.parse(now) - staleAfterMinutes * 60 * 1000).toISOString();
+  const replaced = await db.prepare("UPDATE media_cleanup_lock SET run_id = ?, acquired_at = ? WHERE id = 1 AND acquired_at <= ?").bind(runId, now, staleBefore).run();
+  return (replaced.meta?.changes ?? 0) === 1;
+}
+
+export async function releaseProductionMediaCleanupLock(db: D1Like, runId: string): Promise<void> {
+  await db.prepare("DELETE FROM media_cleanup_lock WHERE id = 1 AND run_id = ?").bind(runId).run();
+}
+
 function supportedMedia(media: ParsedMediaMessage): media is ParsedMediaMessage & { fileId: string } {
   return media.mediaType !== "text" && media.mediaType !== "unsupported" && !media.incomplete && typeof media.fileId === "string" && media.fileId.length > 0;
 }
@@ -229,4 +270,63 @@ export async function executeProductionMediaCleanup(db: D1Like, bucket: MediaCle
     await db.prepare("UPDATE media_cleanup_runs SET finished_at = ?, status = 'failed', scanned_count = ?, marked_count = ?, skipped_count = ?, failed_count = 1, error_message = ? WHERE id = ?").bind(now, result.scanned, result.deleted, result.skipped, error instanceof Error ? error.message.slice(0, 500) : "media_cleanup_execution_failed", runId).run();
     throw error;
   }
+}
+
+export async function previewProductionMediaCleanup(db: D1Like, now = new Date().toISOString()): Promise<MediaCleanupPreview> {
+  const [markEligible, dueCandidates, dueWithR2Objects] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) AS count FROM creative_media cm
+      WHERE cm.cleanup_status = 'active'
+        AND ((cm.review_status = 'rejected' AND cm.created_at <= ?)
+          OR (cm.review_status = 'pending' AND cm.created_at <= ?)
+          OR (cm.review_status = 'approved' AND cm.created_at <= ?))
+        AND NOT EXISTS (SELECT 1 FROM ad_orders o WHERE o.creative_id = cm.creative_id)
+        AND NOT EXISTS (SELECT 1 FROM payment_submissions p WHERE p.proof_file_ref = cm.id)
+        AND NOT EXISTS (SELECT 1 FROM media_group_items gi JOIN media_groups mg ON mg.id = gi.media_group_id WHERE gi.media_asset_id = cm.id AND mg.state IN ('collecting', 'settling', 'pending_confirmation'))`).bind(cleanupCutoff(now, 30), cleanupCutoff(now, 90), cleanupCutoff(now, 180)).first<{ count: number }>(),
+    db.prepare("SELECT COUNT(*) AS count FROM creative_media WHERE cleanup_status = 'candidate' AND cleanup_delete_after IS NOT NULL AND cleanup_delete_after <= ?").bind(now).first<{ count: number }>(),
+    db.prepare("SELECT COUNT(*) AS count FROM creative_media WHERE cleanup_status = 'candidate' AND cleanup_delete_after IS NOT NULL AND cleanup_delete_after <= ? AND storage_object_key IS NOT NULL").bind(now).first<{ count: number }>(),
+  ]);
+  return { markEligible: Number(markEligible?.count ?? 0), dueCandidates: Number(dueCandidates?.count ?? 0), dueWithR2Objects: Number(dueWithR2Objects?.count ?? 0) };
+}
+
+export async function getProductionMediaCleanupSummary(db: D1Like, now = new Date().toISOString()): Promise<MediaCleanupSummary> {
+  const preview = await previewProductionMediaCleanup(db, now);
+  const candidateCount = await db.prepare("SELECT COUNT(*) AS count FROM creative_media WHERE cleanup_status = 'candidate'").bind().first<{ count: number }>();
+  const recent = db.prepare("SELECT id, started_at, finished_at, status, scanned_count, marked_count, skipped_count, failed_count FROM media_cleanup_runs ORDER BY started_at DESC LIMIT 30").bind();
+  const rows = recent.all ? (await recent.all<{ id: string; started_at: string; finished_at?: string; status: string; scanned_count: number; marked_count: number; skipped_count: number; failed_count: number }>()).results : [];
+  return {
+    ...preview,
+    candidateCount: Number(candidateCount?.count ?? 0),
+    recentRuns: rows.map((row) => ({ id: row.id, startedAt: row.started_at, ...(row.finished_at ? { finishedAt: row.finished_at } : {}), status: row.status, scanned: Number(row.scanned_count), marked: Number(row.marked_count), skipped: Number(row.skipped_count), failed: Number(row.failed_count) })),
+  };
+}
+
+export async function listProductionMediaCleanupCandidates(db: D1Like, options: { limit: number; offset: number; status?: string; reviewStatus?: string; dueOnly?: boolean }, now = new Date().toISOString()): Promise<MediaCleanupCandidate[]> {
+  const conditions = ["cleanup_status = 'candidate'"];
+  const values: unknown[] = [];
+  if (options.status === "candidate") conditions.push("cleanup_status = 'candidate'");
+  if (options.reviewStatus && ["pending", "approved", "rejected"].includes(options.reviewStatus)) { conditions.push("review_status = ?"); values.push(options.reviewStatus); }
+  if (options.dueOnly) { conditions.push("cleanup_delete_after IS NOT NULL AND cleanup_delete_after <= ?"); values.push(now); }
+  values.push(options.limit, options.offset);
+  const statement = db.prepare(`SELECT id, review_status, cleanup_status, created_at, cleanup_marked_at, cleanup_delete_after, cleanup_reason, cleanup_error, storage_object_key
+    FROM creative_media WHERE ${conditions.join(" AND ")} ORDER BY cleanup_delete_after ASC, created_at ASC LIMIT ? OFFSET ?`).bind(...values);
+  const rows = statement.all ? (await statement.all<{ id: string; review_status: string; cleanup_status: string; created_at: string; cleanup_marked_at?: string; cleanup_delete_after?: string; cleanup_reason?: string; cleanup_error?: string; storage_object_key?: string }>()).results : [];
+  return rows.map((row) => ({ id: row.id, reviewStatus: row.review_status, cleanupStatus: row.cleanup_status, createdAt: row.created_at, ...(row.cleanup_marked_at ? { cleanupMarkedAt: row.cleanup_marked_at } : {}), ...(row.cleanup_delete_after ? { cleanupDeleteAfter: row.cleanup_delete_after } : {}), ...(row.cleanup_reason ? { cleanupReason: row.cleanup_reason } : {}), ...(row.cleanup_error ? { cleanupError: row.cleanup_error } : {}), hasR2Object: Boolean(row.storage_object_key) }));
+}
+
+export async function getProductionMediaCleanupGovernanceReport(db: D1Like): Promise<MediaCleanupGovernanceReport> {
+  const [orphanCreatives, orphanGroups] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) AS count FROM ad_creatives c
+      WHERE c.media_type IN ('photo', 'video', 'document', 'animation', 'media_group')
+        AND NOT EXISTS (SELECT 1 FROM creative_media cm WHERE cm.creative_id = c.id)
+        AND NOT EXISTS (SELECT 1 FROM ad_orders o WHERE o.creative_id = c.id)
+        AND NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.object_id = c.id AND a.object_type IN ('creative', 'ad_creative'))`).bind().first<{ count: number }>(),
+    db.prepare(`SELECT COUNT(*) AS count FROM media_groups mg
+      WHERE mg.state = 'completed'
+        AND NOT EXISTS (SELECT 1 FROM media_group_items gi WHERE gi.media_group_id = mg.id)`).bind().first<{ count: number }>(),
+  ]);
+  return {
+    orphanCreatives: Number(orphanCreatives?.count ?? 0),
+    orphanCompletedMediaGroups: Number(orphanGroups?.count ?? 0),
+    r2OrphanScan: { supported: false, reason: "当前 R2 binding 不提供对象枚举能力，且生产桶用于付款凭证；本阶段不扫描或删除 R2 对象" },
+  };
 }

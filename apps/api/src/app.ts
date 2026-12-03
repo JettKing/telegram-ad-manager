@@ -13,7 +13,7 @@ import { D1PublishRepository, parseScheduleInput } from "./publishing.js";
 import { ProductionPublishRepository, parseProductionScheduleInput } from "./production-publishing.js";
 import { provisionProductionTelegramIdentity, issueProductionPlatformSession, readProductionPlatformSession, revokeProductionPlatformSession, listProductionWorkspaces, findProductionWorkspaceMembership } from "./production-identity.js";
 import { ProductionChannelRepository } from "./production-channels.js";
-import { ProductionMediaRepository } from "./production-media.js";
+import { getProductionMediaCleanupGovernanceReport, getProductionMediaCleanupSummary, listProductionMediaCleanupCandidates, ProductionMediaRepository } from "./production-media.js";
 import { ProductionBusinessRepository } from "./production-business.js";
 import { ProductionPaymentRepository } from "./production-payments.js";
 import { ProductionOperationsRepository } from "./production-operations.js";
@@ -569,6 +569,33 @@ app.get("/api/v1/subscription/history", requireAuth("workspace:read"), async (co
   const env = runtimeEnv(context.env); const auth = context.get("auth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
   try { const requested = Number(context.req.query("limit") ?? 50); return context.json(success({ events: await new ProductionSubscriptionRepository(env.DB).history({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, Number.isFinite(requested) ? requested : 50) }, requestId(context))); }
+  catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.get("/api/v1/admin/media-cleanup/summary", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env);
+  if (!env.DB || !productionContract(env)) return context.json(failure("MEDIA_CLEANUP_NOT_CONFIGURED", "素材清理管理上下文尚未配置", requestId(context)), 503);
+  try {
+    const summary = await getProductionMediaCleanupSummary(env.DB);
+    return context.json(success({ mode: (env.MEDIA_CLEANUP_MODE ?? "execute").trim().toLowerCase(), ...summary }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.get("/api/v1/admin/media-cleanup/candidates", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env);
+  if (!env.DB || !productionContract(env)) return context.json(failure("MEDIA_CLEANUP_NOT_CONFIGURED", "素材清理管理上下文尚未配置", requestId(context)), 503);
+  const rawLimit = Number(context.req.query("limit") ?? 50); const rawOffset = Number(context.req.query("offset") ?? 0);
+  const limit = Number.isInteger(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 50;
+  const offset = Number.isInteger(rawOffset) ? Math.max(0, rawOffset) : 0;
+  const reviewStatus = context.req.query("review_status"); const dueOnly = context.req.query("due_only") === "true";
+  try { const candidates = await listProductionMediaCleanupCandidates(env.DB, { limit, offset, reviewStatus, dueOnly }); return context.json(success({ limit, offset, candidates }, requestId(context))); }
+  catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.get("/api/v1/admin/media-cleanup/governance", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env);
+  if (!env.DB || !productionContract(env)) return context.json(failure("MEDIA_CLEANUP_NOT_CONFIGURED", "素材清理管理上下文尚未配置", requestId(context)), 503);
+  try { return context.json(success(await getProductionMediaCleanupGovernanceReport(env.DB), requestId(context))); }
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
