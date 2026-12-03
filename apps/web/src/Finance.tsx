@@ -202,7 +202,7 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
             <span data-label="方式 / 交易号">{paymentMethodText[payment.method] ?? payment.method}{payment.transaction_ref && <> · <LongValue value={payment.transaction_ref} /></>}</span>
             <span data-label="凭证">{payment.proof_asset_id ? <button className="link-button" onClick={() => void openProof(payment.proof_asset_id!)} disabled={proofBusy !== null}>{proofBusy === payment.proof_asset_id ? "打开中…" : "查看凭证"}</button> : "未提供"}</span>
             <span className="row-actions" data-label="审核">
-              <label className="finance-field"><span>驳回原因</span><input className="review-note" type="text" value={notes[payment.id] ?? ""} onChange={(e) => setNotes({ ...notes, [payment.id]: e.target.value })} placeholder="驳回原因" aria-label={`付款 ${payment.id} 驳回原因`} /></label>
+              <label className="finance-field"><input className="review-note" type="text" value={notes[payment.id] ?? ""} onChange={(e) => setNotes({ ...notes, [payment.id]: e.target.value })} placeholder="驳回原因" aria-label={`付款 ${payment.id} 驳回原因`} /></label>
               <button className="secondary-button small" onClick={() => void review(payment, "approved")} disabled={busy}>批准</button>
               <button className="secondary-button small" onClick={() => void review(payment, "rejected")} disabled={busy}>驳回</button>
             </span>
