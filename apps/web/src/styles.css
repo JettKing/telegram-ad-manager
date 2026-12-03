@@ -998,14 +998,16 @@ button { -webkit-appearance: none; appearance: none; }
   .finance-field { width: 100%; }
   .finance-table .row-actions .finance-field, .finance-table .row-actions > button { width: 100%; max-width: none; }
   .finance-pending-table { overflow: visible; }
-  .finance-pending-table .table-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; min-width: 0; padding: 14px; }
+  .finance-pending-table .table-row { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0 10px; min-width: 0; padding: 12px 14px; }
   .finance-pending-table .table-row > [data-label] { width: auto; min-width: 0; padding: 0; border: 0; }
   .finance-pending-table .table-row > [data-label]::before { display: block; margin-bottom: 4px; color: var(--text-muted); font-size: var(--text-caption); font-weight: 700; }
-  .finance-pending-table .table-row > .bulk-select { grid-column: 1; grid-row: 1; display: flex; align-items: center; width: auto; }
+  .finance-pending-table .table-row > .bulk-select { grid-column: 1; grid-row: 1; display: flex; align-items: flex-start; justify-content: flex-start; width: auto; padding-top: 2px; }
   .finance-pending-table .table-row > .bulk-select::before { display: none; }
-  .finance-pending-table .table-row > strong { grid-column: 1; grid-row: 2; display: block; width: auto; padding: 10px 0; border-top: 1px solid var(--line); }
+  .finance-pending-table .table-row > strong { grid-column: 2; grid-row: 1; display: block; width: auto; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .finance-pending-table .table-row > strong[data-label] > :not(.finance-field) { max-width: 100%; text-align: left; }
   .finance-pending-table .finance-payment-time { overflow: hidden; text-overflow: ellipsis; }
-  .finance-pending-table .table-row > :nth-child(3) { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+  .finance-pending-table .table-row > :nth-child(3) { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); text-align: right; }
+  .finance-pending-table .table-row > :nth-child(3)::before { display: inline; flex: 0 0 auto; margin-bottom: 0; }
   .finance-pending-table .table-row > :nth-child(4) { grid-column: 1 / -1; grid-row: 3; padding: 10px 0; border-top: 1px solid var(--line); }
   .finance-pending-table .table-row > :nth-child(5) { grid-column: 1 / -1; grid-row: 4; padding: 10px 0; border-top: 1px solid var(--line); }
   .finance-pending-table .table-row > .row-actions { grid-column: 1 / -1; grid-row: 5; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: auto; margin-top: 0; padding: 10px 0 0; border-top: 1px solid var(--line); }
