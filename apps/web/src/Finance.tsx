@@ -106,7 +106,7 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
     const note = notes[payment.id]?.trim();
     if (status === "rejected" && !note) { setMessage("驳回付款必须填写原因"); return; }
     const summary = [
-      `订单：${payment.order_id}`,
+      `订单：${payment.order_no || "订单编号缺失"}`,
       `付款金额：${money(payment.amount_minor, payment.currency, payment.amount_scale, payment.network)}`,
       `付款方式：${paymentMethodText[payment.method] ?? payment.method}`,
       payment.transaction_ref ? `交易号：${payment.transaction_ref}` : "交易号：未提供",
@@ -128,7 +128,7 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
     const note = notes[refund.id]?.trim();
     if (status === "rejected" && !note) { setMessage("驳回退款必须填写原因"); return; }
     const summary = [
-      `订单：${refund.order_id}`,
+      `订单：${refund.order_no || "订单编号缺失"}`,
       `申请退款金额：${money(refund.amount_minor, refund.currency, refund.amount_scale, refund.network)}`,
       `退款原因：${refund.reason}`,
       status === "rejected" ? `驳回原因：${note}` : "批准仅代表退款申请审核通过；实际转账仍须在系统外完成并另行登记出款。",
@@ -197,7 +197,7 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
           <div className="table-head"><span>选择</span><span>订单</span><span>金额</span><span>方式 / 交易号</span><span>凭证</span><span>审核</span></div>
           {pendingPayments.map((payment) => <div className="table-row" key={payment.id}>
             <label className="bulk-select" data-label="选择"><input type="checkbox" checked={selectedPaymentIds.includes(payment.id)} onChange={() => togglePayment(payment.id)} aria-label={`选择付款 ${payment.id}`} /></label>
-            <strong data-label="订单"><LongValue value={payment.order_id.slice(0, 8)} /><small className="finance-payment-time">提交于 {formatPaymentTime(payment.created_at)}</small></strong>
+            <strong data-label="订单"><LongValue value={payment.order_no || "订单编号缺失"} limit={80} /><small className="finance-payment-time">提交于 {formatPaymentTime(payment.created_at)}</small></strong>
             <span data-label="金额">{money(payment.amount_minor, payment.currency, payment.amount_scale, payment.network)}</span>
             <span data-label="方式 / 交易号">{paymentMethodText[payment.method] ?? payment.method}{payment.transaction_ref && <> · <LongValue value={payment.transaction_ref} /></>}</span>
             <span data-label="凭证">{payment.proof_asset_id ? <button className="link-button" onClick={() => void openProof(payment.proof_asset_id!)} disabled={proofBusy !== null}>{proofBusy === payment.proof_asset_id ? "打开中…" : "查看凭证"}</button> : "未提供"}</span>
@@ -216,7 +216,7 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
       {financeLoading ? <div className="form-message" role="status">正在加载退款与对账数据…</div> : financeLoadError ? <div className="error-banner" role="alert">待审核退款无法加载：{financeLoadError}</div> : refunds.length ? <div className="data-table finance-table">
         <div className="table-head"><span>订单</span><span>金额</span><span>原因</span><span>申请时间</span><span>审核 / 出款</span></div>
         {refunds.map((refund) => <div className="table-row" key={refund.id}>
-          <strong data-label="订单"><LongValue value={refund.order_id.slice(0, 8)} /></strong>
+          <strong data-label="订单"><LongValue value={refund.order_no || "订单编号缺失"} limit={80} /></strong>
           <span data-label="金额">{money(refund.amount_minor, refund.currency, refund.amount_scale, refund.network)}</span>
           <span data-label="原因">{refund.reason}<small className="form-message">{money(refund.amount_minor, refund.currency, refund.amount_scale, refund.network)} · 原收款 {refund.payment_submission_id ? <LongValue value={refund.payment_submission_id.slice(0, 8)} /> : "历史退款未关联"} · {refund.disbursement_legacy_inferred ? "迁移前历史退款 · 待银行流水人工核对" : refund.status === "approved" ? "已批准 · 待实际转账" : "待审核"}</small></span>
           <span data-label="申请时间">{new Date(refund.created_at).toLocaleString("zh-CN")}</span>
@@ -251,7 +251,7 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
       </div> : <Empty title="暂无待对账订单" text="当前没有需要核对的订单。订单产生付款或退款记录后会显示在这里。" />}
     </section>
 
-    <ConfirmDialog open={Boolean(confirmRefund)} title="确认登记实际退款" description={confirmRefund ? `订单：${confirmRefund.refund.order_id}；申请批准金额：${money(confirmRefund.refund.amount_minor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；实际出款金额：${money(confirmRefund.actualAmountMinor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；金额差（实际出款 − 批准金额）：${money(confirmRefund.actualAmountMinor - confirmRefund.refund.amount_minor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；出款方式：${paymentMethodText[confirmRefund.method] ?? confirmRefund.method}；交易号：${confirmRefund.transactionRef}。必须先完成系统外退款，否则请取消。` : ""} confirmLabel="已完成退款并登记" onCancel={() => setConfirmRefund(null)} onConfirm={() => void confirmDisbursement()} />
+    <ConfirmDialog open={Boolean(confirmRefund)} title="确认登记实际退款" description={confirmRefund ? `订单：${confirmRefund.refund.order_no || "订单编号缺失"}；申请批准金额：${money(confirmRefund.refund.amount_minor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；实际出款金额：${money(confirmRefund.actualAmountMinor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；金额差（实际出款 − 批准金额）：${money(confirmRefund.actualAmountMinor - confirmRefund.refund.amount_minor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；出款方式：${paymentMethodText[confirmRefund.method] ?? confirmRefund.method}；交易号：${confirmRefund.transactionRef}。必须先完成系统外退款，否则请取消。` : ""} confirmLabel="已完成退款并登记" onCancel={() => setConfirmRefund(null)} onConfirm={() => void confirmDisbursement()} />
     {dialog}
   </>;
 }

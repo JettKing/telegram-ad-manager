@@ -63,12 +63,12 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
     if (!task) return;
     if (action === "retry" && task.status === "uncertain" && !(await confirm({
       title: "确认重试不确定发布任务",
-      description: `任务 ${task.id}（订单 ${task.orderId || "—"}，频道 ${task.channelId || "—"}，排期 ${task.scheduleId || "—"}）的 Telegram 发送结果不确定，频道中可能已经存在该广告。请先人工核对频道；仍要重试并承担重复发布风险吗？`,
+      description: `任务 ${task.id}（订单 ${task.orderNo || "订单编号缺失"}，频道 ${task.channelId || "—"}，排期 ${task.scheduleId || "—"}）的 Telegram 发送结果不确定，频道中可能已经存在该广告。请先人工核对频道；仍要重试并承担重复发布风险吗？`,
       confirmLabel: "确认重试",
     }))) return;
     if (action === "cancel" && !(await confirm({
       title: "确认取消发布任务",
-      description: `即将取消任务 ${task.id}（订单 ${task.orderId || "—"}，频道 ${task.channelId || "—"}，排期 ${task.scheduleId || "—"}）。当前状态：${task.status}；已尝试 ${task.attempts ?? 0} 次。取消后任务将不再按当前队列继续发布。`,
+      description: `即将取消任务 ${task.id}（订单 ${task.orderNo || "订单编号缺失"}，频道 ${task.channelId || "—"}，排期 ${task.scheduleId || "—"}）。当前状态：${task.status}；已尝试 ${task.attempts ?? 0} 次。取消后任务将不再按当前队列继续发布。`,
       confirmLabel: "确认取消任务",
     }))) return;
     setBusy(`${action}:${taskId}`);
@@ -132,7 +132,7 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
       }
       if (!(await confirm({
         title: "确认人工处理到期删除失败",
-        description: `将人工确认订单 ${failure.orderId} 的到期删除失败记录（频道 ${failure.channelId || "—"}，任务 ${failure.taskId || "—"}，状态 ${failure.status}，已尝试 ${failure.attempts} 次）。请确认已核对删除结果并填写处理依据：${note}`,
+        description: `将人工确认订单 ${failure.orderNo || "订单编号缺失"} 的到期删除失败记录（频道 ${failure.channelId || "—"}，任务 ${failure.taskId || "—"}，状态 ${failure.status}，已尝试 ${failure.attempts} 次）。请确认已核对删除结果并填写处理依据：${note}`,
         confirmLabel: "确认人工处理",
       }))) return;
     }
@@ -171,7 +171,7 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
       {failuresError && <div className="error-banner" role="alert">到期删除失败记录读取失败：{failuresError} <button type="button" className="secondary-button small" disabled={failuresLoading} onClick={() => void load()}>{failuresLoading ? "读取中…" : "重试读取"}</button></div>}
       {failures.length ? <div className="record-list">{failures.map((failure) => {
         const note = (notes[failure.id] ?? "").trim();
-        return <div className="record-row expiration-row" key={failure.id}><div><strong>订单 {failure.orderId}</strong><span>{failure.lastError || "到期删除失败"}</span><span>状态：<StatusBadge status={failure.status} /> · 尝试 {failure.attempts} 次 · 下次重试：{taskDate(failure.nextAttemptAt)}</span><small>频道 {failure.channelId || "—"} · 任务 {failure.taskId || "—"} · 首次失败：{taskDate(failure.firstFailedAt)}</small></div><div className="button-row"><input className="review-note" value={notes[failure.id] ?? ""} maxLength={500} onChange={(event) => setNotes({ ...notes, [failure.id]: event.target.value })} placeholder="人工确认备注（至少 8 字，说明核对结论）" aria-label={`订单 ${failure.orderId} 的人工确认备注`} /><button className="secondary-button" disabled={busy !== null || !["pending", "retrying"].includes(failure.status)} onClick={() => void expirationAct(failure, "retry")}>{busy === `retry:${failure.id}` ? "重试中…" : "立即重试"}</button><button className="secondary-button" disabled={busy !== null || !["pending", "retrying"].includes(failure.status) || note.length < 8} onClick={() => void expirationAct(failure, "ack")}>{busy === `ack:${failure.id}` ? "确认中…" : "人工确认"}</button></div></div>;
+        return <div className="record-row expiration-row" key={failure.id}><div><strong>订单 {failure.orderNo || "订单编号缺失"}</strong><span>{failure.lastError || "到期删除失败"}</span><span>状态：<StatusBadge status={failure.status} /> · 尝试 {failure.attempts} 次 · 下次重试：{taskDate(failure.nextAttemptAt)}</span><small>频道 {failure.channelId || "—"} · 任务 {failure.taskId || "—"} · 首次失败：{taskDate(failure.firstFailedAt)}</small></div><div className="button-row"><input className="review-note" value={notes[failure.id] ?? ""} maxLength={500} onChange={(event) => setNotes({ ...notes, [failure.id]: event.target.value })} placeholder="人工确认备注（至少 8 字，说明核对结论）" aria-label={`订单 ${failure.orderNo || "订单编号缺失"} 的人工确认备注`} /><button className="secondary-button" disabled={busy !== null || !["pending", "retrying"].includes(failure.status)} onClick={() => void expirationAct(failure, "retry")}>{busy === `retry:${failure.id}` ? "重试中…" : "立即重试"}</button><button className="secondary-button" disabled={busy !== null || !["pending", "retrying"].includes(failure.status) || note.length < 8} onClick={() => void expirationAct(failure, "ack")}>{busy === `ack:${failure.id}` ? "确认中…" : "人工确认"}</button></div></div>;
       })}</div> : !failuresLoading && !failuresError && <Empty title="暂无到期删除失败" text="Cron 到期删除失败时，记录会自动出现在这里。" />}
     </section>
 
@@ -181,7 +181,7 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
         const retryable = retryableStatuses.includes(task.status);
         const actionable = [...retryableStatuses, "queued"].includes(task.status);
         const lastError = task.lastErrorMessage || task.lastErrorCode || "—";
-        return <div className="record-row" key={task.id}><label className="bulk-select"><input type="checkbox" disabled={!retryable} checked={selectedTaskIds.includes(task.id)} onChange={() => setSelectedTaskIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} aria-label={`选择可重试任务 ${task.id}`} /></label><div><strong>订单 {task.orderId || "—"}</strong><span><StatusBadge status={task.status} /> · 尝试 {task.attempts ?? 0}/{task.maxAttempts ?? "—"}</span><span>频道 {task.channelId || "—"} · 排期 {task.scheduleId || "—"}</span><small>任务 {task.id}</small><small>可用时间：{taskDate(task.availableAt)} · 最近错误：{lastError}</small></div><div className="button-row">{actionable && retryable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "retry")}>{busy === `retry:${task.id}` ? "处理中…" : "重试"}</button>}{actionable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "cancel")}>{busy === `cancel:${task.id}` ? "处理中…" : "取消"}</button>}</div></div>;
+        return <div className="record-row" key={task.id}><label className="bulk-select"><input type="checkbox" disabled={!retryable} checked={selectedTaskIds.includes(task.id)} onChange={() => setSelectedTaskIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} aria-label={`选择可重试任务 ${task.id}`} /></label><div><strong>订单 {task.orderNo || "订单编号缺失"}</strong><span><StatusBadge status={task.status} /> · 尝试 {task.attempts ?? 0}/{task.maxAttempts ?? "—"}</span><span>频道 {task.channelId || "—"} · 排期 {task.scheduleId || "—"}</span><small>任务 {task.id}</small><small>可用时间：{taskDate(task.availableAt)} · 最近错误：{lastError}</small></div><div className="button-row">{actionable && retryable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "retry")}>{busy === `retry:${task.id}` ? "处理中…" : "重试"}</button>}{actionable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "cancel")}>{busy === `cancel:${task.id}` ? "处理中…" : "取消"}</button>}</div></div>;
       })}</div></> : <Empty title="暂无发布任务" text="订单排期后，发布任务会出现在这里。" />}
     </section>{dialog}
   </>;
