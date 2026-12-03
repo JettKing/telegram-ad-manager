@@ -192,8 +192,9 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
       <PanelTitle title="Finance 待审核付款" kicker={`${payments.length} PENDING`} />
       {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
       {payments.length ? <>
-        <BulkActionBar label="全选当前付款" selectedCount={selectedPaymentIds.filter((id) => pendingPayments.some((payment) => payment.id === id)).length} totalCount={pendingPayments.length} onSelectAll={(selected) => setSelectedPaymentIds(selected ? pendingPayments.map((payment) => payment.id) : [])} actions={[{ label: "批量批准", disabled: busy || !selectedPaymentIds.some((id) => pendingPayments.some((payment) => payment.id === id)), onClick: () => void bulkReview("approved") }, { label: "批量驳回", disabled: busy || !selectedPaymentIds.some((id) => pendingPayments.some((payment) => payment.id === id)), onClick: () => void bulkReview("rejected") }]} />
-        <div className="data-table finance-table finance-pending-table">
+        <div className="finance-pending-list">
+          <BulkActionBar label="全选当前付款" selectedCount={selectedPaymentIds.filter((id) => pendingPayments.some((payment) => payment.id === id)).length} totalCount={pendingPayments.length} onSelectAll={(selected) => setSelectedPaymentIds(selected ? pendingPayments.map((payment) => payment.id) : [])} actions={[{ label: "批量批准", disabled: busy || !selectedPaymentIds.some((id) => pendingPayments.some((payment) => payment.id === id)), onClick: () => void bulkReview("approved") }, { label: "批量驳回", disabled: busy || !selectedPaymentIds.some((id) => pendingPayments.some((payment) => payment.id === id)), onClick: () => void bulkReview("rejected") }]} />
+          <div className="data-table finance-table finance-pending-table">
           <div className="table-head"><span>选择</span><span>订单</span><span>金额</span><span>方式 / 交易号</span><span>凭证</span><span>审核</span></div>
           {pendingPayments.map((payment) => <div className="table-row" key={payment.id}>
             <label className="bulk-select" data-label="选择"><input type="checkbox" checked={selectedPaymentIds.includes(payment.id)} onChange={() => togglePayment(payment.id)} aria-label={`选择付款 ${payment.id}`} /></label>
@@ -207,6 +208,7 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
               <button className="secondary-button small" onClick={() => void review(payment, "rejected")} disabled={busy}>驳回</button>
             </span>
           </div>)}
+          </div>
         </div>
       </> : paymentsError ? <div className="error-banner" role="alert">待审核付款无法加载：{paymentsError}</div> : <Empty title="暂无待审核付款" text="客户提交付款后，记录会出现在这里。" />}
     </section>
