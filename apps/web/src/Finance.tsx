@@ -197,9 +197,9 @@ export default function Finance({ payments, paymentsError, orders, auth, onRefre
           <div className="table-head"><span>选择</span><span>订单</span><span>金额</span><span>方式 / 交易号</span><span>凭证</span><span>审核</span></div>
           {pendingPayments.map((payment) => <div className="table-row" key={payment.id}>
             <label className="bulk-select" data-label="选择"><input type="checkbox" checked={selectedPaymentIds.includes(payment.id)} onChange={() => togglePayment(payment.id)} aria-label={`选择付款 ${payment.id}`} /></label>
-            <strong data-label="订单"><span className="finance-order-id"><LongValue value={payment.order_id} limit={80} /></span><small className="finance-payment-time">提交于 {formatPaymentTime(payment.created_at)}</small></strong>
+            <strong data-label="订单"><LongValue value={payment.order_id.slice(0, 8)} /><small className="finance-payment-time">提交于 {formatPaymentTime(payment.created_at)}</small></strong>
             <span data-label="金额">{money(payment.amount_minor, payment.currency, payment.amount_scale, payment.network)}</span>
-            <span data-label="方式 / 交易号">{paymentMethodText[payment.method] ?? payment.method}{payment.transaction_ref && <> · <span className="finance-transaction-ref" title={payment.transaction_ref}>{payment.transaction_ref}</span></>}</span>
+            <span data-label="方式 / 交易号">{paymentMethodText[payment.method] ?? payment.method}{payment.transaction_ref && <> · <LongValue value={payment.transaction_ref} /></>}</span>
             <span data-label="凭证">{payment.proof_asset_id ? <button className="link-button" onClick={() => void openProof(payment.proof_asset_id!)} disabled={proofBusy !== null}>{proofBusy === payment.proof_asset_id ? "打开中…" : "查看凭证"}</button> : "未提供"}</span>
             <span className="row-actions" data-label="审核">
               <label className="finance-field"><span>驳回原因</span><input className="review-note" type="text" value={notes[payment.id] ?? ""} onChange={(e) => setNotes({ ...notes, [payment.id]: e.target.value })} placeholder="驳回原因" aria-label={`付款 ${payment.id} 驳回原因`} /></label>
