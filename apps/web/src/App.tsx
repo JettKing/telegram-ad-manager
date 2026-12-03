@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Activity, Bell, CalendarDays, ChevronRight, CircleDollarSign, ClipboardList, FileImage, LayoutDashboard, Menu, Megaphone, PackageOpen, Radio, RefreshCw, Send, ShieldCheck, Users, X } from "lucide-react";
 import type { HealthPayload } from "@tg-ad-manager/contracts";
-import { ApiError, authenticate, bindChannel, recheckChannel, unbindChannel, cancelPublishTask, createCustomer, updateCustomer, setCustomerStatus, createOrder, createPackage, updatePackage, setPackageEnabled, createPayment, createSchedule, getChannels, getCustomers, getHealth, getReadiness, getMedia, getOperationsSummary, getExpirationFailures, configureTelegramAlerts, downloadPaymentProof, getOrders, getPackages, getPendingPayments, getPendingRefunds, uploadPaymentProof, getPublishTasks, getReconciliation, getOrderTimeline, getSchedules, retryPublishTask, openMediaPreview, replaceMediaAsset, reviewMediaAsset, retryExpirationFailure, acknowledgeExpirationFailure, reviewPayment, reviewRefund, disburseRefund, submitOrder, createRefund, transitionOrder, getWorkspaceMembers, updateWorkspaceMember, removeWorkspaceMember, getAuditLogs, getWorkspaces, selectWorkspace, getPlatformAdminEntryAccess } from "./lib/api";
+import { ApiError, authenticate, bindChannel, recheckChannel, unbindChannel, cancelPublishTask, createCustomer, updateCustomer, setCustomerStatus, createOrder, createPackage, updatePackage, setPackageEnabled, createPayment, createSchedule, getChannels, getCustomers, getHealth, getReadiness, getMedia, getOperationsSummary, getExpirationFailures, configureTelegramAlerts, downloadPaymentProof, getOrders, getPackages, getPendingPayments, getPendingRefunds, uploadPaymentProof, getPublishTasks, getReconciliation, getOrderTimeline, getSchedules, retryPublishTask, replaceMediaAsset, reviewMediaAsset, retryExpirationFailure, acknowledgeExpirationFailure, reviewPayment, reviewRefund, disburseRefund, submitOrder, createRefund, transitionOrder, getWorkspaceMembers, updateWorkspaceMember, removeWorkspaceMember, getAuditLogs, getWorkspaces, selectWorkspace, getPlatformAdminEntryAccess, fetchMediaPreview } from "./lib/api";
 import type { AuthData, Channel, Customer, MediaAsset, OperationsSummary, ExpirationFailure, Package, Order, Payment, PublishTask, Schedule, Refund, ReconciliationRow, TimelineEvent, WorkspaceMember, WorkspaceOption, AuditLog, HealthReadiness } from "./lib/api";
 import { ASSETS, assetScale, formatMoney, parseAtomicAmount } from "./lib/money";
 import PlatformAdmin from "./PlatformAdmin";
@@ -293,6 +293,25 @@ function MediaCenter({ assets, onRefresh }: { assets: MediaAsset[]; onRefresh: (
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewMime, setPreviewMime] = useState("");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+
+  useEffect(() => {
+    if (!selected) { setPreviewUrl(null); setPreviewMime(""); setPreviewError(""); return; }
+    let active = true;
+    let objectUrl: string | null = null;
+    setPreviewUrl(null); setPreviewMime(""); setPreviewError(""); setPreviewLoading(true);
+    void fetchMediaPreview(selected.id).then((blob) => {
+      objectUrl = URL.createObjectURL(blob);
+      if (!active) { URL.revokeObjectURL(objectUrl); return; }
+      setPreviewUrl(objectUrl); setPreviewMime(blob.type || selected.mime_type || "");
+    }).catch((reason) => {
+      if (active) setPreviewError(reason instanceof Error ? reason.message : "素材预览失败");
+    }).finally(() => { if (active) setPreviewLoading(false); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [selected]);
 
   const statusLabel = (status: string) => status === "approved" ? "已通过" : status === "rejected" ? "已驳回" : "待审核";
   const typeLabel = (type: string) => type === "photo" ? "图片" : type === "video" ? "视频" : type === "document" ? "文件" : type;
@@ -317,14 +336,13 @@ function MediaCenter({ assets, onRefresh }: { assets: MediaAsset[]; onRefresh: (
     setNote("");
     setReplacement("");
   };
-  const act = async (action: "approved" | "rejected" | "preview" | "replace") => {
+  const act = async (action: "approved" | "rejected" | "replace") => {
     if (!selected) return;
     if (action === "rejected" && !note.trim()) { setError("请先填写驳回原因"); return; }
     if (action === "replace" && !replacement) { setError("请先选择替换素材"); return; }
     setBusy(action); setMessage(""); setError("");
     try {
-      if (action === "preview") await openMediaPreview(selected.id);
-      else if (action === "replace") {
+      if (action === "replace") {
         await replaceMediaAsset(selected.id, replacement);
         setMessage("素材已替换，并重新进入待审核状态");
         closeDetails(true);
@@ -369,7 +387,7 @@ function MediaCenter({ assets, onRefresh }: { assets: MediaAsset[]; onRefresh: (
       <aside className="media-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="media-detail-title">
         <header className="media-detail-header"><div><div className="panel-kicker">MEDIA DETAIL</div><h2 id="media-detail-title">素材详情</h2></div><button type="button" className="icon-button" onClick={() => closeDetails()} aria-label="关闭素材详情"><X size={18} /></button></header>
         <div className="media-detail-body">
-          <div className="media-detail-preview"><FileImage size={30} /><span>{typeLabel(selected.media_type)}预览</span><button type="button" className="secondary-button small" onClick={() => void act("preview")} disabled={busy !== null}>{busy === "preview" ? "打开中…" : "打开预览"}</button></div>
+          <div className="media-detail-preview">{previewLoading && <span>正在加载预览…</span>}{previewError && <><FileImage size={30} /><span>{previewError}</span></>}{!previewLoading && !previewError && previewUrl && ((selected.media_type === "photo") || previewMime.startsWith("image/")) && <img src={previewUrl} alt={selected.file_name || "素材预览"} />}{!previewLoading && !previewError && previewUrl && ((selected.media_type === "video") || previewMime.startsWith("video/")) && <video src={previewUrl} controls playsInline preload="metadata" />}{!previewLoading && !previewError && previewUrl && selected.media_type !== "photo" && selected.media_type !== "video" && !previewMime.startsWith("image/") && !previewMime.startsWith("video/") && (previewMime === "application/pdf" ? <iframe src={previewUrl} title={selected.file_name || "文件预览"} /> : <><FileImage size={30} /><span>此文件类型暂不支持内嵌预览</span><a className="secondary-button small" href={previewUrl} download={selected.file_name || "素材文件"}>下载素材</a></>)}</div>
           <div className="media-detail-file"><strong>{selected.file_name || `${typeLabel(selected.media_type)}素材`}</strong><span>{formatMeta(selected)}</span><small>上传于 {formatTime(selected.created_at)}</small>{selected.caption && <p>{selected.caption}</p>}</div>
           <div className="media-detail-status"><span>审核状态</span><b className={`status-inline ${selected.review_status || "pending"}`}>{statusLabel(selected.review_status || "pending")}</b>{selected.review_note && <p>上次备注：{selected.review_note}</p>}</div>
           {(selected.review_status || "pending") !== "approved" && <label className="form-field media-reject-field"><span>驳回原因</span><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="说明需要修改的地方" rows={4} /></label>}
