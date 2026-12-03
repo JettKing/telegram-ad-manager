@@ -286,7 +286,7 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .proof-upload-control .form-message { margin-top: 0; }
 .order-flow-payment .proof-upload-control { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; }
 .order-flow-payment .proof-upload-control > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
-.order-flow-payment .proof-upload-control .file-button,
+.order-flow-payment .proof-upload-control .proof-file-input,
 .order-flow-payment .proof-upload-control .form-field { width: 100%; min-width: 0; }
 .subscription-proof-upload { justify-content: flex-start; margin-top: 10px; }
 .subscription-checkout-actions { display: flex; width: 100%; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; }
