@@ -1,7 +1,7 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Activity } from "lucide-react";
-import { createOrder, submitOrder, createPayment, uploadPaymentProof, createRefund, transitionOrder, getOrderTimeline } from "./lib/api";
-import type { AuthData, Channel, Customer, MediaAsset, Package, Order, TimelineEvent } from "./lib/api";
+import { createOrder, submitOrder, createPayment, uploadPaymentProof, getPaymentProofUploads, createRefund, transitionOrder, getOrderTimeline } from "./lib/api";
+import type { AuthData, Channel, Customer, MediaAsset, Package, Order, PaymentProofUpload, TimelineEvent } from "./lib/api";
 import { ASSETS, assetScale, formatMoney, parseAtomicAmount } from "./lib/money";
 import { useConfirmDialog } from "./ConfirmDialog";
 import StatusBadge, { statusLabel } from "./StatusBadge";
@@ -53,8 +53,10 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
   const [transactionRef, setTransactionRef] = useState("");
   const [proofAssetId, setProofAssetId] = useState("");
   const [proofFileName, setProofFileName] = useState("");
+  const [uploadedProofs, setUploadedProofs] = useState<PaymentProofUpload[]>([]);
   const [proofUploadBusy, setProofUploadBusy] = useState(false);
   const [proofUploadMessage, setProofUploadMessage] = useState("");
+  const [proofListError, setProofListError] = useState("");
   const [timelineOrderId, setTimelineOrderId] = useState("");
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [timelineBusy, setTimelineBusy] = useState(false);
@@ -72,6 +74,16 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
   const { confirm, dialog } = useConfirmDialog();
   const paymentIdempotencyKey = useRef(localStorage.getItem("tg_ad_manager_payment_idempotency_key") ?? "");
   const refundIdempotencyKey = useRef(localStorage.getItem("tg_ad_manager_refund_idempotency_key") ?? "");
+  useEffect(() => {
+    setUploadedProofs([]);
+    setProofListError("");
+    if (!["owner", "admin", "manager", "editor"].includes(auth.role)) return;
+    let active = true;
+    getPaymentProofUploads()
+      .then(({ proofs }) => { if (active) setUploadedProofs((current) => [...proofs, ...current.filter((proof) => !proofs.some((loaded) => loaded.id === proof.id))]); })
+      .catch((error) => { if (active) setProofListError(error instanceof Error ? error.message : "已上传凭证列表加载失败"); });
+    return () => { active = false; };
+  }, [auth.role, auth.workspace.id]);
   const run = async <T,>(work: () => Promise<T>, success: string | ((result: T) => string)) => {
     setBusy(true);
     setMessage("");
@@ -183,7 +195,7 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
       <label className="form-field"><span>付款金额 *</span><input type="text" inputMode="decimal" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} placeholder={selectedPaymentOrder ? `${selectedPaymentOrder.currency}${selectedPaymentOrder.network ? ` · ${selectedPaymentOrder.network}` : ""}` : "请选择订单"} /></label>
       <label className="form-field"><span>付款方式</span><select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}><option value="wechat">微信</option><option value="alipay">支付宝</option><option value="crypto">数字货币</option></select></label>
       <label className="form-field"><span>{paymentMethod === "crypto" ? "链上交易哈希（可选）" : "交易流水号（可选）"}</span><input type="text" inputMode="text" value={transactionRef} onChange={(e) => setTransactionRef(e.target.value)} /></label>
-      <div className="proof-upload-control form-field"><span>付款凭证（可选）</span><div><input className="proof-file-input" aria-label="上传付款凭证" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={proofUploadBusy} onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; setProofUploadBusy(true); setProofUploadMessage(""); try { const result = await uploadPaymentProof(file); setProofAssetId(result.proofAssetId); setProofFileName(result.fileName); setProofUploadMessage(`已上传：${result.fileName}`); } catch (error) { setProofUploadMessage(error instanceof Error ? error.message : "凭证上传失败"); } finally { setProofUploadBusy(false); e.target.value = ""; } }} /><label className="form-field"><span>或选择已有凭证</span><select value={proofAssetId && !proofFileName ? proofAssetId : ""} onChange={(e) => { setProofAssetId(e.target.value); setProofFileName(""); }}><option value="">选择已有凭证</option>{data.media.filter((asset) => ["photo", "document", "animation"].includes(String(asset.media_type))).map((asset) => <option key={String(asset.id)} value={String(asset.id)}>{(String(asset.file_name ?? "").trim() || "未命名凭证").slice(0, 40)}</option>)}</select></label>{proofUploadMessage && <span className="form-message" role="status">{proofUploadMessage}</span>}</div></div>
+      <div className="proof-upload-control form-field"><span>付款凭证（可选）</span><div><input className="proof-file-input" aria-label="上传付款凭证" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={proofUploadBusy} onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; setProofUploadBusy(true); setProofUploadMessage(""); try { const result = await uploadPaymentProof(file); setProofAssetId(result.proofAssetId); setProofFileName(result.fileName); setUploadedProofs((current) => [{ id: result.proofAssetId, file_name: result.fileName, mime_type: result.mimeType, file_size: result.fileSize, created_at: new Date().toISOString() }, ...current.filter((proof) => proof.id !== result.proofAssetId)]); setProofUploadMessage(`已上传：${result.fileName}`); } catch (error) { setProofUploadMessage(error instanceof Error ? error.message : "凭证上传失败"); } finally { setProofUploadBusy(false); e.target.value = ""; } }} /><label className="form-field"><span>或选择已有凭证</span><select value={proofAssetId && !proofFileName ? proofAssetId : ""} onChange={(e) => { setProofAssetId(e.target.value); setProofFileName(""); }}><option value="">选择已有凭证</option>{uploadedProofs.map((proof) => <option key={proof.id} value={proof.id}>{(String(proof.file_name ?? "").trim() || "未命名凭证").slice(0, 40)}</option>)}</select></label>{proofUploadMessage && <span className="form-message" role="status">{proofUploadMessage}</span>}{proofListError && <span className="form-message" role="alert">{proofListError}</span>}</div></div>
       <button className="primary-button" onClick={() => void submitPayment()} disabled={busy || proofUploadBusy || !paymentOrderId || !paymentAmount}>提交付款</button>{paymentIdempotencyKey.current && <button className="secondary-button small" onClick={resetPaymentRequestKey} disabled={busy}>核对后重置付款重试键</button>}</div></section>
     <section className={`panel table-panel order-flow-panel order-flow-orders ${mobileSection === "orders" ? "mobile-order-active" : ""}`}><PanelTitle title="广告订单" kicker={`${data.orders.length} ORDERS`} />{data.orders.length ? <><div className="inline-form order-tools"><label className="form-field"><span>搜索订单号</span><input type="search" inputMode="search" value={orderQuery} onChange={(e) => setOrderQuery(e.target.value)} placeholder="输入订单号" /></label><label className="form-field"><span>按状态筛选</span><select value={orderStatusFilter} onChange={(e) => setOrderStatusFilter(e.target.value)}><option value="all">全部状态</option>{availableStatuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></label></div><div className="order-filter-summary">显示 {visibleOrders.length} / {data.orders.length} 笔订单</div>{visibleOrders.length ? <OrderTable orders={visibleOrders} onSelect={(order) => { setSelectedOrderId(order.id); void chooseTimeline(order.id); }} /> : <Empty title="没有符合条件的订单" text="请调整搜索词或状态筛选条件。" />}</> : <Empty title="暂无订单" text="完成客户、频道和套餐配置后，即可创建第一笔订单。" />}</section>
     <section className={`action-panel panel order-flow-panel order-flow-refund ${mobileSection === "refund" ? "mobile-order-active" : ""}`}><div><div className="panel-kicker">REFUND REQUEST</div><h2>申请退款</h2><p>仅能申请不超过已审核付款未退款余额的金额，提交后由 Finance 审核。</p></div><div className="form-grid"><label className="form-field"><span>已付款订单 *</span><select value={refundOrderId} onChange={(e) => setRefundOrderId(e.target.value)}><option value="">选择已付款订单</option>{data.orders.filter((o) => ["paid", "completed", "partially_refunded"].includes(o.status)).map((o) => <option key={o.id} value={o.id}>{o.order_no} · {o.currency}{o.network ? ` · ${o.network}` : ""}</option>)}</select></label><label className="form-field"><span>退款金额 *</span><input type="text" inputMode="decimal" value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} placeholder={`${data.orders.find((order) => order.id === refundOrderId)?.currency ?? "所选订单币种"}${data.orders.find((order) => order.id === refundOrderId)?.network ? ` · ${data.orders.find((order) => order.id === refundOrderId)?.network}` : ""}`} /></label><label className="form-field"><span>退款原因 *</span><input type="text" inputMode="text" value={refundReason} onChange={(e) => setRefundReason(e.target.value)} /></label><button className="primary-button" disabled={busy || !refundOrderId || !refundAmount || !refundReason.trim()} onClick={() => void submitRefund()}>提交退款申请</button>{refundIdempotencyKey.current && <button className="secondary-button small" onClick={resetRefundRequestKey} disabled={busy}>核对后重置退款重试键</button>}</div></section>

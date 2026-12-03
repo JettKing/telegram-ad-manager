@@ -797,6 +797,16 @@ app.get("/api/v1/orders/:orderId/timeline", requireAuth("order:read"), async (co
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
+app.get("/api/v1/payments/proofs", requireAuth("order:write"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("PAYMENT_PROOF_NOT_CONFIGURED", "生产付款凭证存储尚未配置", requestId(context)), 503);
+  try {
+    const query = env.DB.prepare("SELECT id, file_name, mime_type, file_size, created_at FROM payment_proof_uploads WHERE tenant_id = ? AND workspace_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT 200").bind(auth.tenantId, auth.workspaceId);
+    const proofs = query.all ? (await query.all<{ id: string; file_name: string; mime_type: string; file_size: number; created_at: string }>()).results : [];
+    return context.json(success({ proofs }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
 app.get("/api/v1/payments/proofs/:proofId", requireAuth("finance:read"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth"); const proofId = context.req.param("proofId");
   if (!env.DB || !auth || !productionContract(env) || !env.R2_BUCKET?.get) return context.json(failure("PAYMENT_PROOF_NOT_CONFIGURED", "生产付款凭证下载存储尚未配置", requestId(context)), 503);
