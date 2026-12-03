@@ -906,11 +906,11 @@ button { -webkit-appearance: none; appearance: none; }
 .form-field > input, .form-field > select, .form-field > textarea { width: 100%; }
 .form-grid > .form-field, .inline-form > .form-field { min-width: min(100%, 190px); }
 .panel.customer-form-panel { position: relative; display: block; padding: 16px; }
-.customer-form-heading { display: block; }
-.customer-form-heading > div:first-child { max-width: none; }
+.customer-form-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.customer-form-heading > div:first-child { max-width: none; flex: 1 1 auto; }
 .customer-form-title-row { display: flex; align-items: center; gap: 10px; }
 .customer-form-title-row h2 { margin-top: 6px; }
-.customer-form-actions { flex: 0 0 auto; justify-content: flex-start; }
+.customer-form-actions { flex: 0 0 auto; justify-content: flex-end; }
 .customer-form-panel p { margin-top: 5px; }
 .customer-form-grid { gap: 7px; margin-top: 12px; }
 .customer-form-grid .form-field { gap: 4px; }
@@ -980,8 +980,9 @@ button { -webkit-appearance: none; appearance: none; }
   .package-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .form-grid > .form-field, .inline-form > .form-field { flex-basis: 100%; }
   .panel.customer-form-panel { padding: 14px; }
+  .customer-form-heading { flex-direction: column; gap: 10px; }
   .customer-form-title-row { align-items: center; gap: 8px; }
-  .customer-form-actions { justify-content: flex-start; }
+  .customer-form-actions { align-self: flex-end; justify-content: flex-end; }
   .customer-form-grid { gap: 8px; margin-top: 11px; }
   .customer-form-grid input { min-height: var(--touch-target); padding-top: 10px; padding-bottom: 10px; }
   .customer-form-grid .primary-button, .customer-form-grid .secondary-button { min-height: var(--touch-target); }
