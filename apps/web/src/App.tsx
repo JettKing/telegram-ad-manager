@@ -284,8 +284,103 @@ function Audit() {
   </section>;
 }
 
-function MediaCenter({ assets, onRefresh }: { assets: MediaAsset[]; onRefresh: () => Promise<void> }) { const [filter, setFilter] = useState("all"); const [note, setNote] = useState<Record<string, string>>({}); const [replacement, setReplacement] = useState<Record<string, string>>({}); const [busy, setBusy] = useState<string | null>(null); const [message, setMessage] = useState(""); const [error, setError] = useState(""); const visible = assets.filter((asset) => filter === "all" || asset.media_type === filter || (filter === "group" && Boolean(asset.media_group_id))); const act = async (id: string, action: "approved" | "rejected" | "preview" | "replace") => { setBusy(`${action}:${id}`); setMessage(""); setError(""); try { if (action === "preview") await openMediaPreview(id); else if (action === "replace") { const source = replacement[id]; if (!source) throw new Error("请先选择替换素材"); await replaceMediaAsset(id, source); setMessage("素材已替换，并重新进入待审核状态"); await onRefresh(); } else { await reviewMediaAsset(id, action, note[id]); setMessage(action === "approved" ? "素材已审核通过" : "素材已驳回"); await onRefresh(); } } catch (reason) { setError(reason instanceof Error ? reason.message : "素材操作失败"); } finally { setBusy(null); } }; return <section id="media-pending" className="panel table-panel"><PanelTitle className="media-panel-heading" title="素材中心" kicker={`${assets.length} MEDIA ASSETS`} action={<label className="form-field media-filter"><span>素材类型</span><select aria-label="筛选素材类型" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">全部类型</option><option value="photo">图片</option><option value="video">视频</option><option value="document">文件</option><option value="group">媒体组</option></select></label>} />{message && <div className="form-message" role="status">{message}</div>}{error && <div className="error-banner" role="alert">{error}</div>}{visible.length ? <div className="record-list">{visible.map((asset) => { const status = asset.review_status || "pending"; const alternatives = assets.filter((candidate) => candidate.id !== asset.id && candidate.media_type === asset.media_type); return <div className="record-row media-record" key={asset.id}><div className="media-record-main"><strong>{asset.file_name || `${asset.media_type} · ${asset.id.slice(0, 8)}`}</strong><span>{asset.media_type} · {asset.file_size ? `${Math.round(asset.file_size / 1024)} KB` : "大小未知"}{asset.media_group_id ? " · 媒体组" : ""}</span><span>审核状态：<b className={`status-inline ${status}`}>{status === "approved" ? "已通过" : status === "rejected" ? "已驳回" : "待审核"}</b>{asset.review_note ? ` · ${asset.review_note}` : ""}</span></div><div className="media-actions"><button className="secondary-button small" disabled={busy !== null} onClick={() => void act(asset.id, "preview")}>{busy === `preview:${asset.id}` ? "打开中…" : "预览"}</button>{status !== "approved" && <button className="primary-button small" disabled={busy !== null} onClick={() => void act(asset.id, "approved")}>{busy === `approved:${asset.id}` ? "审核中…" : "通过"}</button>}<button className="secondary-button small" disabled={busy !== null} onClick={() => void act(asset.id, "rejected")}>驳回</button>{alternatives.length > 0 && <><select aria-label="选择替换素材" value={replacement[asset.id] || ""} onChange={(e) => setReplacement({ ...replacement, [asset.id]: e.target.value })}><option value="">选择替换素材</option>{alternatives.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.file_name || candidate.id.slice(0, 8)}</option>)}</select><button className="secondary-button small" disabled={busy !== null || !replacement[asset.id]} onClick={() => void act(asset.id, "replace")}>替换</button></>}</div>{status !== "approved" && <label className="form-field review-note-field"><span>驳回原因（驳回必填）</span><input className="review-note" aria-label={`素材 ${asset.id} 驳回原因`} value={note[asset.id] || ""} onChange={(e) => setNote({ ...note, [asset.id]: e.target.value })} placeholder="填写驳回原因" /></label>}</div>; })}</div> : <Empty title="暂无素材" text="Webhook 尚未收集到图片、视频、文件或媒体组；向 Bot 发送媒体后会出现在这里。" />}</section>; }
+function MediaCenter({ assets, onRefresh }: { assets: MediaAsset[]; onRefresh: () => Promise<void> }) {
+  const [tab, setTab] = useState<"pending" | "all">("pending");
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<MediaAsset | null>(null);
+  const [note, setNote] = useState("");
+  const [replacement, setReplacement] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
 
+  const statusLabel = (status: string) => status === "approved" ? "已通过" : status === "rejected" ? "已驳回" : "待审核";
+  const typeLabel = (type: string) => type === "photo" ? "图片" : type === "video" ? "视频" : type === "document" ? "文件" : type;
+  const pendingAssets = assets.filter((asset) => (asset.review_status || "pending") !== "approved");
+  const visible = assets.filter((asset) => {
+    const status = asset.review_status || "pending";
+    const matchesTab = tab === "all" || status !== "approved";
+    const haystack = `${asset.file_name || ""} ${asset.media_type} ${asset.caption || ""}`.toLowerCase();
+    return matchesTab && (!query.trim() || haystack.includes(query.trim().toLowerCase()));
+  });
+  const alternatives = selected ? assets.filter((candidate) => candidate.id !== selected.id && candidate.media_type === selected.media_type) : [];
+
+  const openDetails = (asset: MediaAsset) => {
+    setSelected(asset);
+    setNote("");
+    setReplacement("");
+    setError("");
+  };
+  const closeDetails = (force = false) => {
+    if (busy && !force) return;
+    setSelected(null);
+    setNote("");
+    setReplacement("");
+  };
+  const act = async (action: "approved" | "rejected" | "preview" | "replace") => {
+    if (!selected) return;
+    if (action === "rejected" && !note.trim()) { setError("请先填写驳回原因"); return; }
+    if (action === "replace" && !replacement) { setError("请先选择替换素材"); return; }
+    setBusy(action); setMessage(""); setError("");
+    try {
+      if (action === "preview") await openMediaPreview(selected.id);
+      else if (action === "replace") {
+        await replaceMediaAsset(selected.id, replacement);
+        setMessage("素材已替换，并重新进入待审核状态");
+        closeDetails(true);
+        await onRefresh();
+      } else {
+        await reviewMediaAsset(selected.id, action, note.trim() || undefined);
+        setMessage(action === "approved" ? "素材已审核通过" : "素材已驳回");
+        closeDetails(true);
+        await onRefresh();
+      }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "素材操作失败"); }
+    finally { setBusy(null); }
+  };
+  const formatMeta = (asset: MediaAsset) => [typeLabel(asset.media_type), asset.file_size ? `${Math.max(1, Math.round(asset.file_size / 1024))} KB` : "大小未知", asset.media_group_id ? "媒体组" : "单个素材"].join(" · ");
+  const formatTime = (value: string) => { const date = new Date(value); return Number.isNaN(date.getTime()) ? "时间未知" : date.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
+
+  return <>
+    <section id="media-pending" className="panel table-panel media-inbox">
+      <div className="media-inbox-heading">
+        <div><div className="panel-kicker">MEDIA INBOX</div><h2>素材中心</h2><p>先处理待审核素材，点击卡片查看详情。</p></div>
+        <div className="media-inbox-count"><strong>{pendingAssets.length}</strong><span>待处理</span></div>
+      </div>
+      <div className="media-inbox-toolbar">
+        <div className="media-inbox-tabs" role="tablist" aria-label="素材范围">
+          <button type="button" className={tab === "pending" ? "active" : ""} onClick={() => setTab("pending")}>待处理 <b>{pendingAssets.length}</b></button>
+          <button type="button" className={tab === "all" ? "active" : ""} onClick={() => setTab("all")}>全部素材 <b>{assets.length}</b></button>
+        </div>
+        <label className="media-search"><span>搜索</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索文件名" aria-label="搜索素材文件名" /></label>
+      </div>
+      {message && <div className="form-message" role="status">{message}</div>}
+      {error && !selected && <div className="error-banner" role="alert">{error}</div>}
+      {visible.length ? <div className="media-inbox-list">{visible.map((asset) => {
+        const status = asset.review_status || "pending";
+        return <button type="button" className="media-inbox-card" key={asset.id} onClick={() => openDetails(asset)}>
+          <span className={`media-inbox-icon ${asset.media_type}`} aria-hidden="true"><FileImage size={19} /></span>
+          <span className="media-inbox-card-copy"><strong>{asset.file_name || `${typeLabel(asset.media_type)}素材`}</strong><span>{formatMeta(asset)}</span><small>{formatTime(asset.created_at)}</small></span>
+          <span className={`media-inbox-status ${status}`}><i />{statusLabel(status)}<ChevronRight size={16} /></span>
+        </button>;
+      })}</div> : <Empty title={tab === "pending" ? "没有待处理素材" : "暂无素材"} text={query ? "换一个文件名试试。" : "Webhook 收集到的图片、视频、文件和媒体组会出现在这里。"} />}
+    </section>
+    {selected && <div className="media-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDetails(); }}>
+      <aside className="media-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="media-detail-title">
+        <header className="media-detail-header"><div><div className="panel-kicker">MEDIA DETAIL</div><h2 id="media-detail-title">素材详情</h2></div><button type="button" className="icon-button" onClick={() => closeDetails()} aria-label="关闭素材详情"><X size={18} /></button></header>
+        <div className="media-detail-body">
+          <div className="media-detail-preview"><FileImage size={30} /><span>{typeLabel(selected.media_type)}预览</span><button type="button" className="secondary-button small" onClick={() => void act("preview")} disabled={busy !== null}>{busy === "preview" ? "打开中…" : "打开预览"}</button></div>
+          <div className="media-detail-file"><strong>{selected.file_name || `${typeLabel(selected.media_type)}素材`}</strong><span>{formatMeta(selected)}</span><small>上传于 {formatTime(selected.created_at)}</small>{selected.caption && <p>{selected.caption}</p>}</div>
+          <div className="media-detail-status"><span>审核状态</span><b className={`status-inline ${selected.review_status || "pending"}`}>{statusLabel(selected.review_status || "pending")}</b>{selected.review_note && <p>上次备注：{selected.review_note}</p>}</div>
+          {(selected.review_status || "pending") !== "approved" && <label className="form-field media-reject-field"><span>驳回原因</span><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="说明需要修改的地方" rows={4} /></label>}
+          {alternatives.length > 0 && <div className="media-replace-section"><label className="form-field"><span>替换为其他素材</span><select value={replacement} onChange={(event) => setReplacement(event.target.value)}><option value="">暂不替换</option>{alternatives.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.file_name || `${typeLabel(candidate.media_type)}素材`}</option>)}</select></label><button type="button" className="secondary-button" onClick={() => void act("replace")} disabled={busy !== null || !replacement}>{busy === "replace" ? "替换中…" : "确认替换"}</button></div>}
+          {error && <div className="error-banner" role="alert">{error}</div>}
+        </div>
+        <footer className="media-detail-actions"><button type="button" className="secondary-button" onClick={() => closeDetails()} disabled={busy !== null}>关闭</button>{(selected.review_status || "pending") !== "approved" && <button type="button" className="primary-button" onClick={() => void act("approved")} disabled={busy !== null}>{busy === "approved" ? "处理中…" : "通过素材"}</button>}{(selected.review_status || "pending") !== "approved" && <button type="button" className="danger-button" onClick={() => void act("rejected")} disabled={busy !== null}>{busy === "rejected" ? "处理中…" : "驳回素材"}</button>}</footer>
+      </aside>
+    </div>}
+  </>;
+}
 
 function Channels({ channels, onRefresh }: { channels: Channel[]; onRefresh: () => Promise<void> }) {
   const [chatId, setChatId] = useState("");
