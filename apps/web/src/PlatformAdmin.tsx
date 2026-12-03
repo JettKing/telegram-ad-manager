@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Activity, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban, LayoutDashboard, ReceiptText, UsersRound, FileClock, Database, LockKeyhole, AlertTriangle } from "lucide-react";
-import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, getPlatformAdminSubscriptions, getPlatformAdminMediaCleanupCandidates, getPlatformAdminMediaCleanupGovernance, getPlatformAdminMediaCleanupSummary, managePlatformAdminSubscription, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, setPlatformAdminUserStatus } from "./lib/api";
+import { Activity, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban, LayoutDashboard, ReceiptText, UsersRound, FileClock } from "lucide-react";
+import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, getPlatformAdminSubscriptions, managePlatformAdminSubscription, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, setPlatformAdminUserStatus } from "./lib/api";
 import { useConfirmDialog } from "./ConfirmDialog";
 import { getTelegramWebApp } from "./telegram";
-import type { MediaCleanupCandidate, MediaCleanupGovernance, MediaCleanupSummary, PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest, PlatformSaasSubscription, PlatformSubscriptionAction } from "./lib/api";
+import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest, PlatformSaasSubscription, PlatformSubscriptionAction } from "./lib/api";
 
-type Section = "overview" | "media" | "reviews" | "subscriptions" | "directory" | "audit";
+type Section = "overview" | "reviews" | "subscriptions" | "directory" | "audit";
 const SECTIONS: Array<{ id: Section; label: string; icon: typeof Users }> = [
   { id: "overview", label: "概览", icon: LayoutDashboard },
-  { id: "media", label: "素材治理", icon: Database },
   { id: "reviews", label: "审核", icon: ReceiptText },
   { id: "subscriptions", label: "订阅", icon: CalendarPlus },
   { id: "directory", label: "用户", icon: UsersRound },
@@ -25,9 +24,6 @@ export default function PlatformAdmin() {
   const [checkoutFilter, setCheckoutFilter] = useState<"pending" | "all">("pending");
   const [checkoutNotes, setCheckoutNotes] = useState<Record<string, string>>({});
   const [subscriptions, setSubscriptions] = useState<PlatformSaasSubscription[]>([]);
-  const [mediaGovernance, setMediaGovernance] = useState<MediaCleanupGovernance | null>(null);
-  const [mediaSummary, setMediaSummary] = useState<MediaCleanupSummary | null>(null);
-  const [mediaCandidates, setMediaCandidates] = useState<MediaCleanupCandidate[]>([]);
   const [subscriptionFilter, setSubscriptionFilter] = useState<"current" | "all">("current");
   const [activeSection, setActiveSection] = useState<Section>("overview");
   const [subscriptionNotes, setSubscriptionNotes] = useState<Record<string, string>>({});
@@ -70,16 +66,13 @@ export default function PlatformAdmin() {
 
   async function loadData(userSearch = userQuery, workspaceSearch = workspaceQuery, checkoutStatus = checkoutFilter, subscriptionsStatus = subscriptionFilter) {
     setError("");
-    const [summary, audit, checkoutQueue, subscriptionQueue, governance, cleanupSummary, cleanupCandidates] = await Promise.all([
-      getPlatformAdminOverview(), getPlatformAdminAudit(100), getPlatformAdminCheckoutRequests(checkoutStatus, 100), getPlatformAdminSubscriptions(subscriptionsStatus, 200), getPlatformAdminMediaCleanupGovernance(), getPlatformAdminMediaCleanupSummary(), getPlatformAdminMediaCleanupCandidates(20),
+    const [summary, audit, checkoutQueue, subscriptionQueue] = await Promise.all([
+      getPlatformAdminOverview(), getPlatformAdminAudit(100), getPlatformAdminCheckoutRequests(checkoutStatus, 100), getPlatformAdminSubscriptions(subscriptionsStatus, 200),
     ]);
     setOverview(summary);
     setEvents(audit.events);
     setCheckoutRequests(checkoutQueue.requests);
     setSubscriptions(subscriptionQueue.subscriptions);
-    setMediaGovernance(governance);
-    setMediaSummary(cleanupSummary);
-    setMediaCandidates(cleanupCandidates.candidates);
     await Promise.all([loadUsers(userSearch), loadWorkspaces(workspaceSearch)]);
   }
 
@@ -240,19 +233,6 @@ export default function PlatformAdmin() {
       <section id="platform-panel-overview" aria-labelledby="platform-tab-overview" role="tabpanel" tabIndex={0} className={`platform-metrics platform-mobile-section ${activeSection === "overview" ? "is-mobile-active" : ""}`} data-mobile-section="overview">
         {overview ? <><Metric icon={Users} label="注册用户" value={overview.totalUsers} hint={`${overview.activeUsers} 个可用账户`} /><Metric icon={Building2} label="租户" value={overview.totalTenants} hint="全部 tenant" /><Metric icon={Layers3} label="工作空间" value={overview.totalWorkspaces} hint={`${overview.activeWorkspaces} 个活跃`} /><Metric icon={Activity} label="有效订阅" value={overview.activeSubscriptionsByPlan.reduce((sum, item) => sum + item.count, 0)} hint={overview.activeSubscriptionsByPlan.map((item) => `${item.planCode.toUpperCase()} ${item.count}`).join(" · ") || "暂无有效订阅"} /></> : <Empty text="总览数据暂不可用，请刷新重试。" />}
       </section>
-      <section id="platform-panel-media" aria-labelledby="platform-tab-media" role="tabpanel" tabIndex={0} className={`panel platform-panel platform-media-governance platform-mobile-section ${activeSection === "media" ? "is-mobile-active" : ""}`} data-mobile-section="media">
-        <PanelHeading icon={Database} title="素材治理" detail="4B 历史数据 · 只读报告" />
-        <div className="platform-governance-grid">
-          <GovernanceMetric icon={AlertTriangle} label="孤立广告创意" value={mediaGovernance?.orphanCreatives ?? 0} hint="无素材、无订单、无审计引用" />
-          <GovernanceMetric icon={Layers3} label="空媒体组" value={mediaGovernance?.orphanCompletedMediaGroups ?? 0} hint="已完成但没有媒体项" />
-          <GovernanceMetric icon={LockKeyhole} label="待清理候选" value={mediaSummary?.candidateCount ?? 0} hint={mediaSummary ? `模式：${mediaSummary.mode}` : "数据加载中"} />
-        </div>
-        <div className="platform-governance-notice" role="note"><LockKeyhole size={15} /><span>当前仅展示和核查，不提供历史记录删除。R2 孤儿对象暂不扫描：生产 bucket 用于付款凭证，且当前 binding 不支持安全枚举。</span></div>
-        <div className="platform-media-columns">
-          <div><div className="platform-subheading"><strong>清理运行概况</strong><span>最近 {mediaSummary?.recentRuns.length ?? 0} 次</span></div>{mediaSummary?.recentRuns.length ? <div className="platform-list">{mediaSummary.recentRuns.slice(0, 5).map((run) => <div className="platform-row" key={run.id}><div className="platform-row-copy"><strong>{run.status} · 扫描 {run.scanned}</strong><small>标记 {run.marked} · 跳过 {run.skipped} · 失败 {run.failed}</small></div><small>{formatDate(run.startedAt)}</small></div>)}</div> : <Empty text="暂无清理运行记录。" />}</div>
-          <div><div className="platform-subheading"><strong>候选素材</strong><span>展示前 20 条</span></div>{mediaCandidates.length ? <div className="platform-list">{mediaCandidates.map((candidate) => <div className="platform-row" key={candidate.id}><div className="platform-row-copy"><strong>{candidate.reviewStatus} · {candidate.id}</strong><small>{candidate.cleanupReason ?? "已进入冷静期队列"}{candidate.cleanupError ? ` · ${candidate.cleanupError}` : ""}</small></div><span className={`platform-status ${candidate.cleanupError ? "rejected" : "pending"}`}>{candidate.hasR2Object ? "含 R2 对象" : "仅 D1"}</span></div>)}</div> : <Empty text="暂无素材清理候选。" />}</div>
-        </div>
-      </section>
       <section id="platform-panel-reviews" aria-labelledby="platform-tab-reviews" role="tabpanel" tabIndex={0} className={`panel platform-panel platform-checkout-panel platform-mobile-section ${activeSection === "reviews" ? "is-mobile-active" : ""}`} data-mobile-section="reviews" aria-busy={busyCheckout !== null}>
         <PanelHeading icon={CreditCard} title="订阅付款申请审核" detail={`当前结果 ${checkoutRequests.length} 条（最多 100 条，非全量）`} />
         <div className="platform-checkout-toolbar"><label>申请状态<select aria-label="筛选订阅申请状态" value={checkoutFilter} onChange={(event) => { const status = event.target.value as "pending" | "all"; setCheckoutFilter(status); void loadData(userQuery, workspaceQuery, status).catch((reason) => setError(reason instanceof Error ? reason.message : "申请队列加载失败")); }}><option value="pending">待审核</option><option value="all">全部申请</option></select></label><span>仅通过系统外核账后批准</span></div>
@@ -314,9 +294,6 @@ function PanelHeading({ icon: Icon, title, detail }: { icon: typeof Users; title
 }
 function Metric({ icon: Icon, label, value, hint }: { icon: typeof Users; label: string; value: number; hint: string }) {
   return <article className="platform-metric"><Icon size={18} /><span>{label}</span><strong>{value.toLocaleString()}</strong><small>{hint}</small></article>;
-}
-function GovernanceMetric({ icon: Icon, label, value, hint }: { icon: typeof Users; label: string; value: number; hint: string }) {
-  return <article className="platform-governance-metric"><Icon size={16} /><span>{label}</span><strong>{value.toLocaleString()}</strong><small>{hint}</small></article>;
 }
 function Empty({ text }: { text: string }) { return <div className="platform-empty">{text}</div>; }
 function formatDate(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN"); }
