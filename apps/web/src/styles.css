@@ -1628,7 +1628,7 @@ input, select, textarea { border-color: rgba(31,48,75,.14); background-color: rg
 .media-detail-status b { font-size: 12px; }
 .media-detail-status p { color: var(--red); line-height: 1.5; }
 .media-reject-field { margin-top: 18px; }
-.media-reject-field textarea { width: 100%; resize: vertical; }
+.media-reject-field textarea { width: 100%; min-height: 74px; max-height: 120px; padding: 9px 10px; resize: vertical; line-height: 1.5; }
 .media-replace-section { display: flex; align-items: flex-end; gap: 8px; margin-top: 18px; }
 .media-replace-section .form-field { min-width: 0; flex: 1; }
 .media-detail-actions { display: flex; gap: 8px; padding: 15px 22px max(15px, env(safe-area-inset-bottom, 15px)); border-top: 1px solid var(--line); }
@@ -1656,6 +1656,12 @@ input, select, textarea { border-color: rgba(31,48,75,.14); background-color: rg
 .media-detail-preview img, .media-detail-preview video { display: block; width: 100%; max-height: 330px; border-radius: 10px; object-fit: contain; background: #eef3fb; }
 .media-detail-preview iframe { display: block; width: 100%; height: 330px; border: 0; border-radius: 10px; background: #fff; }
 .media-detail-preview .secondary-button { text-decoration: none; }
+
+@media (max-width: 560px) {
+  /* iOS Safari zooms inputs below 16px; keep the page scale stable while typing. */
+  .media-reject-field textarea { min-height: 72px; max-height: 112px; font-size: 16px; line-height: 1.4; }
+}
+
 @media (max-width: 560px) {
   .media-detail-preview img, .media-detail-preview video { max-height: 270px; }
   .media-detail-preview iframe { height: 270px; }
