@@ -1667,3 +1667,15 @@ input, select, textarea { border-color: rgba(31,48,75,.14); background-color: rg
   .media-detail-preview iframe { height: 270px; }
 }
 .media-detail-body { scroll-padding-bottom: 180px; }
+
+/* Keep specialized controls at iOS's no-zoom threshold on small screens. */
+@media (max-width: 560px) {
+  .workspace-select,
+  .platform-search input,
+  .media-search input,
+  .subscription-period-select select,
+  .platform-checkout-toolbar select,
+  .subscription-proof-upload input[type="file"] {
+    font-size: 16px;
+  }
+}
