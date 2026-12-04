@@ -862,8 +862,9 @@ function CustomerTable({ customers, busy, onEdit, onToggleStatus }: { customers:
     <div className="customer-card-list" role="list" aria-label="客户简要信息">
       {customers.map((customer) => <details className="customer-card" role="listitem" key={customer.id}>
         <summary className="customer-card-summary">
-          <span className="customer-card-summary-main"><strong>{customer.name}</strong><StatusBadge status={customer.status} /></span>
+          <span className="customer-card-summary-main"><strong>{customer.name}</strong></span>
           <span className="customer-card-summary-spend"><span>累计消费 </span>{money(customer.total_spend_minor)}</span>
+          <span className="customer-card-summary-status"><StatusBadge status={customer.status} /></span>
           <ChevronRight className="customer-card-chevron" size={15} aria-hidden="true" />
         </summary>
         <div className="customer-card-details">
