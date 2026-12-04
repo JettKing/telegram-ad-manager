@@ -1,6 +1,6 @@
 export type TelegramWebApp = {
   initData: string;
-  initDataUnsafe?: { user?: { id: number; first_name?: string; last_name?: string; username?: string } };
+  initDataUnsafe?: { user?: { id: number; first_name?: string; last_name?: string; username?: string; photo_url?: string } };
   viewportHeight?: number;
   viewportStableHeight?: number;
   safeAreaInset?: { top?: number; right?: number; bottom?: number; left?: number };
@@ -21,6 +21,17 @@ declare global {
 export function getTelegramWebApp(): TelegramWebApp | undefined {
   if (typeof window === "undefined") return undefined;
   return window.Telegram?.WebApp;
+}
+
+export function getTelegramProfilePhotoUrl(telegramUserId: string): string | undefined {
+  const user = getTelegramWebApp()?.initDataUnsafe?.user;
+  if (!user || String(user.id) !== telegramUserId || !user.photo_url) return undefined;
+  try {
+    const url = new URL(user.photo_url);
+    return url.protocol === "https:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function initializeTelegramWebApp(): { available: boolean; initData: string } {

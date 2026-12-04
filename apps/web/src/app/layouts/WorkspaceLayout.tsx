@@ -6,6 +6,7 @@ import { moreNavigationGroups, navigationItemForPage, workspaceNavigation } from
 import type { WorkspacePage } from "../navigation";
 import { canViewWorkspacePage, visiblePrimaryMobilePages } from "../navigation/permissions";
 import Sheet from "../../shared/ui/Sheet";
+import UserAvatar from "../../shared/ui/UserAvatar";
 import "./layouts.css";
 
 export type WorkspaceLayoutProps = {
@@ -109,16 +110,17 @@ export default function WorkspaceLayout({
       </nav>
       <div className="workspace-layout-footer">
         {canAccessPlatformAdmin && <button type="button" className="workspace-layout-platform-link" onClick={() => window.location.assign("/platform-admin")}><ShieldCheck size={16} aria-hidden="true" /><span>平台管理</span><span className="workspace-layout-external">↗</span></button>}
-        <div className="workspace-layout-user"><span className="workspace-layout-user-avatar" aria-hidden="true">{auth.user.displayName.slice(0, 1)}</span><span><strong>{auth.user.displayName}</strong><small>当前工作空间成员</small></span></div>
+        <div className="workspace-layout-user"><UserAvatar className="workspace-layout-user-avatar" displayName={auth.user.displayName} telegramUserId={auth.user.telegramUserId} /><span><strong>{auth.user.displayName}</strong><small>当前工作空间成员</small></span></div>
       </div>
     </aside>
 
     <div className="workspace-layout-main">
       <header className="workspace-layout-topbar">
+        <UserAvatar className="workspace-layout-user-avatar workspace-layout-mobile-avatar" displayName={auth.user.displayName} telegramUserId={auth.user.telegramUserId} />
         <div className="workspace-layout-breadcrumb"><span>{unknownRoute ? "工作空间" : workspaceNavigation.find((group) => group.items.some((item) => item.id === page))?.label}</span><ChevronRight size={14} aria-hidden="true" /><strong>{unknownRoute ? "页面未找到" : pageLabel}</strong></div>
         <div className="workspace-layout-topbar-actions">
           <div className="workspace-layout-connection" aria-label={connectionLabel} title={connectionLabel}><span className={`workspace-layout-connection-dot${connectionReady ? " is-ready" : ""}`} aria-hidden="true" />{connectionLabel}</div>
-          <span className="workspace-layout-user-avatar workspace-layout-top-avatar" aria-label={`当前用户：${auth.user.displayName}`}>{auth.user.displayName.slice(0, 1)}</span>
+          <UserAvatar className="workspace-layout-user-avatar workspace-layout-top-avatar" displayName={auth.user.displayName} telegramUserId={auth.user.telegramUserId} />
         </div>
       </header>
       <div className="workspace-layout-mobile-context">
