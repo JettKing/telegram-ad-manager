@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Activity, Bell, CalendarDays, ChevronRight, CircleDollarSign, ClipboardList, FileImage, LayoutDashboard, Menu, Megaphone, PackageOpen, Radio, RefreshCw, Send, ShieldCheck, Users, X } from "lucide-react";
 import type { HealthPayload } from "@tg-ad-manager/contracts";
-import { ApiError, authenticate, bindChannel, recheckChannel, unbindChannel, cancelPublishTask, createCustomer, updateCustomer, setCustomerStatus, createOrder, createPackage, updatePackage, setPackageEnabled, createPayment, createSchedule, getChannels, getCustomers, getHealth, getReadiness, getMedia, getOperationsSummary, getExpirationFailures, configureTelegramAlerts, downloadPaymentProof, getOrders, getPackages, getPendingPayments, getPendingRefunds, uploadPaymentProof, getPublishTasks, getReconciliation, getOrderTimeline, getSchedules, retryPublishTask, replaceMediaAsset, reviewMediaAsset, retryExpirationFailure, acknowledgeExpirationFailure, reviewPayment, reviewRefund, disburseRefund, submitOrder, createRefund, transitionOrder, getWorkspaceMembers, updateWorkspaceMember, getAuditLogs, getWorkspaces, selectWorkspace, getPlatformAdminEntryAccess, fetchMediaPreview } from "./lib/api";
+import { ApiError, authenticate, bindChannel, recheckChannel, unbindChannel, cancelPublishTask, createCustomer, updateCustomer, setCustomerStatus, createOrder, createPackage, updatePackage, setPackageEnabled, createPayment, createSchedule, getChannels, getCustomers, getHealth, getReadiness, getMedia, getOperationsSummary, getExpirationFailures, getTelegramAlertConfiguration, configureTelegramAlerts, downloadPaymentProof, getOrders, getPackages, getPendingPayments, getPendingRefunds, uploadPaymentProof, getPublishTasks, getReconciliation, getOrderTimeline, getSchedules, retryPublishTask, replaceMediaAsset, reviewMediaAsset, retryExpirationFailure, acknowledgeExpirationFailure, reviewPayment, reviewRefund, disburseRefund, submitOrder, createRefund, transitionOrder, getWorkspaceMembers, updateWorkspaceMember, getAuditLogs, getWorkspaces, selectWorkspace, getPlatformAdminEntryAccess, fetchMediaPreview } from "./lib/api";
 import type { AuthData, Channel, Customer, MediaAsset, OperationsSummary, ExpirationFailure, Package, Order, Payment, PublishTask, Schedule, Refund, ReconciliationRow, TimelineEvent, WorkspaceMember, WorkspaceOption, AuditLog, HealthReadiness } from "./lib/api";
 import { ASSETS, assetScale, formatMoney, parseAtomicAmount } from "./lib/money";
 import PlatformAdmin from "./PlatformAdmin";
@@ -619,12 +619,69 @@ function Packages({ packages, loadState, loadError, onRefresh }: { packages: Pac
 }
 
 function AlertSettings() {
-  const [chatId, setChatId] = useState(""); const [busy, setBusy] = useState(false); const [message, setMessage] = useState(""); const [error, setError] = useState("");
-  const save = async () => { const value = chatId.trim(); if (!value) { setError("请输入 Telegram 群组、频道用户名或数字 Chat ID"); return; } setBusy(true); setMessage(""); setError(""); try { await configureTelegramAlerts(value); setMessage("Telegram 告警目标已保存。后续新告警会发送到该目标；系统不会在页面显示 Bot Token。"); } catch (e) { setError(e instanceof Error ? e.message : "告警配置失败，请确认当前账号是 owner/admin"); } finally { setBusy(false); } };
-  return <><section className="action-panel panel"><div><div className="panel-kicker">TELEGRAM OPERATIONS ALERTS</div><h2>配置 Telegram 告警</h2><p>填写接收运维告警的群组或频道 Chat ID。私有群通常是 -100 开头的数字；公开频道可填写 @username。</p></div><div className="form-grid alert-settings-form"><label className="form-field"><span>告警接收目标 *</span><input value={chatId} onChange={(e) => setChatId(e.target.value)} placeholder="例如 -1001234567890 或 @my_alerts" autoCapitalize="none" autoCorrect="off" /></label><button type="button" className="primary-button" onClick={() => void save()} disabled={busy || !chatId.trim()}>{busy ? "保存中…" : "保存告警目标"}</button></div>{message && <div className="form-message" role="status">{message}</div>}{error && <div className="error-banner" role="alert">{error}</div>}</section><section className="panel table-panel"><PanelTitle title="配置前检查" kicker="SAFE DELIVERY CHECKLIST" /><div className="runtime-list"><Runtime label="Bot 身份" value="@TGAdOpsBot" good /><Runtime label="Bot 权限" value="需允许发送消息" /><Runtime label="目标 Chat ID" value={chatId.trim() ? "已填写，待保存" : "未填写"} good={Boolean(chatId.trim())} /><Runtime label="Token 安全" value="不会暴露到前端" good /></div><p className="form-message">保存后系统会写入当前工作空间的 Telegram 通知渠道。请先把 Bot 加入目标群/频道并授予发送消息权限。</p></section></>;
+  const [chatId, setChatId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [loadState, setLoadState] = useState<"loading" | "loaded" | "error">("loading");
+  const [configuration, setConfiguration] = useState<Awaited<ReturnType<typeof getTelegramAlertConfiguration>> | null>(null);
+  const loadConfiguration = useCallback(async () => {
+    setLoadState("loading");
+    setLoadError("");
+    try {
+      setConfiguration(await getTelegramAlertConfiguration());
+      setLoadState("loaded");
+      return true;
+    } catch (reason) {
+      setLoadError(reason instanceof Error ? reason.message : "告警配置读取失败");
+      setLoadState("error");
+      return false;
+    }
+  }, []);
+  useEffect(() => { void loadConfiguration(); }, [loadConfiguration]);
+  const save = async () => {
+    const value = chatId.trim();
+    if (!value) { setError("请输入 Telegram 群组、频道用户名或数字 Chat ID"); return; }
+    setBusy(true); setMessage(""); setError("");
+    try {
+      const result = await configureTelegramAlerts(value);
+      if (!result.configured) throw new Error("服务端未确认告警目标已保存");
+      setChatId("");
+      setMessage("告警接收目标已保存。页面不会显示完整 Chat ID 或 Bot Token。");
+      if (!(await loadConfiguration())) setMessage("告警接收目标已保存，但无法重新读取当前配置状态；请稍后重试查看。");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "告警配置失败，请确认当前账号是 owner/admin");
+    } finally { setBusy(false); }
+  };
+  const savedState = loadState === "loading" ? "读取中…" : loadState === "error" ? "状态未知" : configuration?.configured ? `已配置 · ${configuration.destinations.length} 个活动目标` : "尚未配置";
+  return <>
+    <section className="action-panel panel">
+      <div><div className="panel-kicker">TELEGRAM OPERATIONS ALERTS</div><h2>配置 Telegram 告警</h2><p>输入一个接收运维告警的群组或频道 Chat ID。私有群通常是 -100 开头的数字；公开频道可填写 @username。保存会添加或重新启用此目标，不会自动移除其他已保存目标。</p></div>
+      <div className="form-grid alert-settings-form">
+        <label className="form-field"><span>告警接收目标 *</span><input value={chatId} onChange={(event) => setChatId(event.target.value)} placeholder="例如 -1001234567890 或 @my_alerts" autoCapitalize="none" autoCorrect="off" /></label>
+        <button type="button" className="primary-button" onClick={() => void save()} disabled={busy || loadState === "loading" || !chatId.trim()}>{busy ? "保存中…" : loadState === "loading" ? "正在读取配置…" : "保存告警目标"}</button>
+      </div>
+      {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
+      {error && <div className="error-banner" role="alert">{error}</div>}
+    </section>
+    <section className="panel table-panel">
+      <PanelTitle title="配置状态" kicker="SERVER-SAVED SETTINGS" />
+      {loadState === "loading" && <div className="form-message" role="status" aria-live="polite">正在读取当前工作空间的告警配置…</div>}
+      {loadState === "error" && <div className="error-banner" role="alert">无法读取当前工作空间的告警配置：{loadError} <button type="button" className="secondary-button small" onClick={() => void loadConfiguration()}>重试</button></div>}
+      <div className="runtime-list">
+        <Runtime label="服务端保存状态" value={savedState} good={loadState === "loaded" && Boolean(configuration?.configured)} />
+        {loadState === "loaded" && configuration?.destinations.map((destination, index) => <Runtime key={`${destination.maskedDestination}-${destination.updatedAt}-${index}`} label={`已保存目标 ${index + 1}（脱敏）`} value={`${destination.maskedDestination} · 更新于 ${new Date(destination.updatedAt).toLocaleString("zh-CN")}`} good />)}
+        {loadState === "loaded" && !configuration?.configured && <Runtime label="已保存目标" value="暂无" />}
+        <Runtime label="本地草稿" value={chatId.trim() ? "待保存" : "无待保存草稿"} good={!chatId.trim()} />
+        <Runtime label="Bot 身份" value="@TGAdOpsBot" good />
+        <Runtime label="Bot 权限" value="需允许发送消息" />
+        <Runtime label="Token 安全" value="不会暴露到前端" good />
+      </div>
+      <p className="form-message">此处仅列出当前工作空间独立保存的目标；接收目标仅显示脱敏值。平台级默认渠道（若存在）不在此列示。请先把 Bot 加入目标群/频道并授予发送消息权限。</p>
+    </section>
+  </>;
 }
-
-
 function Schedules({ schedules, loadState, loadError, data, onRefresh, focus, onNavigate }: { schedules: Schedule[]; loadState: SetupLoadStatus; loadError: string; data: DataState; onRefresh: () => Promise<void>; focus: WorkspaceFocus | null; onNavigate: (page: Page, focus?: WorkspaceFocus) => void }) {
   const [orderId, setOrderId] = useState(""); const [startAt, setStartAt] = useState(""); const [endAt, setEndAt] = useState(""); const [idempotencyKey, setIdempotencyKey] = useState(() => `schedule-request:${crypto.randomUUID()}`); const [message, setMessage] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [createdCount, setCreatedCount] = useState(0);
   const requestedScheduleOrderId = focus?.startsWith("schedule-create:") ? focus.slice("schedule-create:".length) : "";

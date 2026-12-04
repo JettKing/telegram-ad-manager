@@ -76,6 +76,13 @@ function runtimeEnv(bindings: ApiBindings | undefined): ApiBindings {
   return { ...fallback, ...current, DATABASE_URL: current.DATABASE_URL ?? (current.DB ? "d1-binding" : fallback.DATABASE_URL) };
 }
 
+function maskNotificationDestination(value: string): string {
+  const username = value.startsWith("@");
+  const destination = username ? value.slice(1) : value;
+  if (destination.length <= 4) return username ? `@${destination.slice(0, 1)}•••` : `${destination.slice(0, 1)}•••`;
+  return username ? `@${destination.slice(0, 2)}•••${destination.slice(-2)}` : `${destination.slice(0, 4)}…${destination.slice(-4)}`;
+}
+
 function productionContract(env: ApiBindings): boolean { return isProductionSchemaContract(env.D1_SCHEMA_CONTRACT); }
 function provisionIdentity(db: D1Like, user: Parameters<typeof provisionTelegramIdentity>[1], env: ApiBindings) { return productionContract(env) ? provisionProductionTelegramIdentity(db, user) : provisionTelegramIdentity(db, user); }
 function issueSession(db: D1Like, identity: Awaited<ReturnType<typeof provisionTelegramIdentity>>, secret: string, ttl: number, env: ApiBindings) { return productionContract(env) ? issueProductionPlatformSession(db, identity, secret, ttl) : issuePlatformSession(db, identity, secret, ttl); }
@@ -1094,6 +1101,15 @@ app.post("/api/v1/expiration-failures/:failureId/acknowledge", requireAuth("publ
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("OPERATIONS_NOT_CONFIGURED", "生产运维数据上下文尚未配置", requestId(context)), 503);
   try { const raw = await context.req.json<{ note?: string }>(); const note = typeof raw?.note === "string" && raw.note.trim() ? raw.note.trim().slice(0, 500) : "已人工确认处理"; await new ProductionPublishRepository(env.DB).acknowledgeExpirationFailure({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, context.req.param("failureId"), auth.userId, note, new Date().toISOString()); return context.json(success({ acknowledged: true, status: "acknowledged" }, requestId(context))); }
   catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.get("/api/v1/operations/notification-channels/telegram", requireAuth("settings:write"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("OPERATIONS_NOT_CONFIGURED", "生产运维数据上下文尚未配置", requestId(context)), 503);
+  try {
+    const destinations = await new ProductionOperationsRepository(env.DB).listActiveTelegramNotificationDestinations({ tenantId: auth.tenantId, workspaceId: auth.workspaceId });
+    return context.json(success({ configured: destinations.length > 0, channelType: "telegram", destinations: destinations.map((item) => ({ maskedDestination: maskNotificationDestination(item.destinationRef), updatedAt: item.updatedAt })) }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
 });
 
 app.post("/api/v1/operations/notification-channels/telegram", requireAuth("settings:write"), async (context) => {

@@ -24,6 +24,7 @@ export type TimelineEvent = { createdAt: string; type: string; objectId?: string
 export type ExpirationFailure = { id: string; orderId: string; orderNo?: string; taskId: string; channelId: string; telegramChatId: string; status: string; attempts: number; nextAttemptAt?: string; lastError?: string; firstFailedAt?: string; lastAttemptAt?: string; resolvedAt?: string; resolutionNote?: string };
 export type MediaAsset = { id: string; media_type: string; file_id?: string; file_name?: string; mime_type?: string; file_size?: number; width?: number; height?: number; duration_seconds?: number; caption?: string; media_group_id?: string; review_status?: string; review_note?: string; reviewed_at?: string; created_at: string };
 export type OperationsSummary = { taskCounts: Record<string, number>; staleProcessing: number; openAlerts: number; latestCron?: { status: string; checkedAt: string; details: Record<string, unknown> } };
+export type TelegramAlertConfiguration = { configured: boolean; channelType: "telegram"; destinations: Array<{ maskedDestination: string; updatedAt: string }> };
 export type WorkspaceMember = { userId: string; telegramUserId: string; username?: string; displayName: string; role: string; status: string; joinedAt: string; lastSeenAt?: string };
 export type WorkspaceOption = { tenantId: string; tenantName: string; workspaceId: string; workspaceName: string; role: string };
 export type AuditLog = { id: string; actorUserId?: string; actorDisplayName?: string; action: string; entityType: string; entityId: string; beforeSummary?: string; afterSummary?: string; source: string; result: string; createdAt: string };
@@ -161,6 +162,7 @@ export const getOperationsSummary = () => request<OperationsSummary>("/api/v1/op
 export const getExpirationFailures = () => request<{ failures: ExpirationFailure[] }>("/api/v1/expiration-failures");
 export const retryExpirationFailure = (failureId: string) => request<{ retried: boolean; status: string }>(`/api/v1/expiration-failures/${failureId}/retry`, { method: "POST" });
 export const acknowledgeExpirationFailure = (failureId: string, note?: string) => request<{ acknowledged: boolean; status: string }>(`/api/v1/expiration-failures/${failureId}/acknowledge`, { method: "POST", body: JSON.stringify({ note }) });
+export const getTelegramAlertConfiguration = () => request<TelegramAlertConfiguration>("/api/v1/operations/notification-channels/telegram");
 export const configureTelegramAlerts = (chatId: string) => request<{ configured: boolean; channelType: string }>("/api/v1/operations/notification-channels/telegram", { method: "POST", body: JSON.stringify({ chatId }) });
 export const retryPublishTask = (taskId: string, confirmUncertain = false) => request<{ retried: boolean; status: string }>(`/api/v1/publish-tasks/${taskId}/retry`, { method: "POST", body: JSON.stringify({ confirmUncertain }) });
 export const cancelPublishTask = (taskId: string) => request<{ cancelled: boolean; status: string }>(`/api/v1/publish-tasks/${taskId}/cancel`, { method: "POST" });

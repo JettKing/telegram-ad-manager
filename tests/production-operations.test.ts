@@ -61,4 +61,24 @@ describe("production operations", () => {
     expect(queries.join("\n")).toContain("status = 'cancelled'");
     await expect(new ProductionOperationsRepository(mockDb("succeeded").db).cancelTask({ tenantId: "tenant-1", workspaceId: "workspace-1" }, "task-1", "user-1", "2026-11-27T00:00:00.000Z")).rejects.toMatchObject({ code: "PUBLISH_TASK_NOT_CANCELLABLE" });
   });
+
+  it("lists only active Telegram notification targets in the current workspace", async () => {
+    const queries: string[] = [];
+    const bindings: unknown[][] = [];
+    const db = {
+      prepare(query: string) {
+        queries.push(query);
+        const statement = {
+          bind(...values: unknown[]) { bindings.push(values); return statement; },
+          async all<T>() { return { results: [{ destination_ref: "@ops_team", updated_at: "2026-11-27T00:00:00.000Z" } as T] }; },
+        };
+        return statement;
+      },
+    } as never;
+    const destinations = await new ProductionOperationsRepository(db).listActiveTelegramNotificationDestinations({ tenantId: "tenant-1", workspaceId: "workspace-1" });
+    expect(destinations).toEqual([{ destinationRef: "@ops_team", updatedAt: "2026-11-27T00:00:00.000Z" }]);
+    expect(queries[0]).toContain("channel_type = 'telegram' AND status = 'active'");
+    expect(queries[0]).toContain("tenant_id = ? AND workspace_id = ?");
+    expect(bindings).toEqual([["tenant-1", "workspace-1"]]);
+  });
 });
