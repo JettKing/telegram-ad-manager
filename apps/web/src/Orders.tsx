@@ -1,15 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Activity } from "lucide-react";
+import { Activity, ChevronRight } from "lucide-react";
 import { createOrder, submitOrder, createPayment, uploadPaymentProof, getPaymentProofUploads, createRefund, transitionOrder, getOrderTimeline } from "./lib/api";
-import type { AuthData, Channel, Customer, MediaAsset, Package, Order, PaymentProofUpload, TimelineEvent } from "./lib/api";
+import type { AuthData, Channel, Customer, MediaAsset, Package, Order, PaymentProofUpload, PublishTask, Schedule, TimelineEvent } from "./lib/api";
 import { ASSETS, assetScale, formatMoney, parseAtomicAmount } from "./lib/money";
 import { useConfirmDialog } from "./ConfirmDialog";
 import StatusBadge, { statusLabel } from "./StatusBadge";
 
 type OrderMobileSection = "create" | "submit" | "payment" | "orders" | "refund" | "approval";
-type OrdersData = { channels: Channel[]; customers: Customer[]; packages: Package[]; orders: Order[]; media: MediaAsset[] };
+type OrderNextPage = "finance" | "schedules" | "publishes";
+type OrderNavigationFocus = `order:${string}` | `schedule-row:${string}` | `schedule-create:${string}` | `publish-task:${string}`;
+type OrderProgressNextStep = { title: string; description: string; actionLabel?: string; onClick?: () => void };
+type OrdersData = { channels: Channel[]; customers: Customer[]; packages: Package[]; orders: Order[]; media: MediaAsset[]; schedules: Schedule[]; tasks: PublishTask[] };
 const money = (minor: number, currency = "CNY", scale = 2, network?: string | null) => formatMoney(minor, currency, scale, network);
 const orderStatusOptions = ["draft", "pending_payment", "paid", "approved", "scheduled", "publishing", "published", "completed", "partially_refunded", "failed", "cancelled"] as const;
+const paymentStatusText: Record<string, string> = { unpaid: "未付款", pending_payment: "待财务审核", pending_review: "待财务审核", partially_paid: "部分已付", paid: "已结清", partially_refunded: "部分退款", refunded: "已退款" };
+function paymentStatusTone(status: string): "neutral" | "success" | "warning" { if (status === "paid") return "success"; if (["pending_payment", "pending_review", "partially_paid", "partially_refunded"].includes(status)) return "warning"; return "neutral"; }
 function OrderMobileTab({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) { return <button type="button" aria-pressed={active} className={`orders-mobile-tab ${active ? "active" : ""}`} onClick={onClick}><span>{label}</span></button>; }
 function PanelTitle({ title, kicker, action }: { title: string; kicker: string; action?: React.ReactNode }) { return <div className="panel-heading"><div><div className="panel-kicker">{kicker}</div><h2>{title}</h2></div>{action}</div>; }
 function orderContentSummary(order: Order): string {
@@ -39,7 +44,7 @@ function minorToInput(minor: number, scale: number): string {
   return fraction ? `${whole}.${fraction}` : whole.toString();
 }
 
-export default function Orders({ data, auth, onRefresh }: { data: OrdersData; auth: AuthData; onRefresh: () => Promise<void> }) {
+export default function Orders({ data, auth, onRefresh, focus, onNavigate }: { data: OrdersData; auth: AuthData; onRefresh: () => Promise<void>; focus: string | null; onNavigate: (page: OrderNextPage, focus?: OrderNavigationFocus) => void }) {
   const [mobileSection, setMobileSection] = useState<OrderMobileSection>("create");
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [customerId, setCustomerId] = useState("");
@@ -62,6 +67,7 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
   const [timelineBusy, setTimelineBusy] = useState(false);
   const [timelineError, setTimelineError] = useState("");
   const timelineRequestSeq = useRef(0);
+  const lastHandledOrderFocus = useRef("");
   const [selectedOrderId, setSelectedOrderId] = useState("");
   const [orderQuery, setOrderQuery] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState("all");
@@ -108,6 +114,12 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
     setMobileSection(section);
     window.setTimeout(() => document.querySelector(`.order-flow-${section}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   };
+  const jumpToPayment = (order: Order) => {
+    setSelectedOrderId(""); setPaymentOrderId(order.id);
+    setPaymentAmount(order.payment_status === "partially_paid" ? "" : minorToInput(order.receivable_minor, assetScale(order.currency, order.currency_scale)));
+    advanceTo("payment");
+  };
+  const jumpToSubmit = (order: Order) => { setSelectedOrderId(""); setSubmitOrderId(order.id); advanceTo("submit"); };
   const create = async () => run(async () => {
     const result = await createOrder({ customerId, channelId, packageId, content: { text: content, assetIds: selectedAssetIds, entities: [] } });
     setSubmitOrderId(result.orderId);
@@ -157,10 +169,53 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
     window.setTimeout(scrollToField, 560);
   };
   const approveOrder = async () => { if (!(await confirm({ title: "确认审核通过", description: "确认该订单的付款记录已核实，并将订单状态推进为已通过？", confirmLabel: "确认审核" }))) return; await run(() => transitionOrder(approvalOrderId, "approved", "finance_approved"), "订单已审核通过"); };
+  const canOrderWrite = ["owner", "admin", "manager", "editor"].includes(auth.role);
   const financeRole = ["owner", "admin", "finance"].includes(auth.role);
+  const canFinanceRead = financeRole;
+  const canPublishRead = ["owner", "admin", "manager", "editor", "viewer"].includes(auth.role);
+  const canPublishWrite = ["owner", "admin", "manager", "editor"].includes(auth.role);
   const visibleOrders = data.orders.filter((order) => { const query = orderQuery.trim().toLowerCase(); return (orderStatusFilter === "all" || order.status === orderStatusFilter) && (!query || order.order_no.toLowerCase().includes(query)); });
   const timelineOrder = data.orders.find((order) => order.id === timelineOrderId);
   const selectedOrder = data.orders.find((order) => order.id === selectedOrderId);
+  const relatedSchedule = selectedOrder ? data.schedules.find((schedule) => schedule.orderId === selectedOrder.id) : undefined;
+  const relatedTask = selectedOrder ? data.tasks.find((task) => task.orderId === selectedOrder.id) : undefined;
+  const roleLabel: Record<string, string> = { owner: "所有者", admin: "管理员", manager: "运营经理", editor: "运营编辑", finance: "财务", viewer: "只读成员" };
+  const orderNextStep: OrderProgressNextStep | null = selectedOrder ? (() => {
+    const wait = (title: string, description: string): OrderProgressNextStep => ({ title, description });
+    const navigate = (page: OrderNextPage, title: string, description: string, actionLabel: string, focus?: OrderNavigationFocus): OrderProgressNextStep => ({ title, description, actionLabel, onClick: () => { setSelectedOrderId(""); onNavigate(page, focus); } });
+    if (selectedOrder.status === "draft") return canOrderWrite
+      ? { title: "提交订单", description: "提交草稿后，下一步即可录入付款。", actionLabel: "去提交订单", onClick: () => jumpToSubmit(selectedOrder) }
+      : wait("等待订单提交", "当前角色没有订单写入权限，请由运营成员提交此草稿。");
+    if (["pending_payment", "pending_review"].includes(selectedOrder.status)) {
+      if (["pending_payment", "pending_review"].includes(selectedOrder.payment_status)) return canFinanceRead
+        ? navigate("finance", "审核已提交付款", "付款已提交，下一步由财务核验付款记录。", "前往财务审核")
+        : wait("等待财务审核付款", "付款已提交，等待具备财务权限的成员核验。");
+      if (selectedOrder.payment_status === "partially_paid") return canOrderWrite
+        ? { title: "补交剩余款项", description: "订单已有部分已核销付款；打开付款表单后，请按实际未付金额填写。", actionLabel: "去补交付款", onClick: () => jumpToPayment(selectedOrder) }
+        : wait("等待补交剩余款项", "当前角色没有订单写入权限，请由运营成员核对未付金额并提交。");
+      if (selectedOrder.payment_status === "unpaid") return canOrderWrite
+        ? { title: "提交付款", description: "订单尚未登记付款，提交后将进入财务审核。", actionLabel: "去提交付款", onClick: () => jumpToPayment(selectedOrder) }
+        : wait("等待提交付款", "当前角色没有订单写入权限，请由运营成员提交付款信息。");
+      return wait("核对付款状态", "付款状态暂不匹配可执行的下一步，请刷新订单数据后再确认。");
+    }
+    if (selectedOrder.status === "paid") return financeRole
+      ? { title: "审核通过订单", description: "付款已结清，请核对记录后通过订单；通过后方可创建排期。", actionLabel: "去审核订单", onClick: () => { setApprovalOrderId(selectedOrder.id); setSelectedOrderId(""); advanceTo("approval"); } }
+      : wait("等待财务审核订单", "付款已结清，下一步由财务角色核验并推进订单。");
+    if (selectedOrder.status === "approved") return canPublishWrite
+      ? navigate("schedules", "创建发布排期", "订单已通过审核，下一步为其安排发布时间。", "前往排期日历", `schedule-create:${selectedOrder.id}`)
+      : wait("等待创建发布排期", "订单已通过审核，请由具备发布权限的成员安排发布时间。");
+    if (selectedOrder.status === "scheduled") return canPublishRead
+      ? navigate("publishes", "等待发布任务执行", "订单当前为“已排期”，不代表广告已发布；只有发布任务成功后才会显示“已发布”。", "查看关联任务", relatedTask ? `publish-task:${relatedTask.id}` : relatedSchedule ? `schedule-row:${relatedSchedule.id}` : undefined)
+      : wait("等待发布任务执行", "订单已排期，尚不能视为已发布；请由具备发布权限的成员查看任务。");
+    if (selectedOrder.status === "publishing") return canPublishRead
+      ? navigate("publishes", "跟进正在发布的任务", "订单正在发布；任务执行成功后才会变为“已发布”。", "查看发布任务", relatedTask ? `publish-task:${relatedTask.id}` : undefined)
+      : wait("等待发布任务完成", "订单正在发布，请由具备发布权限的成员跟进任务结果。");
+    if (["published", "failed"].includes(selectedOrder.status)) return canPublishRead
+      ? navigate("publishes", selectedOrder.status === "failed" ? "处理发布异常" : "查看已发布任务", selectedOrder.status === "failed" ? "订单发布出现异常，请查看任务结果并按需处理。" : "订单已发布；可查看成功任务和对应排期。", selectedOrder.status === "failed" ? "查看发布异常" : "查看发布记录", relatedTask ? `publish-task:${relatedTask.id}` : undefined)
+      : wait("等待发布任务跟进", "此阶段由有发布权限的成员检查任务执行状态。");
+    if (["completed", "cancelled", "partially_refunded", "refunded"].includes(selectedOrder.status)) return wait("当前订单流程已结束", "如需进一步处理，请依据订单和财务记录发起后续操作。");
+    return wait("暂无明确的下一步", "请结合订单状态及下方时间线确认是否需要人工处理。");
+  })() : null;
   const timelineIsFilteredOut = Boolean(timelineOrderId && timelineOrder && !visibleOrders.some((order) => order.id === timelineOrderId));
   const chooseTimeline = async (id: string) => {
     setTimelineOrderId(id);
@@ -177,6 +232,13 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
       if (requestSeq === timelineRequestSeq.current) setTimelineBusy(false);
     }
   };
+  const requestedOrderId = focus?.startsWith("order:") ? focus.slice("order:".length) : "";
+  useEffect(() => {
+    if (!requestedOrderId || lastHandledOrderFocus.current === requestedOrderId || !data.orders.some((order) => order.id === requestedOrderId)) return;
+    lastHandledOrderFocus.current = requestedOrderId;
+    setSelectedOrderId(requestedOrderId);
+    void chooseTimeline(requestedOrderId);
+  }, [requestedOrderId, data.orders]);
   const timelineOptions = visibleOrders.slice();
   if (timelineOrder && !timelineOptions.some((order) => order.id === timelineOrder.id)) timelineOptions.unshift(timelineOrder);
   const availableStatuses = [...orderStatusOptions.filter((status) => data.orders.some((order) => order.status === status)), ...Array.from(new Set(data.orders.map((order) => order.status))).filter((status) => !orderStatusOptions.includes(status as typeof orderStatusOptions[number]))];
@@ -200,7 +262,7 @@ export default function Orders({ data, auth, onRefresh }: { data: OrdersData; au
     <section className={`panel table-panel order-flow-panel order-flow-orders ${mobileSection === "orders" ? "mobile-order-active" : ""}`}><PanelTitle title="广告订单" kicker={`${data.orders.length} ORDERS`} />{data.orders.length ? <><div className="inline-form order-tools"><label className="form-field"><span>搜索订单号</span><input type="search" inputMode="search" value={orderQuery} onChange={(e) => setOrderQuery(e.target.value)} placeholder="输入订单号" /></label><label className="form-field"><span>按状态筛选</span><select value={orderStatusFilter} onChange={(e) => setOrderStatusFilter(e.target.value)}><option value="all">全部状态</option>{availableStatuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></label></div><div className="order-filter-summary">显示 {visibleOrders.length} / {data.orders.length} 笔订单</div>{visibleOrders.length ? <OrderTable orders={visibleOrders} onSelect={(order) => { setSelectedOrderId(order.id); void chooseTimeline(order.id); }} /> : <Empty title="没有符合条件的订单" text="请调整搜索词或状态筛选条件。" />}</> : <Empty title="暂无订单" text="完成客户、频道和套餐配置后，即可创建第一笔订单。" />}</section>
     <section className={`action-panel panel order-flow-panel order-flow-refund ${mobileSection === "refund" ? "mobile-order-active" : ""}`}><div><div className="panel-kicker">REFUND REQUEST</div><h2>申请退款</h2><p>仅能申请不超过已审核付款未退款余额的金额，提交后由 Finance 审核。</p></div><div className="form-grid"><label className="form-field"><span>已付款订单 *</span><select value={refundOrderId} onChange={(e) => setRefundOrderId(e.target.value)}><option value="">选择已付款订单</option>{data.orders.filter((o) => ["paid", "completed", "partially_refunded"].includes(o.status)).map((o) => <option key={o.id} value={o.id}>{o.order_no} · {o.currency}{o.network ? ` · ${o.network}` : ""}</option>)}</select></label><label className="form-field"><span>退款金额 *</span><input type="text" inputMode="decimal" value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} placeholder={`${data.orders.find((order) => order.id === refundOrderId)?.currency ?? "所选订单币种"}${data.orders.find((order) => order.id === refundOrderId)?.network ? ` · ${data.orders.find((order) => order.id === refundOrderId)?.network}` : ""}`} /></label><label className="form-field"><span>退款原因 *</span><input type="text" inputMode="text" value={refundReason} onChange={(e) => setRefundReason(e.target.value)} /></label><button className="primary-button" disabled={busy || !refundOrderId || !refundAmount || !refundReason.trim()} onClick={() => void submitRefund()}>提交退款申请</button>{refundIdempotencyKey.current && <button className="secondary-button small" onClick={resetRefundRequestKey} disabled={busy}>核对后重置退款重试键</button>}</div></section>
     {financeRole && <section className={`action-panel panel order-flow-panel order-flow-approval ${mobileSection === "approval" ? "mobile-order-active" : ""}`}><div><div className="panel-kicker">ORDER APPROVAL</div><h2>审核已付款订单</h2><p>付款全额批准后，Finance 可以将订单推进为已通过，之后才能创建排期。</p></div><div className="inline-form"><label className="form-field"><span>已付款订单 *</span><select value={approvalOrderId} onChange={(e) => setApprovalOrderId(e.target.value)}><option value="">选择已付款订单</option>{data.orders.filter((o) => o.status === "paid").map((o) => <option key={o.id} value={o.id}>{o.order_no} · {money(o.receivable_minor, o.currency, o.currency_scale, o.network)}</option>)}</select></label><button className="primary-button" onClick={() => void approveOrder()} disabled={busy || !approvalOrderId}>审核通过</button></div></section>}
-    {selectedOrder && <div className="order-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedOrderId(""); }}><aside className="order-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="order-detail-title"><header className="order-detail-header"><div><div className="panel-kicker">ORDER DETAIL</div><h2 id="order-detail-title">{selectedOrder.order_no}</h2></div><button type="button" className="icon-button" aria-label="关闭订单详情" onClick={() => setSelectedOrderId("")}>×</button></header><div className="order-detail-status"><span>订单状态</span><StatusBadge status={selectedOrder.status} /></div><section className="order-detail-section"><h3>广告内容</h3><p>{orderContentDetail(selectedOrder)}</p></section><dl className="order-detail-facts"><div><dt>应收金额</dt><dd>{money(selectedOrder.receivable_minor, selectedOrder.currency, selectedOrder.currency_scale, selectedOrder.network)}</dd></div><div><dt>更新时间</dt><dd>{new Date(selectedOrder.updated_at).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })}</dd></div></dl><section className="order-detail-timeline"><div className="order-detail-section-heading"><h3>订单时间线</h3><button type="button" className="link-button" onClick={() => void chooseTimeline(selectedOrder.id)}>刷新</button></div>{timelineBusy ? <p className="form-message" role="status">正在加载时间线…</p> : timelineError ? <p className="form-message" role="alert">{timelineError}</p> : timeline.length ? timeline.map((event, index) => <div className="timeline-row" key={`${event.objectId ?? event.type}-${index}`}><span className="timeline-dot" /><div><strong>{event.type === "payment" ? "付款" : event.type === "refund" ? "退款" : event.type === "ledger" ? "财务记账" : event.type}</strong><span>{new Date(event.createdAt).toLocaleString("zh-CN")}{event.amountMinor != null ? ` · ${money(event.amountMinor, event.currency, event.amountScale, event.network)}` : ""}{event.status ? ` · ${statusLabel(event.status)}` : ""}{event.reason ? ` · ${event.reason}` : ""}{event.disbursedAt ? ` · 实际出款：${new Date(event.disbursedAt).toLocaleString("zh-CN")} · ${event.disbursedBy || "操作者未知"}${event.disbursementMethod ? ` · ${event.disbursementMethod}` : ""}${event.disbursementTransactionRef ? ` · 流水号 ${event.disbursementTransactionRef}` : ""}` : ""}{event.disbursementLegacyInferred ? " · 历史推定出款，须人工对账" : ""}</span></div></div>) : <p className="form-message">该订单暂无时间线记录。</p>}</section></aside></div>}
+    {selectedOrder && <div className="order-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedOrderId(""); }}><aside className="order-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="order-detail-title"><header className="order-detail-header"><div><div className="panel-kicker">ORDER DETAIL</div><h2 id="order-detail-title">{selectedOrder.order_no}</h2></div><button type="button" className="icon-button" aria-label="关闭订单详情" onClick={() => setSelectedOrderId("")}>×</button></header><div className="order-detail-status-grid" role="group" aria-label="订单与付款状态"><div className="order-detail-status-card"><span>订单状态</span><StatusBadge status={selectedOrder.status} /></div><div className="order-detail-status-card"><span>付款状态</span><StatusBadge status={selectedOrder.payment_status} label={paymentStatusText[selectedOrder.payment_status] ?? selectedOrder.payment_status} tone={paymentStatusTone(selectedOrder.payment_status)} /></div></div>{orderNextStep && <section className="order-detail-next-step" aria-labelledby="order-next-step-title"><div className="order-detail-next-step-copy"><span>下一步 · {roleLabel[auth.role] ?? auth.role}</span><h3 id="order-next-step-title">{orderNextStep.title}</h3><p>{orderNextStep.description}</p></div>{orderNextStep.actionLabel && orderNextStep.onClick && <button type="button" className="order-detail-next-step-action" onClick={orderNextStep.onClick} disabled={busy}>{orderNextStep.actionLabel}<ChevronRight size={15} /></button>}</section>}{(relatedSchedule || relatedTask) && <section className="order-detail-related" aria-label="关联排期与发布任务"><h3>关联对象</h3><div className="order-detail-related-links">{relatedSchedule && <button type="button" className="link-button" onClick={() => { setSelectedOrderId(""); onNavigate("schedules", `schedule-row:${relatedSchedule.id}`); }}>查看排期 · <StatusBadge status={relatedSchedule.status} /></button>}{relatedTask && <button type="button" className="link-button" onClick={() => { setSelectedOrderId(""); onNavigate("publishes", `publish-task:${relatedTask.id}`); }}>查看发布任务 · <StatusBadge status={relatedTask.status} label={relatedTask.status === "succeeded" ? "已发布" : undefined} /></button>}</div></section>}<section className="order-detail-section"><h3>广告内容</h3><p>{orderContentDetail(selectedOrder)}</p></section><dl className="order-detail-facts"><div><dt>应收金额</dt><dd>{money(selectedOrder.receivable_minor, selectedOrder.currency, selectedOrder.currency_scale, selectedOrder.network)}</dd></div><div><dt>更新时间</dt><dd>{new Date(selectedOrder.updated_at).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })}</dd></div></dl><section className="order-detail-timeline"><div className="order-detail-section-heading"><h3>订单时间线</h3><button type="button" className="link-button" onClick={() => void chooseTimeline(selectedOrder.id)}>刷新</button></div>{timelineBusy ? <p className="form-message" role="status">正在加载时间线…</p> : timelineError ? <p className="form-message" role="alert">{timelineError}</p> : timeline.length ? timeline.map((event, index) => <div className="timeline-row" key={`${event.objectId ?? event.type}-${index}`}><span className="timeline-dot" /><div><strong>{event.type === "payment" ? "付款" : event.type === "refund" ? "退款" : event.type === "ledger" ? "财务记账" : event.type}</strong><span>{new Date(event.createdAt).toLocaleString("zh-CN")}{event.amountMinor != null ? ` · ${money(event.amountMinor, event.currency, event.amountScale, event.network)}` : ""}{event.status ? ` · ${statusLabel(event.status)}` : ""}{event.reason ? ` · ${event.reason}` : ""}{event.disbursedAt ? ` · 实际出款：${new Date(event.disbursedAt).toLocaleString("zh-CN")} · ${event.disbursedBy || "操作者未知"}${event.disbursementMethod ? ` · ${event.disbursementMethod}` : ""}${event.disbursementTransactionRef ? ` · 流水号 ${event.disbursementTransactionRef}` : ""}` : ""}{event.disbursementLegacyInferred ? " · 历史推定出款，须人工对账" : ""}</span></div></div>) : <p className="form-message">该订单暂无时间线记录。</p>}</section></aside></div>}
     {dialog}
   </>;
 }

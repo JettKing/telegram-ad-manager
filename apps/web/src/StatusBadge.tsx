@@ -26,6 +26,7 @@ const statusMeta: Record<string, StatusMeta> = {
   unbound: { label: "已解绑", tone: "neutral" },
   failed: { label: "失败", tone: "danger" },
   rejected: { label: "已拒绝", tone: "danger" },
+  succeeded: { label: "成功", tone: "success" },
   dead_letter: { label: "死信", tone: "danger" },
   uncertain: { label: "结果不确定", tone: "danger" },
   permission_error: { label: "权限异常", tone: "danger" },

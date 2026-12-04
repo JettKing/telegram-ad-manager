@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Activity } from "lucide-react";
 import { acknowledgeExpirationFailure, cancelPublishTask, getExpirationFailures, getOperationsSummary, retryExpirationFailure, retryPublishTask } from "./lib/api";
-import type { ExpirationFailure, OperationsSummary, PublishTask } from "./lib/api";
+import type { ExpirationFailure, OperationsSummary, Order, PublishTask, Schedule } from "./lib/api";
 import { useConfirmDialog } from "./ConfirmDialog";
 import BulkActionBar from "./BulkActionBar";
 import StatusBadge from "./StatusBadge";
@@ -13,7 +13,7 @@ const retryableStatuses = ["failed", "uncertain", "dead_letter", "cancelled"];
 const taskDate = (value?: string | null) => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleString("zh-CN") : "—";
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
-export default function PublishOperations({ tasks, onRefresh }: { tasks: PublishTask[]; onRefresh: () => Promise<void> }) {
+export default function PublishOperations({ tasks, orders, schedules, onNavigate, onRefresh }: { tasks: PublishTask[]; orders: Order[]; schedules: Schedule[]; onNavigate: (page: "orders" | "schedules", focus?: `order:${string}` | `schedule-row:${string}`) => void; onRefresh: () => Promise<void> }) {
   const [summary, setSummary] = useState<OperationsSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState("");
@@ -181,7 +181,9 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
         const retryable = retryableStatuses.includes(task.status);
         const actionable = [...retryableStatuses, "queued"].includes(task.status);
         const lastError = task.lastErrorMessage || task.lastErrorCode || "—";
-        return <div className="record-row" key={task.id}><label className="bulk-select"><input type="checkbox" disabled={!retryable} checked={selectedTaskIds.includes(task.id)} onChange={() => setSelectedTaskIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} aria-label={`选择可重试任务 ${task.id}`} /></label><div><strong>订单 {task.orderNo || "订单编号缺失"}</strong><span><StatusBadge status={task.status} /> · 尝试 {task.attempts ?? 0}/{task.maxAttempts ?? "—"}</span><span>频道 {task.channelId || "—"} · 排期 {task.scheduleId || "—"}</span><small>任务 {task.id}</small><small>可用时间：{taskDate(task.availableAt)} · 最近错误：{lastError}</small></div><div className="button-row">{actionable && retryable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "retry")}>{busy === `retry:${task.id}` ? "处理中…" : "重试"}</button>}{actionable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "cancel")}>{busy === `cancel:${task.id}` ? "处理中…" : "取消"}</button>}</div></div>;
+        const order = orders.find((item) => item.id === task.orderId);
+        const schedule = schedules.find((item) => item.id === task.scheduleId);
+        return <div className="record-row" id={`publish-task:${task.id}`} key={task.id}><label className="bulk-select"><input type="checkbox" disabled={!retryable} checked={selectedTaskIds.includes(task.id)} onChange={() => setSelectedTaskIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} aria-label={`选择可重试任务 ${task.id}`} /></label><div><strong>订单 {task.orderNo || "订单编号缺失"}</strong><span>发布任务 <StatusBadge status={task.status} label={task.status === "succeeded" ? "已发布" : undefined} /> · 尝试 {task.attempts ?? 0}/{task.maxAttempts ?? "—"}</span><span>订单进度 {order ? <StatusBadge status={order.status} /> : "—"} · 排期 {schedule ? <StatusBadge status={schedule.status} /> : task.scheduleId || "—"}</span><small>任务 {task.id}</small><small>可用时间：{taskDate(task.availableAt)} · 最近错误：{lastError}</small></div><div className="button-row"><button type="button" className="secondary-button" onClick={() => onNavigate("orders", `order:${task.orderId}`)}>查看订单</button>{schedule && <button type="button" className="secondary-button" onClick={() => onNavigate("schedules", `schedule-row:${schedule.id}`)}>查看排期</button>}{actionable && retryable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "retry")}>{busy === `retry:${task.id}` ? "处理中…" : "重试"}</button>}{actionable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "cancel")}>{busy === `cancel:${task.id}` ? "处理中…" : "取消"}</button>}</div></div>;
       })}</div></> : <Empty title="暂无发布任务" text="订单排期后，发布任务会出现在这里。" />}
     </section>{dialog}
   </>;
