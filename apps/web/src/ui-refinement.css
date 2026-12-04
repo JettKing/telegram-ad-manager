@@ -335,3 +335,93 @@ textarea { border-radius: var(--radius-control); }
   .order-detail-related-links .link-button { justify-content: flex-start; min-height: 40px; }
   .schedule-row-links { gap: 4px 10px; }
 }
+
+/* Mobile UX audit follow-ups: keep desktop geometry unchanged. */
+@media (max-width: 840px) {
+  .status-message span {
+    color: #405b4c;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .data-table.channel-table .table-row > .button-row .secondary-button { min-height: 44px; }
+
+  .customer-form-panel,
+  #schedules-create,
+  #schedules-calendar,
+  [id^="schedule-row-"],
+  [id^="schedule-row:"],
+  #publishes-tasks,
+  #publishes-expiration {
+    scroll-margin-top: calc(78px + var(--safe-top, 0px));
+  }
+
+  .finance-transaction-reference {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .finance-transaction-reference > .finance-transaction-value {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: normal;
+  }
+  .finance-transaction-reference > input.finance-transaction-value {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+  .finance-transaction-reference > button { min-width: 0; white-space: normal; }
+
+  .subscription-request-id { align-items: flex-start; }
+  .subscription-request-id code {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: normal;
+  }
+  .subscription-request-created-at {
+    display: block;
+    width: 100%;
+    margin-top: 5px;
+    color: #58677d;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .audit-field {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+  .audit-field-label { color: #506078; font-size: 11px; }
+  .audit-field-value {
+    min-width: 0;
+    flex: 1 1 auto;
+    color: #34435b;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 600px) {
+  .first-order-step-link,
+  .first-order-optional-link,
+  .first-order-actions .primary-button { min-height: 44px; }
+
+  .schedule-row-links .link-button { min-height: 44px; }
+}
+
+@media (max-width: 560px) {
+  .platform-checkout-toolbar select,
+  .platform-limit-details summary { min-height: 44px; }
+}

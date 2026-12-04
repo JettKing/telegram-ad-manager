@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Activity } from "lucide-react";
 import { ConfirmDialog, useConfirmDialog } from "./ConfirmDialog";
 import BulkActionBar from "./BulkActionBar";
@@ -14,6 +14,44 @@ function Empty({ title, text }: { title: string; text: string }) { return <div c
 function LongValue({ value, limit = 18 }: { value: string; limit?: number }) {
   const display = value.length > limit ? `${value.slice(0, limit)}…` : value;
   return <span title={value} aria-label={value} data-full-value={value}>{display}</span>;
+}
+function PaymentTransactionReference({ value }: { value: string }) {
+  const valueId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [copyFallback, setCopyFallback] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
+  const isExpanded = expanded || copyFallback;
+
+  const copyValue = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(value);
+      setCopyFallback(false);
+      setCopyStatus("已复制完整交易号。");
+    } catch {
+      setExpanded(true);
+      setCopyFallback(true);
+      setCopyStatus("无法自动复制。完整交易号已显示，请选中下方文本后复制。");
+    }
+  };
+
+  const toggleExpanded = () => {
+    if (isExpanded) {
+      setExpanded(false);
+      setCopyFallback(false);
+    } else {
+      setExpanded(true);
+    }
+  };
+
+  return <span className="finance-transaction-reference">
+    {!isExpanded && <span>{value.length > 18 ? `${value.slice(0, 18)}…` : value}</span>}
+    <span className="finance-transaction-value" id={valueId} hidden={!isExpanded}>{value}</span>
+    <button type="button" className="secondary-button small" aria-expanded={isExpanded} aria-controls={valueId} onClick={toggleExpanded}>{isExpanded ? "收起完整交易号" : "显示完整交易号"}</button>
+    <button type="button" className="secondary-button small" aria-label="复制完整交易号" onClick={() => void copyValue()}>复制交易号</button>
+    {copyFallback && <input className="finance-transaction-value" type="text" readOnly value={value} aria-label="可选择并复制的完整交易号" onFocus={(event) => event.currentTarget.select()} />}
+    <span role="status" aria-live="polite">{copyStatus}</span>
+  </span>;
 }
 function formatPaymentTime(value: string) {
   const date = new Date(value);
@@ -212,7 +250,7 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
             <label className="bulk-select" data-label="选择"><input type="checkbox" checked={selectedPaymentIds.includes(payment.id)} onChange={() => togglePayment(payment.id)} aria-label={`选择付款 ${payment.id}`} /></label>
             <strong data-label="订单"><LongValue value={payment.order_no || "订单编号缺失"} limit={80} /><small className="finance-payment-time">提交于 {formatPaymentTime(payment.created_at)}</small></strong>
             <span data-label="金额">{money(payment.amount_minor, payment.currency, payment.amount_scale, payment.network)}</span>
-            <span data-label="方式 / 交易号">{paymentMethodText[payment.method] ?? payment.method}{payment.transaction_ref && <> · <LongValue value={payment.transaction_ref} /></>}</span>
+            <span data-label="方式 / 交易号">{paymentMethodText[payment.method] ?? payment.method}{payment.transaction_ref && <> · <PaymentTransactionReference value={payment.transaction_ref} /></>}</span>
             <span data-label="凭证">{payment.proof_asset_id ? <button className="link-button" onClick={() => void openProof(payment.proof_asset_id!)} disabled={proofBusy !== null}>{proofBusy === payment.proof_asset_id ? "打开中…" : "查看凭证"}</button> : "未提供"}</span>
             <span className="row-actions" data-label="审核">
               <label className="finance-field"><input className="review-note" type="text" value={notes[payment.id] ?? ""} onChange={(e) => setNotes({ ...notes, [payment.id]: e.target.value })} placeholder="驳回原因" aria-label={`付款 ${payment.id} 驳回原因`} /></label>

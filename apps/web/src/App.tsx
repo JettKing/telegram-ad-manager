@@ -33,6 +33,7 @@ const navGroups: NavGroup[] = [
 const nav = navGroups.flatMap((group) => group.items);
 
 type SetupLoadStatus = "loading" | "loaded" | "error";
+type ProbeLoadStatus = "loading" | "loaded" | "error";
 type SetupLoadState = { channels: SetupLoadStatus; customers: SetupLoadStatus; packages: SetupLoadStatus; orders: SetupLoadStatus; schedules: SetupLoadStatus; tasks: SetupLoadStatus; media: SetupLoadStatus; expirationFailures: SetupLoadStatus; pendingPayments: SetupLoadStatus };
 const initialSetupLoadState: SetupLoadState = { channels: "loading", customers: "loading", packages: "loading", orders: "loading", schedules: "loading", tasks: "loading", media: "loading", expirationFailures: "loading", pendingPayments: "loading" };
 type DataRefreshResult = { ordersRefreshed: boolean; ordersError?: string; tasksRefreshed: boolean; tasksError?: string; superseded?: boolean };
@@ -74,6 +75,10 @@ function WorkspaceApp() {
   const [canAccessPlatformAdmin, setCanAccessPlatformAdmin] = useState(false);
   const [health, setHealth] = useState<HealthPayload | null>(null);
   const [readiness, setReadiness] = useState<HealthReadiness | null>(null);
+  const [healthLoadState, setHealthLoadState] = useState<ProbeLoadStatus>("loading");
+  const [healthLoadError, setHealthLoadError] = useState("");
+  const [readinessLoadState, setReadinessLoadState] = useState<ProbeLoadStatus>("loading");
+  const [readinessLoadError, setReadinessLoadError] = useState("");
   const [data, setData] = useState<DataState>(emptyData);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -86,6 +91,9 @@ function WorkspaceApp() {
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const mobileCloseButtonRef = useRef<HTMLButtonElement>(null);
   const navigationRef = useRef<HTMLElement>(null);
+  const pageHeadingRef = useRef<HTMLHeadingElement>(null);
+  const mobileCloseReasonRef = useRef<"restore-focus" | "navigate">("restore-focus");
+  const pendingNavigationFocusRef = useRef(false);
   const dataRequestSequence = useRef(0);
 
   const loadData = useCallback(async (): Promise<DataRefreshResult> => {
@@ -158,7 +166,26 @@ function WorkspaceApp() {
     };
   }, [auth]);
 
-  useEffect(() => { const controller = new AbortController(); getHealth(controller.signal).then((r) => r.ok && setHealth(r.data)).catch(() => undefined); getReadiness(controller.signal).then(setReadiness).catch(() => setReadiness(null)); authenticate().then(setAuth).catch((e) => setError(e instanceof ApiError ? `[${e.code}] ${e.message}` : e instanceof Error ? e.message : "Telegram 登录失败")).finally(() => setLoading(false)); return () => controller.abort(); }, []);
+  const loadHealthReadiness = useCallback(async (signal?: AbortSignal) => {
+    setHealthLoadState("loading"); setHealthLoadError("");
+    setReadinessLoadState("loading"); setReadinessLoadError("");
+    const [healthResult, readinessResult] = await Promise.allSettled([getHealth(signal), getReadiness(signal)]);
+    if (signal?.aborted) return;
+    if (healthResult.status === "fulfilled" && healthResult.value.ok && healthResult.value.data.ok) {
+      setHealth(healthResult.value.data); setHealthLoadState("loaded");
+    } else {
+      setHealth(null); setHealthLoadState("error");
+      setHealthLoadError(healthResult.status === "rejected" ? (healthResult.reason instanceof Error ? healthResult.reason.message : String(healthResult.reason)) : healthResult.value.ok ? "健康检查未返回有效状态" : healthResult.value.error.message);
+    }
+    if (readinessResult.status === "fulfilled") {
+      setReadiness(readinessResult.value); setReadinessLoadState("loaded");
+    } else {
+      setReadiness(null); setReadinessLoadState("error");
+      setReadinessLoadError(readinessResult.reason instanceof Error ? readinessResult.reason.message : String(readinessResult.reason));
+    }
+  }, []);
+
+  useEffect(() => { const controller = new AbortController(); void loadHealthReadiness(controller.signal); authenticate().then(setAuth).catch((e) => setError(e instanceof ApiError ? `[${e.code}] ${e.message}` : e instanceof Error ? e.message : "Telegram 登录失败")).finally(() => setLoading(false)); return () => controller.abort(); }, [loadHealthReadiness]);
   useEffect(() => { if (auth) void loadData(); }, [auth, loadData]);
   useEffect(() => { if (!auth) { setCanAccessPlatformAdmin(false); return; } let active = true; getPlatformAdminEntryAccess().then((result) => { if (active) setCanAccessPlatformAdmin(result.authorized); }).catch(() => { if (active) setCanAccessPlatformAdmin(false); }); return () => { active = false; }; }, [auth?.user.id]);
   useEffect(() => {
@@ -196,12 +223,21 @@ function WorkspaceApp() {
     document.addEventListener("keydown", onKeyDown);
     return () => {
       window.cancelAnimationFrame(frame); document.removeEventListener("keydown", onKeyDown);
-      mobileMenuButtonRef.current?.focus();
+      if (mobileCloseReasonRef.current === "restore-focus") mobileMenuButtonRef.current?.focus();
+      mobileCloseReasonRef.current = "restore-focus";
     };
   }, [mobileOpen]);
 
+  useEffect(() => {
+    if (!mobileOpen && pendingNavigationFocusRef.current) {
+      pendingNavigationFocusRef.current = false;
+      pageHeadingRef.current?.focus();
+    }
+  }, [mobileOpen, page, unknownRoute]);
+
   const routeTitle = nav.find((item) => item.id === page)?.label ?? "概览";
   useEffect(() => { document.title = `${unknownRoute ? "页面未找到" : routeTitle} · TG Ad Manager`; }, [unknownRoute, routeTitle]);
+  const refreshOverview = async () => { await Promise.all([loadData(), loadHealthReadiness()]); };
   if (loading) return <div className="center-state" role="status" aria-live="polite"><div className="loader" /><strong>正在连接 TG Ad Manager</strong><span>验证 Telegram 身份并加载工作空间…</span></div>;
   if (!auth) return <div className="center-state auth-state"><h1>TG Ad Manager</h1><p>{error || "请点击 Telegram 输入框旁的 Open 按钮打开此 Mini App。"}</p><button className="primary-button" onClick={() => window.location.reload()}>重新连接</button></div>;
 
@@ -209,6 +245,7 @@ function WorkspaceApp() {
   const choose = (id: Page, focus?: WorkspaceFocus) => {
     const nextPath = id === "overview" ? "/" : `/${id}`;
     const changed = page !== id || unknownRoute;
+    if (mobileOpen) { mobileCloseReasonRef.current = "navigate"; pendingNavigationFocusRef.current = true; }
     setPage(id); setUnknownRoute(false); setWorkspaceFocus(focus ?? null); setMobileOpen(false);
     if (window.location.pathname !== nextPath) {
       if (changed) window.history.pushState({}, "", nextPath);
@@ -230,7 +267,7 @@ function WorkspaceApp() {
           <div className="topbar-brand" aria-label="TG Ad Manager"><span className="brand-name">TG Ad Manager</span></div>
           <div className="breadcrumb"><span>运营工作台</span><ChevronRight size={15} /><strong>{unknownRoute ? "页面未找到" : current.label}</strong></div>
         </div>
-        <div className="topbar-actions"><div className="connection-pill" aria-label={readiness?.ready ? "基础依赖可用" : readiness ? "基础依赖异常" : "基础依赖检查中"} title={readiness?.ready ? "基础依赖可用" : readiness ? "基础依赖异常" : "基础依赖检查中"}><span className={`status-dot ${readiness?.ready ? "online" : ""}`} aria-hidden="true" /><span className="connection-label">{readiness?.ready ? "基础依赖可用" : readiness ? "基础依赖异常" : "基础依赖检查中"}</span></div><div className="profile-chip" aria-label={`当前用户：${auth.user.displayName}`}>{auth.user.displayName.slice(0, 1)}</div></div>
+        <div className="topbar-actions"><div className="connection-pill" aria-label={readinessLoadState === "loading" ? "基础依赖检查中" : readinessLoadState === "error" ? "基础依赖检查不可用" : readiness?.ready ? "基础依赖可用" : "基础依赖异常"} title={readinessLoadState === "loading" ? "基础依赖检查中" : readinessLoadState === "error" ? "基础依赖检查不可用" : readiness?.ready ? "基础依赖可用" : "基础依赖异常"}><span className={`status-dot ${readinessLoadState === "loaded" && readiness?.ready ? "online" : ""}`} aria-hidden="true" /><span className="connection-label">{readinessLoadState === "loading" ? "基础依赖检查中" : readinessLoadState === "error" ? "基础依赖不可用" : readiness?.ready ? "基础依赖可用" : "基础依赖异常"}</span></div><div className="profile-chip" aria-label={`当前用户：${auth.user.displayName}`}>{auth.user.displayName.slice(0, 1)}</div></div>
       </header>
       {mobileOpen && <button type="button" className="glass-nav-backdrop" onClick={() => setMobileOpen(false)} aria-label="关闭工作空间菜单" />}
       <section id="workspace-navigation" ref={navigationRef} className={`glass-navigation ${mobileOpen ? "is-open" : ""}`} role="dialog" aria-modal="true" aria-labelledby="workspace-navigation-title" aria-hidden={!mobileOpen}>
@@ -240,13 +277,13 @@ function WorkspaceApp() {
         <nav className="main-nav" aria-label="工作空间页面">{navGroups.map((group) => { const visibleItems = group.items.filter((item) => canViewPage(item.id, auth.role)); return visibleItems.length ? <div className="nav-group" key={group.label}><div className="nav-group-label">{group.label}</div>{visibleItems.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={`nav-item nav-item-${id} ${page === id && !unknownRoute ? "active" : ""}`} aria-current={page === id && !unknownRoute ? "page" : undefined} onClick={() => choose(id)}><Icon size={17} /><span>{label}</span>{page === id && !unknownRoute && <span className="active-pip" />}</button>)}</div> : null; })}</nav>
         {canAccessPlatformAdmin && <button type="button" className="nav-item platform-admin-nav" onClick={() => { window.location.assign("/platform-admin"); }}><ShieldCheck size={17} /><span>平台管理</span></button>}
       </section>
-      <div className="content-wrap"><section className="page-heading"><div><div className="eyebrow">{auth.workspace.name}</div><h1>{unknownRoute ? "页面未找到" : current.label}</h1><p className={page === "subscription" ? "subscription-page-subtitle" : undefined}>{unknownRoute ? "此地址不属于当前工作空间。使用下方导航返回可访问页面。" : pageSubtitle(page)}</p></div>{page === "overview" && <button type="button" className="secondary-button toolbar-action-button" aria-label="刷新概览数据" aria-busy={refreshing} onClick={() => void loadData()} disabled={refreshing}><RefreshCw size={15} className={refreshing ? "spin" : ""} />刷新数据</button>}</section>{error && <div className="error-banner" role="alert">{error}</div>}{loadDiagnostics.length > 0 && <details className="diagnostics-panel"><summary>接口诊断（{loadDiagnostics.length}）</summary>{loadDiagnostics.map((item) => <div key={item}>{item}</div>)}</details>}{unknownRoute ? <section className="panel route-state"><h2>没有找到这个工作空间页面</h2><p>可能是链接已更改，或该页面不属于当前工作空间。</p><button type="button" className="primary-button" onClick={() => choose("overview")}>返回概览</button></section> : !canViewPage(page, auth.role) ? <section className="panel route-state" role="alert"><h2>当前角色无法访问此页面</h2><p>此入口受工作空间角色限制。服务端仍是权限与业务操作的最终授权方。</p><button type="button" className="secondary-button" onClick={() => choose("overview")}>返回概览</button></section> : page === "overview" ? <Overview data={data} health={health} readiness={readiness} onNavigate={choose} onRefresh={async () => { await loadData(); }} /> : <PageContent key={`${auth.workspace.id}:${page}`} page={page} data={data} auth={auth} onRefresh={async () => { await loadData(); }} onActionRefresh={loadData} focus={workspaceFocus} onNavigate={choose} />}</div>
+      <div className="content-wrap"><section className="page-heading"><div><div className="eyebrow">{auth.workspace.name}</div><h1 ref={pageHeadingRef} tabIndex={-1}>{unknownRoute ? "页面未找到" : current.label}</h1><p className={page === "subscription" ? "subscription-page-subtitle" : undefined}>{unknownRoute ? "此地址不属于当前工作空间。使用下方导航返回可访问页面。" : pageSubtitle(page)}</p></div>{page === "overview" && <button type="button" className="secondary-button toolbar-action-button" aria-label="刷新概览数据" aria-busy={refreshing} onClick={() => void refreshOverview()} disabled={refreshing}><RefreshCw size={15} className={refreshing ? "spin" : ""} />刷新数据</button>}</section>{error && <div className="error-banner" role="alert">{error}</div>}{loadDiagnostics.length > 0 && <details className="diagnostics-panel"><summary>接口诊断（{loadDiagnostics.length}）</summary>{loadDiagnostics.map((item) => <div key={item}>{item}</div>)}</details>}{unknownRoute ? <section className="panel route-state"><h2>没有找到这个工作空间页面</h2><p>可能是链接已更改，或该页面不属于当前工作空间。</p><button type="button" className="primary-button" onClick={() => choose("overview")}>返回概览</button></section> : !canViewPage(page, auth.role) ? <section className="panel route-state" role="alert"><h2>当前角色无法访问此页面</h2><p>此入口受工作空间角色限制。服务端仍是权限与业务操作的最终授权方。</p><button type="button" className="secondary-button" onClick={() => choose("overview")}>返回概览</button></section> : page === "overview" ? <Overview data={data} health={health} healthLoadState={healthLoadState} healthLoadError={healthLoadError} readiness={readiness} readinessLoadState={readinessLoadState} readinessLoadError={readinessLoadError} onNavigate={choose} onRefresh={refreshOverview} /> : <PageContent key={`${auth.workspace.id}:${page}`} page={page} data={data} auth={auth} onRefresh={async () => { await loadData(); }} onActionRefresh={loadData} focus={workspaceFocus} onNavigate={choose} />}</div>
     </main>
   </div>;
 }
 
 function pageSubtitle(page: Page) { return ({ overview: "查看真实业务指标、待办事项和系统运行状态", channels: "绑定频道并检查发布权限", customers: "管理广告主、联系人和合作记录", packages: "配置可售广告位和发布规则", orders: "跟踪订单状态、金额和履约进度", schedules: "管理发布排期和任务状态", media: "查看 Telegram Webhook 收集的真实素材", finance: "审核付款并推进订单履约", settings: "配置 Telegram 运维告警接收目标", publishes: "监控发布队列、重试和失败任务", members: "管理成员角色、状态和最近登录", audit: "查询关键业务操作及前后状态", subscription: "查看工作空间订阅计划、权益用量、付款申请和变更历史" } as Record<Page, string>)[page]; }
-function Overview({ data, health, readiness, onNavigate, onRefresh }: { data: DataState; health: HealthPayload | null; readiness: HealthReadiness | null; onNavigate: (page: Page, focus?: WorkspaceFocus) => void; onRefresh: () => Promise<void> }) {
+function Overview({ data, health, healthLoadState, healthLoadError, readiness, readinessLoadState, readinessLoadError, onNavigate, onRefresh }: { data: DataState; health: HealthPayload | null; healthLoadState: ProbeLoadStatus; healthLoadError: string; readiness: HealthReadiness | null; readinessLoadState: ProbeLoadStatus; readinessLoadError: string; onNavigate: (page: Page, focus?: WorkspaceFocus) => void; onRefresh: () => Promise<void> }) {
   const ordersLoaded = data.setupLoadState.orders === "loaded";
   const metricsAvailable = (resource: keyof SetupLoadState) => data.setupLoadState[resource] === "loaded";
   const revenue = ordersLoaded ? currencyTotals(data.orders) : "—";
@@ -256,11 +293,11 @@ function Overview({ data, health, readiness, onNavigate, onRefresh }: { data: Da
   const scheduled = data.orders.filter((o) => ["approved", "scheduled"].includes(o.status)).length;
   const publishIssues = data.tasks.filter((task) => ["failed", "uncertain", "dead_letter"].includes(task.status)).length;
   return <>
-    <div className="status-banner"><div className="status-icon"><ShieldCheck size={19} /></div><div className="status-message"><strong>{readiness?.ready ? "基础依赖检查通过" : readiness ? "基础依赖检查未通过" : "正在检查基础依赖"}</strong><span>{readiness?.blocking.length ? `阻塞项：${readiness.blocking.map((item) => readinessBlockerText[item] ?? item).join("、")}` : readiness?.ready ? "已探测 D1 可查询，并检查 Telegram Token 与 R2 binding 存在；不代表 Telegram 实际发送、R2 读写或生产恢复演练已验收。" : "尚未取得 readiness 探测结果；不要据此判断生产链路已验收。"}</span></div><span className="live-chip">{readiness?.ready ? "READY" : "CHECK"}</span></div>
+    <div className="status-banner"><div className="status-icon"><ShieldCheck size={19} /></div><div className="status-message"><strong>{readinessLoadState === "loading" ? "正在检查基础依赖" : readinessLoadState === "error" ? "基础依赖检查不可用" : readiness?.ready ? "基础依赖检查通过" : "基础依赖检查未通过"}</strong><span>{readinessLoadState === "error" ? `readiness 请求失败：${readinessLoadError || "暂时无法读取检查结果。"} 不要据此判断生产链路已验收。` : readinessLoadState === "loading" ? "正在读取 readiness 探测结果；不要据此判断生产链路已验收。" : readiness?.blocking.length ? `阻塞项：${readiness.blocking.map((item) => readinessBlockerText[item] ?? item).join("、")}` : "已探测 D1 可查询，并检查 Telegram Token 与 R2 binding 存在；不代表 Telegram 实际发送、R2 读写或生产恢复演练已验收。"}</span></div><span className="live-chip">{readinessLoadState === "loaded" && readiness?.ready ? "READY" : readinessLoadState === "error" ? "ERROR" : "CHECK"}</span></div>
     <FirstOrderChecklist data={data} onNavigate={onNavigate} />
     <section className="metric-grid"><Metric label="活跃频道" value={metricsAvailable("channels") ? String(data.channels.filter((c) => c.status === "active").length) : "—"} hint={metricsAvailable("channels") ? `${data.channels.length} 个已绑定` : "频道数据尚不可用"} icon={Radio} onClick={() => onNavigate("channels")} /><Metric label="客户总数" value={metricsAvailable("customers") ? String(data.customers.length) : "—"} hint={metricsAvailable("customers") ? "真实 CRM 数据" : "客户数据尚不可用"} icon={Users} onClick={() => onNavigate("customers")} /><Metric label="待处理订单" value={ordersLoaded ? String(pending) : "—"} hint={ordersLoaded ? `${data.orders.length} 笔订单` : "订单数据尚不可用"} icon={Megaphone} onClick={() => onNavigate("orders")} /><Metric label="订单总额" value={revenue} hint="按币种/资产分别合计" icon={CircleDollarSign} onClick={() => onNavigate("orders")} /></section>
     <section className="panel todo-panel"><PanelTitle title="今日待办" kicker="OPERATIONS QUEUE" /><div className="todo-grid"><TodoItem label="待审核付款" value={ordersLoaded && metricsAvailable("pendingPayments") ? pendingReviews : "—"} hint="付款和订单审核" tone={!ordersLoaded || !metricsAvailable("pendingPayments") ? "attention" : pendingReviews ? "attention" : "good"} onClick={() => onNavigate("finance", "finance-pending")} /><TodoItem label="待审核素材" value={metricsAvailable("media") ? pendingMedia : "—"} hint="素材中心" tone={!metricsAvailable("media") ? "attention" : pendingMedia ? "attention" : "good"} onClick={() => onNavigate("media", "media-pending")} /><TodoItem label="待排期订单" value={ordersLoaded ? scheduled : "—"} hint="进入排期日历" tone={!ordersLoaded ? "attention" : scheduled ? "attention" : "good"} onClick={() => onNavigate("schedules", "schedules-calendar")} /><TodoItem label="发布异常" value={metricsAvailable("tasks") ? publishIssues : "—"} hint="失败 / 不确定任务" tone={!metricsAvailable("tasks") ? "attention" : publishIssues ? "danger" : "good"} onClick={() => onNavigate("publishes", "publishes-tasks")} /><TodoItem label="到期删除失败" value={metricsAvailable("expirationFailures") ? data.expirationFailures : "—"} hint="发布任务运维" tone={!metricsAvailable("expirationFailures") ? "attention" : data.expirationFailures ? "danger" : "good"} onClick={() => onNavigate("publishes", "publishes-expiration")} /></div></section>
-    <section className="dashboard-grid"><article className="panel"><PanelTitle title="订单履约" kicker="REAL-TIME" /><div className="progress-list"><Progress label="已发布" value={data.orders.filter((o) => o.status === "published").length} total={Math.max(data.orders.length, 1)} tone="green" /><Progress label="待付款 / 审核" value={data.orders.filter((o) => ["pending_payment", "pending_review"].includes(o.status)).length} total={Math.max(data.orders.length, 1)} tone="orange" /><Progress label="排期中" value={data.orders.filter((o) => ["approved", "scheduled", "publishing"].includes(o.status)).length} total={Math.max(data.orders.length, 1)} tone="blue" /></div><button className="link-button" onClick={() => onNavigate("orders")}>查看全部订单 <ChevronRight size={15} /></button></article><article className="panel"><PanelTitle title="系统状态" kicker="PRODUCTION" /><div className="runtime-list"><Runtime label="API readiness" value={readiness?.ready ? "已就绪" : readiness ? "已阻塞" : "检查中"} good={Boolean(readiness?.ready)} /><Runtime label="Telegram Bot Token" value={health?.dependencies.telegram === "configured" ? "已配置" : "未配置"} good={health?.dependencies.telegram === "configured"} /><Runtime label="数据库探测" value={!readiness ? "检查中" : readiness.blocking.includes("database") ? "不可用" : "可连接"} good={Boolean(readiness && !readiness.blocking.includes("database"))} /><Runtime label="自动发布队列" value={`${data.tasks.length} 个任务`} /></div></article></section>
+    <section className="dashboard-grid"><article className="panel"><PanelTitle title="订单履约" kicker="REAL-TIME" /><div className="progress-list"><Progress label="已发布" value={data.orders.filter((o) => o.status === "published").length} total={Math.max(data.orders.length, 1)} tone="green" /><Progress label="待付款 / 审核" value={data.orders.filter((o) => ["pending_payment", "pending_review"].includes(o.status)).length} total={Math.max(data.orders.length, 1)} tone="orange" /><Progress label="排期中" value={data.orders.filter((o) => ["approved", "scheduled", "publishing"].includes(o.status)).length} total={Math.max(data.orders.length, 1)} tone="blue" /></div><button className="link-button" onClick={() => onNavigate("orders")}>查看全部订单 <ChevronRight size={15} /></button></article><article className="panel"><PanelTitle title="系统状态" kicker="PRODUCTION" /><div className="runtime-list"><Runtime label="API readiness" value={readinessLoadState === "loading" ? "检查中" : readinessLoadState === "error" ? "暂不可用" : readiness?.ready ? "已就绪" : "已阻塞"} good={readinessLoadState === "loaded" && Boolean(readiness?.ready)} /><Runtime label="Telegram Bot Token" value={healthLoadState === "loading" ? "检查中" : healthLoadState === "error" ? "暂不可用" : health?.dependencies.telegram === "configured" ? "已配置" : health?.dependencies.telegram === "not_configured" ? "未配置" : "暂不可用"} good={healthLoadState === "loaded" && health?.dependencies.telegram === "configured"} /><Runtime label="数据库探测" value={readinessLoadState === "loading" ? "检查中" : readinessLoadState === "error" ? "暂不可用" : readiness?.blocking.includes("database") ? "不可用" : "可连接"} good={readinessLoadState === "loaded" && Boolean(readiness && !readiness.blocking.includes("database"))} /><Runtime label="自动发布队列" value={`${data.tasks.length} 个任务`} /></div>{readinessLoadState === "error" && <div className="error-banner" role="alert">readiness 检查不可用：{readinessLoadError || "暂时无法取得依赖检查结果；不要据此判断已验收。"}</div>}{healthLoadState === "error" && <div className="error-banner" role="alert">健康检查不可用：{healthLoadError || "暂时无法确认 Telegram Token 状态。"}</div>}</article></section>
     <section className="panel table-panel"><PanelTitle title="最近订单" kicker="WORKSPACE ACTIVITY" action={<button className="secondary-button small" onClick={() => onNavigate("orders")}>管理订单</button>} />{data.orders.length ? <OrderTable orders={data.orders.slice(0, 5)} /> : data.setupLoadState.orders === "loading" ? <div className="form-message" role="status">正在加载最近订单…</div> : data.setupLoadState.orders === "error" ? <div className="error-banner" role="alert">最近订单加载失败：{data.setupLoadErrors.orders || "请重试。"} <button type="button" className="secondary-button small" onClick={() => void onRefresh()}>重试</button></div> : <Empty title="还没有订单" text="先绑定频道、创建客户和广告套餐，即可创建第一笔真实订单。" action="去绑定频道" onClick={() => onNavigate("channels")} />}</section>
   </>;
 }
@@ -374,7 +411,7 @@ function Members() {
       <PanelTitle title="工作空间成员" kicker={`${members.length} MEMBERS`} action={<button type="button" className="secondary-button small" onClick={() => void load()} disabled={loading || busy !== null} aria-busy={loading}><RefreshCw size={14} className={loading ? "spin" : ""} />刷新</button>} />
       <p className="form-message">当前版本通过 Telegram 用户 ID 建立成员关系；owner 不能被降级或暂停。暂停成员后将无法继续使用当前工作空间。</p>
       {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
-      {operationError && <div className="error-banner" role="alert">成员更新失败：{operationError}</div>}
+      {operationError && <div className="error-banner" role="alert">成员更新失败：{operationError}。请检查网络连接后重试。</div>}
       {loadError && <div className="error-banner" role="alert">成员列表读取失败：{loadError} <button type="button" className="secondary-button small" onClick={() => void load()} disabled={loading}>重试</button></div>}
       {loading && !members.length ? <div className="form-message" role="status">正在加载成员…</div> : members.length ? <div className="record-list">{members.map((member) => <div className="record-row" key={member.userId}>
         <div><strong>{member.displayName}</strong><span>{member.username ? `@${member.username.replace(/^@/, "")}` : `Telegram ID：${member.telegramUserId}`}</span><small>加入：{new Date(member.joinedAt).toLocaleString("zh-CN")} · 最近登录：{member.lastSeenAt ? new Date(member.lastSeenAt).toLocaleString("zh-CN") : "暂无记录"}</small></div>
@@ -399,7 +436,7 @@ function Audit() {
     <PanelTitle title="操作审计" kicker={`${logs.length} LOGS`} action={<button type="button" className="secondary-button small" onClick={() => void load()} disabled={loading} aria-busy={loading}><RefreshCw size={14} className={loading ? "spin" : ""} />刷新</button>} />
     <p className="form-message">审计记录按当前租户隔离，展示操作者、动作、对象、结果及操作前后摘要；敏感凭证不会写入日志。</p>
     {error && <div className="error-banner" role="alert">审计日志读取失败：{error} <button type="button" className="secondary-button small" onClick={() => void load()} disabled={loading}>重试</button></div>}
-    {loading && !logs.length ? <div className="form-message" role="status">正在加载审计日志…</div> : logs.length ? <div className="record-list">{logs.map((log) => <div className="record-row" key={log.id}><div><strong>{log.actorDisplayName || log.actorUserId || "系统"} · {log.action}</strong><span>{log.entityType} / {log.entityId} · {log.result}</span><small>{new Date(log.createdAt).toLocaleString("zh-CN")} · {log.source}</small>{(log.beforeSummary || log.afterSummary) && <small>前：{log.beforeSummary || "—"} · 后：{log.afterSummary || "—"}</small>}</div></div>)}</div> : !error && <Empty title="暂无审计记录" text="后续成员和关键业务操作会在这里按时间倒序显示。" />}
+    {loading && !logs.length ? <div className="form-message" role="status">正在加载审计日志…</div> : logs.length ? <div className="record-list">{logs.map((log) => <div className="record-row" key={log.id}><div><strong>{log.actorDisplayName || log.actorUserId || "系统"} · {log.action}</strong><span>{log.entityType} / {log.entityId} · {log.result}</span><div className="audit-field"><span className="audit-field-label">操作时间</span><span className="audit-field-value">{new Date(log.createdAt).toLocaleString("zh-CN")}</span></div><div className="audit-field"><span className="audit-field-label">来源</span><span className="audit-field-value">{log.source}</span></div>{(log.beforeSummary || log.afterSummary) && <div className="audit-field"><span className="audit-field-label">变更摘要</span><span className="audit-field-value">前：{log.beforeSummary || "—"} · 后：{log.afterSummary || "—"}</span></div>}</div></div>)}</div> : !error && <Empty title="暂无审计记录" text="后续成员和关键业务操作会在这里按时间倒序显示。" />}
   </section>;
 }
 
@@ -413,6 +450,7 @@ function MediaCenter({ assets, loadState, loadError, onRefresh }: { assets: Medi
   const [tab, setTab] = useState<"pending" | "all">("pending");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<MediaAsset | null>(null);
+  const isDrawerOpen = selected !== null;
   const [note, setNote] = useState("");
   const [replacement, setReplacement] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -423,6 +461,51 @@ function MediaCenter({ assets, loadState, loadError, onRefresh }: { assets: Medi
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const rejectNoteRef = useRef<HTMLTextAreaElement>(null);
+  const detailDrawerRef = useRef<HTMLElement>(null);
+  const detailReturnFocusRef = useRef<HTMLElement | null>(null);
+  const busyRef = useRef<string | null>(busy);
+  busyRef.current = busy;
+  const closeDetails = useCallback((force = false) => {
+    if (busyRef.current && !force) return;
+    setSelected(null);
+    setNote("");
+    setReplacement("");
+  }, []);
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    const originalBodyOverflow = document.body.style.overflow;
+    const originalDocumentOverflow = document.documentElement.style.overflow;
+    const returnFocusTarget = detailReturnFocusRef.current;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    const frame = window.requestAnimationFrame(() => {
+      const drawer = detailDrawerRef.current;
+      const initialFocus = drawer?.querySelector<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+      (initialFocus ?? drawer)?.focus();
+    });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (!busyRef.current) closeDetails();
+        return;
+      }
+      if (event.key !== "Tab" || !detailDrawerRef.current) return;
+      const focusable = Array.from(detailDrawerRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((element) => element.offsetParent !== null);
+      if (!focusable.length) { event.preventDefault(); detailDrawerRef.current.focus(); return; }
+      const first = focusable[0]; const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !detailDrawerRef.current.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (document.activeElement === last || !detailDrawerRef.current.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = originalBodyOverflow;
+      document.documentElement.style.overflow = originalDocumentOverflow;
+      if (returnFocusTarget?.isConnected) returnFocusTarget.focus();
+    };
+  }, [isDrawerOpen, closeDetails]);
 
   useEffect(() => {
     if (!selected) { setPreviewUrl(null); setPreviewMime(""); setPreviewError(""); return; }
@@ -450,17 +533,12 @@ function MediaCenter({ assets, loadState, loadError, onRefresh }: { assets: Medi
   });
   const alternatives = selected ? assets.filter((candidate) => candidate.id !== selected.id && candidate.media_type === selected.media_type) : [];
 
-  const openDetails = (asset: MediaAsset) => {
+  const openDetails = (asset: MediaAsset, trigger: HTMLElement) => {
+    detailReturnFocusRef.current = trigger;
     setSelected(asset);
     setNote("");
     setReplacement("");
     setError("");
-  };
-  const closeDetails = (force = false) => {
-    if (busy && !force) return;
-    setSelected(null);
-    setNote("");
-    setReplacement("");
   };
   const act = async (action: "approved" | "rejected" | "replace") => {
     if (!selected) return;
@@ -498,9 +576,9 @@ function MediaCenter({ assets, loadState, loadError, onRefresh }: { assets: Medi
         <div className="media-inbox-count"><strong>{pendingAssets.length}</strong><span>待处理</span></div>
       </div>
       <div className="media-inbox-toolbar">
-        <div className="media-inbox-tabs" role="tablist" aria-label="素材范围">
-          <button type="button" className={tab === "pending" ? "active" : ""} onClick={() => setTab("pending")}>待处理 <b>{pendingAssets.length}</b></button>
-          <button type="button" className={tab === "all" ? "active" : ""} onClick={() => setTab("all")}>全部素材 <b>{assets.length}</b></button>
+        <div className="media-inbox-tabs" role="group" aria-label="素材筛选">
+          <button type="button" aria-pressed={tab === "pending"} className={tab === "pending" ? "active" : ""} onClick={() => setTab("pending")}>待处理 <b>{pendingAssets.length}</b></button>
+          <button type="button" aria-pressed={tab === "all"} className={tab === "all" ? "active" : ""} onClick={() => setTab("all")}>全部素材 <b>{assets.length}</b></button>
         </div>
         <label className="media-search"><span>搜索</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索文件名" aria-label="搜索素材文件名" /></label>
       </div>
@@ -509,7 +587,7 @@ function MediaCenter({ assets, loadState, loadError, onRefresh }: { assets: Medi
       <ResourceLoadFeedback label="素材" loadState={loadState} loadError={loadError} hasData={assets.length > 0} onRefresh={onRefresh} />
       {visible.length ? <div className="media-inbox-list">{visible.map((asset) => {
         const status = asset.review_status || "pending";
-        return <button type="button" className="media-inbox-card" key={asset.id} onClick={() => openDetails(asset)}>
+        return <button type="button" className="media-inbox-card" key={asset.id} onClick={(event) => openDetails(asset, event.currentTarget)}>
           <span className={`media-inbox-icon ${asset.media_type}`} aria-hidden="true"><FileImage size={19} /></span>
           <span className="media-inbox-card-copy"><strong>{asset.file_name || `${typeLabel(asset.media_type)}素材`}</strong><span>{formatMeta(asset)}</span><small>{formatTime(asset.created_at)}</small></span>
           <span className={`media-inbox-status ${status}`}><i />{statusLabel(status)}<ChevronRight size={16} /></span>
@@ -517,7 +595,7 @@ function MediaCenter({ assets, loadState, loadError, onRefresh }: { assets: Medi
       })}</div> : loadState === "loaded" ? <Empty title={tab === "pending" ? "没有待处理素材" : "暂无素材"} text={query ? "换一个文件名试试。" : "Webhook 收集到的图片、视频、文件和媒体组会出现在这里。"} /> : null}
     </section>
     {selected && <div className="media-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDetails(); }}>
-      <aside className="media-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="media-detail-title">
+      <aside ref={detailDrawerRef} className="media-detail-drawer" role="dialog" aria-modal="true" aria-labelledby="media-detail-title" tabIndex={-1}>
         <header className="media-detail-header"><div><div className="panel-kicker">MEDIA DETAIL</div><h2 id="media-detail-title">素材详情</h2></div><button type="button" className="icon-button" onClick={() => closeDetails()} aria-label="关闭素材详情"><X size={18} /></button></header>
         <div className="media-detail-body">
           <div className="media-detail-preview">{previewLoading && <span>正在加载预览…</span>}{previewError && <><FileImage size={30} /><span>{previewError}</span></>}{!previewLoading && !previewError && previewUrl && ((selected.media_type === "photo") || previewMime.startsWith("image/")) && <img src={previewUrl} alt={selected.file_name || "素材预览"} />}{!previewLoading && !previewError && previewUrl && ((selected.media_type === "video") || previewMime.startsWith("video/")) && <video src={previewUrl} controls playsInline preload="metadata" />}{!previewLoading && !previewError && previewUrl && selected.media_type !== "photo" && selected.media_type !== "video" && !previewMime.startsWith("image/") && !previewMime.startsWith("video/") && (previewMime === "application/pdf" ? <iframe src={previewUrl} title={selected.file_name || "文件预览"} /> : <><FileImage size={30} /><span>此文件类型暂不支持内嵌预览</span><a className="secondary-button small" href={previewUrl} download={selected.file_name || "素材文件"}>下载素材</a></>)}</div>
@@ -562,15 +640,26 @@ function Channels({ channels, loadState, loadError, onRefresh }: { channels: Cha
     if (!(await confirm({ title: "确认重新绑定频道", description: "将重新检查 Bot 管理员权限并恢复此频道供新订单选择。", confirmLabel: "继续绑定" }))) return;
     await bind(channel.telegram_chat_id);
   };
-  return <><section className="action-panel panel"><div><div className="panel-kicker">CHANNEL ACCESS</div><h2>绑定 Telegram 频道</h2><p>先将 @TGAdOpsBot 添加为频道管理员，并授予发布、编辑和删除消息权限，再输入频道用户名或 Chat ID。</p></div><div className="inline-form"><label className="form-field"><span>频道用户名或 Chat ID *</span><input value={chatId} onChange={(e) => setChatId(e.target.value)} placeholder="例如 @your_channel 或 -100…" autoCapitalize="none" autoCorrect="off" /></label><button type="button" className="primary-button" onClick={() => void bind(chatId.trim())} disabled={busy !== null || !chatId.trim()}>{busy === "bind" ? "检查中…" : "绑定并检查"}</button></div>{message && <div className="form-message" role="status">{message}</div>}{error && <div className="error-banner" role="alert">{error}</div>}</section><section className="panel table-panel"><PanelTitle title="已绑定频道" kicker={`${channels.length} CHANNELS`} /><ResourceLoadFeedback label="频道" loadState={loadState} loadError={loadError} hasData={channels.length > 0} onRefresh={onRefresh} />{channels.length ? <ChannelTable channels={channels} busy={busy} onRecheck={(channel) => void recheck(channel)} onUnbind={(channel) => void unbind(channel)} onRebind={(channel) => void rebind(channel)} /> : loadState === "loaded" ? <Empty title="暂无已绑定频道" text="绑定第一个频道后，广告套餐和订单才能选择真实投放渠道。" /> : null}</section>{dialog}</>;
+  return <><section className="action-panel panel"><div><div className="panel-kicker">CHANNEL ACCESS</div><h2>绑定 Telegram 频道</h2><p>先将 @TGAdOpsBot 添加为频道管理员，并授予发布、编辑和删除消息权限，再输入频道用户名或 Chat ID。</p></div><form className="inline-form" onSubmit={(event) => { event.preventDefault(); if (busy === null && chatId.trim()) void bind(chatId.trim()); }}><label className="form-field"><span>频道用户名或 Chat ID *</span><input value={chatId} onChange={(e) => setChatId(e.target.value)} placeholder="例如 @your_channel 或 -100…" autoCapitalize="none" autoCorrect="off" /></label><button type="submit" className="primary-button" disabled={busy !== null || !chatId.trim()}>{busy === "bind" ? "检查中…" : "绑定并检查"}</button></form>{message && <div className="form-message" role="status">{message}</div>}{error && <div className="error-banner" role="alert">{error}</div>}</section><section className="panel table-panel"><PanelTitle title="已绑定频道" kicker={`${channels.length} CHANNELS`} /><ResourceLoadFeedback label="频道" loadState={loadState} loadError={loadError} hasData={channels.length > 0} onRefresh={onRefresh} />{channels.length ? <ChannelTable channels={channels} busy={busy} onRecheck={(channel) => void recheck(channel)} onUnbind={(channel) => void unbind(channel)} onRebind={(channel) => void rebind(channel)} /> : loadState === "loaded" ? <Empty title="暂无已绑定频道" text="绑定第一个频道后，广告套餐和订单才能选择真实投放渠道。" /> : null}</section>{dialog}</>;
 }
 function Customers({ customers, loadState, loadError, onRefresh }: { customers: Customer[]; loadState: SetupLoadStatus; loadError: string; onRefresh: () => Promise<void> }) {
   const [editing, setEditing] = useState<Customer | null>(null);
   const [name, setName] = useState(""); const [contact, setContact] = useState(""); const [telegramUserId, setTelegramUserId] = useState(""); const [telegramUsername, setTelegramUsername] = useState(""); const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false); const [message, setMessage] = useState(""); const [error, setError] = useState("");
   const { confirm, dialog } = useConfirmDialog();
+  const customerFormRef = useRef<HTMLFormElement>(null);
+  const customerNameInputRef = useRef<HTMLInputElement>(null);
+  const [editFocusRequest, setEditFocusRequest] = useState(0);
   const reset = () => { setEditing(null); setName(""); setContact(""); setTelegramUserId(""); setTelegramUsername(""); setNotes(""); setMessage(""); setError(""); };
-  const beginEdit = (customer: Customer) => { setEditing(customer); setName(customer.name); setContact(customer.contact ?? ""); setTelegramUserId(customer.telegram_user_id ?? ""); setTelegramUsername(customer.telegram_username ?? ""); setNotes(customer.notes ?? ""); setError(""); setMessage(""); };
+  const beginEdit = (customer: Customer) => { setEditing(customer); setName(customer.name); setContact(customer.contact ?? ""); setTelegramUserId(customer.telegram_user_id ?? ""); setTelegramUsername(customer.telegram_username ?? ""); setNotes(customer.notes ?? ""); setError(""); setMessage(""); setEditFocusRequest((request) => request + 1); };
+  useEffect(() => {
+    if (!editFocusRequest) return;
+    const frame = window.requestAnimationFrame(() => {
+      customerFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      customerNameInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [editFocusRequest]);
   const submit = async () => {
     if (!name.trim()) { setError("请填写客户名称"); return; }
     setBusy(true); setError(""); setMessage("");
@@ -591,7 +680,7 @@ function Customers({ customers, loadState, loadError, onRefresh }: { customers: 
     catch (reason) { setError(reason instanceof Error ? reason.message : "客户状态更新失败"); }
     finally { setBusy(false); }
   };
-  return <><section className="action-panel panel customer-form-panel"><form onSubmit={(event) => { event.preventDefault(); if (!busy) void submit(); }}><div className="customer-form-heading"><div><div className="panel-kicker">CRM</div><h2>{editing ? `编辑客户：${editing.name}` : "新增客户"}</h2><p>填写 Telegram 用户 ID 或用户名后，系统才能向客户发送订单状态通知；停用仅阻止新订单，历史记录保留。</p></div><div className="button-row customer-form-actions"><button type="submit" className="primary-button" disabled={busy}>{busy ? "保存中…" : editing ? "保存修改" : "保存客户"}</button>{editing && <button type="button" className="secondary-button" onClick={reset} disabled={busy}>取消编辑</button>}</div></div><div className="form-grid customer-form-grid"><label className="form-field"><span>客户名称 *</span><input value={name} onChange={(e) => setName(e.target.value)} autoComplete="organization" /></label><label className="form-field"><span>联系方式</span><input value={contact} onChange={(e) => setContact(e.target.value)} autoComplete="tel" /></label><label className="form-field"><span>Telegram 用户 ID</span><input value={telegramUserId} onChange={(e) => setTelegramUserId(e.target.value)} inputMode="numeric" /></label><label className="form-field"><span>Telegram 用户名</span><input value={telegramUsername} onChange={(e) => setTelegramUsername(e.target.value)} autoCapitalize="none" autoCorrect="off" /></label><label className="form-field"><span>客户备注</span><input value={notes} onChange={(e) => setNotes(e.target.value)} /></label></div>{message && <div className="form-message" role="status">{message}</div>}{error && <div className="error-banner" role="alert">{error}</div>}</form></section><section className="panel table-panel"><PanelTitle title="客户列表" kicker={`${customers.length} CUSTOMERS`} /><ResourceLoadFeedback label="客户" loadState={loadState} loadError={loadError} hasData={customers.length > 0} onRefresh={onRefresh} />{customers.length ? <CustomerTable customers={customers} busy={busy} onEdit={beginEdit} onToggleStatus={(customer) => void toggleStatus(customer)} /> : loadState === "loaded" ? <Empty title="暂无客户" text="先新增一个客户，再创建订单。" /> : null}</section>{dialog}</>;
+  return <><section className="action-panel panel customer-form-panel"><form ref={customerFormRef} className="customer-form-panel" onSubmit={(event) => { event.preventDefault(); if (!busy) void submit(); }}><div className="customer-form-heading"><div><div className="panel-kicker">CRM</div><h2>{editing ? `编辑客户：${editing.name}` : "新增客户"}</h2><p>填写 Telegram 用户 ID 或用户名后，系统才能向客户发送订单状态通知；停用仅阻止新订单，历史记录保留。</p></div><div className="button-row customer-form-actions"><button type="submit" className="primary-button" disabled={busy}>{busy ? "保存中…" : editing ? "保存修改" : "保存客户"}</button>{editing && <button type="button" className="secondary-button" onClick={reset} disabled={busy}>取消编辑</button>}</div></div><div className="form-grid customer-form-grid"><label className="form-field"><span>客户名称 *</span><input ref={customerNameInputRef} value={name} onChange={(e) => setName(e.target.value)} autoComplete="organization" /></label><label className="form-field"><span>联系方式</span><input value={contact} onChange={(e) => setContact(e.target.value)} autoComplete="tel" /></label><label className="form-field"><span>Telegram 用户 ID</span><input value={telegramUserId} onChange={(e) => setTelegramUserId(e.target.value)} inputMode="numeric" /></label><label className="form-field"><span>Telegram 用户名</span><input value={telegramUsername} onChange={(e) => setTelegramUsername(e.target.value)} autoCapitalize="none" autoCorrect="off" /></label><label className="form-field"><span>客户备注</span><input value={notes} onChange={(e) => setNotes(e.target.value)} /></label></div>{message && <div className="form-message" role="status">{message}</div>}{error && <div className="error-banner" role="alert">{error}</div>}</form></section><section className="panel table-panel"><PanelTitle title="客户列表" kicker={`${customers.length} CUSTOMERS`} /><ResourceLoadFeedback label="客户" loadState={loadState} loadError={loadError} hasData={customers.length > 0} onRefresh={onRefresh} />{customers.length ? <CustomerTable customers={customers} busy={busy} onEdit={beginEdit} onToggleStatus={(customer) => void toggleStatus(customer)} /> : loadState === "loaded" ? <Empty title="暂无客户" text="先新增一个客户，再创建订单。" /> : null}</section>{dialog}</>;
 }
 function Packages({ packages, loadState, loadError, onRefresh }: { packages: Package[]; loadState: SetupLoadStatus; loadError: string; onRefresh: () => Promise<void> }) {
   const [editing, setEditing] = useState<Package | null>(null);
@@ -662,10 +751,10 @@ function AlertSettings() {
   return <>
     <section className="action-panel panel">
       <div><div className="panel-kicker">TELEGRAM OPERATIONS ALERTS</div><h2>配置 Telegram 告警</h2><p>输入一个接收运维告警的群组或频道 Chat ID。私有群通常是 -100 开头的数字；公开频道可填写 @username。保存会添加或重新启用此目标，不会自动移除其他已保存目标。</p></div>
-      <div className="form-grid alert-settings-form">
+      <form className="form-grid alert-settings-form" onSubmit={(event) => { event.preventDefault(); if (!busy && loadState !== "loading" && chatId.trim()) void save(); }}>
         <label className="form-field"><span>告警接收目标 *</span><input value={chatId} onChange={(event) => setChatId(event.target.value)} placeholder="例如 -1001234567890 或 @my_alerts" autoCapitalize="none" autoCorrect="off" /></label>
-        <button type="button" className="primary-button" onClick={() => void save()} disabled={busy || loadState === "loading" || !chatId.trim()}>{busy ? "保存中…" : loadState === "loading" ? "正在读取配置…" : "保存告警目标"}</button>
-      </div>
+        <button type="submit" className="primary-button" disabled={busy || loadState === "loading" || !chatId.trim()}>{busy ? "保存中…" : loadState === "loading" ? "正在读取配置…" : "保存告警目标"}</button>
+      </form>
       {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
       {error && <div className="error-banner" role="alert">{error}</div>}
     </section>
