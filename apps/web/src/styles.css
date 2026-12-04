@@ -191,6 +191,7 @@ h1 { margin-top: 7px; color: #182235; font-size: clamp(28px, 3vw, 36px); font-we
 .table-head, .table-row { display: grid; grid-template-columns: 1.35fr 1fr .8fr .9fr; align-items: center; gap: 12px; min-width: 600px; }
 .data-table.channel-table .table-head, .data-table.channel-table .table-row { grid-template-columns: 1.3fr .8fr .6fr 1fr 1.7fr; min-width: 820px; }
 .data-table.customer-table .table-head, .data-table.customer-table .table-row { grid-template-columns: 1.05fr 1.35fr 1fr .65fr .85fr 1.1fr; min-width: 920px; }
+.customer-card-list { display: none; }
 .customer-telegram-identity { display: grid; gap: 4px; }
 .customer-telegram-identity > span { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
 .customer-telegram-identity small { flex: 0 0 auto; color: var(--text-muted); font-size: 9px; }
@@ -976,18 +977,27 @@ button { -webkit-appearance: none; appearance: none; }
   .data-table.channel-table .table-row { gap: 0; padding: 7px 14px; }
   .data-table.channel-table .table-row > .table-field { display: flex; }
   .data-table.channel-table .table-row > .table-field::before { content: none; }
-  .data-table.customer-table .customer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 12px; padding: 12px 14px; }
-  .data-table.customer-table .customer-card-name { grid-column: 1; grid-row: 1; align-items: flex-start; padding: 8px 0 10px; border-bottom: 0; }
-  .data-table.customer-table .customer-card-name strong { font-size: 14px; }
-  .data-table.customer-table .customer-card-status { grid-column: 2; grid-row: 1; align-items: center; justify-self: end; padding: 8px 0 10px; border-bottom: 0; }
-  .data-table.customer-table .customer-card-status > :not(.table-field-label) { max-width: none; }
-  .data-table.customer-table .customer-card-telegram, .data-table.customer-table .customer-card-contact, .data-table.customer-table .customer-card-spend, .data-table.customer-table .customer-card-actions { grid-column: 1 / -1; }
-  .data-table.customer-table .customer-card-telegram { flex-direction: column; align-items: stretch; gap: 8px; }
-  .data-table.customer-table .customer-card-telegram > .customer-telegram-identity { width: 100%; max-width: 100%; text-align: left; }
-  .data-table.customer-table .customer-telegram-identity > span { justify-content: space-between; }
-  .data-table.customer-table .customer-telegram-identity strong { text-align: right; }
-  .data-table.customer-table .customer-card-actions { align-items: center; padding-top: 10px; border-bottom: 0; }
-  .data-table.customer-table .customer-card-actions .button-row { display: flex; flex: 1 1 auto; justify-content: flex-end; gap: 8px; }
+  .customer-card-list { display: grid; gap: 8px; }
+  .customer-table-desktop { display: none; }
+  .customer-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-solid); box-shadow: 0 1px 4px rgba(24,42,72,.035); }
+  .customer-card-summary { display: grid; grid-template-columns: minmax(0, 1fr) 18px; grid-template-rows: auto auto; align-items: center; gap: 4px 8px; padding: 10px 12px; list-style: none; cursor: pointer; }
+  .customer-card-summary::-webkit-details-marker { display: none; }
+  .customer-card-summary::marker { content: ""; }
+  .customer-card-summary-main { display: flex; min-width: 0; align-items: center; gap: 8px; }
+  .customer-card-summary-main > strong { min-width: 0; flex: 1 1 auto; overflow: hidden; color: var(--ink); font-size: 13px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+  .customer-card-summary-meta { display: flex; grid-column: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 9px; color: var(--text-muted); font-size: 10px; line-height: 1.4; }
+  .customer-card-summary-identity { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .customer-card-summary-spend { flex: 0 0 auto; color: var(--text-secondary); white-space: nowrap; }
+  .customer-card-summary-spend > span { color: var(--text-muted); font-weight: 500; }
+  .customer-card-chevron { grid-column: 2; grid-row: 1 / span 2; justify-self: end; color: var(--text-muted); transition: transform .16s ease; }
+  .customer-card[open] .customer-card-chevron { transform: rotate(90deg); }
+  .customer-card-details { margin: 0 12px 10px; padding-top: 9px; border-top: 1px solid var(--line); }
+  .customer-card-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  .customer-card-fact { display: grid; min-width: 0; gap: 3px; }
+  .customer-card-fact-contact { grid-column: 1 / -1; }
+  .customer-card-fact > span { color: var(--text-muted); font-size: 9px; }
+  .customer-card-fact > strong { min-width: 0; overflow-wrap: anywhere; color: var(--text-secondary); font-size: 10px; font-weight: 600; }
+  .customer-card-actions { justify-content: flex-end; gap: 8px; margin-top: 10px; }
   .order-list-item { grid-template-columns: minmax(0, 1fr) auto 14px; gap: 9px; padding: 13px 11px; }
   .order-list-meta { display: grid; justify-items: end; gap: 4px; }
   .order-detail-backdrop { align-items: flex-end; }
