@@ -42,7 +42,7 @@ type DataState = { channels: Channel[]; customers: Customer[]; packages: Package
 const emptyData: DataState = { channels: [], customers: [], packages: [], orders: [], schedules: [], tasks: [], media: [], expirationFailures: 0, pendingPayments: [], pendingPaymentsError: null, setupLoadState: initialSetupLoadState, setupLoadErrors: {} };
 const money = (minor: number, currency = "CNY", scale = 2, network?: string | null) => formatMoney(minor, currency, scale, network);
 function minorToInput(minor: number, scale: number): string { const atomic = BigInt(Math.trunc(minor)); const divisor = 10n ** BigInt(scale); const whole = atomic / divisor; const fraction = scale ? (atomic % divisor).toString().padStart(scale, "0").replace(/0+$/, "") : ""; return fraction ? `${whole}.${fraction}` : whole.toString(); }
-function currencyTotals(orders: Order[]): string { const totals = new Map<string, { amount: number; currency: string; scale: number; network?: string | null }>(); for (const order of orders) { const key = `${order.currency}:${order.currency_scale}:${order.network ?? ""}`; const current = totals.get(key) ?? { amount: 0, currency: order.currency, scale: order.currency_scale, network: order.network }; current.amount += Number(order.receivable_minor || 0); totals.set(key, current); } return [...totals.values()].map((item) => money(item.amount, item.currency, item.scale, item.network)).join(" · ") || "—"; }
+function currencyTotals(orders: Order[]): string[] { const totals = new Map<string, { amount: number; currency: string; scale: number; network?: string | null }>(); for (const order of orders) { const key = `${order.currency}:${order.currency_scale}:${order.network ?? ""}`; const current = totals.get(key) ?? { amount: 0, currency: order.currency, scale: order.currency_scale, network: order.network }; current.amount += Number(order.receivable_minor || 0); totals.set(key, current); } return [...totals.values()].map((item) => money(item.amount, item.currency, item.scale, item.network)); }
 const statusText: Record<string, string> = { active: "正常", new: "新客户", normal: "正常", inactive: "已停用", unbound: "已解绑", permission_error: "权限异常", draft: "草稿", pending_payment: "待付款", paid: "已付款", pending_review: "待审核", approved: "已通过", scheduled: "已排期", publishing: "发布中", published: "已发布", completed: "已完成", cancelled: "已取消", failed: "失败", queued: "排队中", processing: "处理中", success: "成功" };
 const orderStatusOptions = ["draft", "pending_payment", "paid", "scheduled", "publishing", "published", "completed", "failed", "cancelled"] as const;
 const paymentMethodText: Record<string, string> = { wechat: "微信", alipay: "支付宝", crypto: "数字货币", bank_transfer: "银行转账（历史记录）", cash: "现金（历史记录）", other: "其他（历史记录）" };
@@ -286,7 +286,7 @@ function pageSubtitle(page: Page) { return ({ overview: "查看真实业务指�
 function Overview({ data, health, healthLoadState, healthLoadError, readiness, readinessLoadState, readinessLoadError, onNavigate, onRefresh }: { data: DataState; health: HealthPayload | null; healthLoadState: ProbeLoadStatus; healthLoadError: string; readiness: HealthReadiness | null; readinessLoadState: ProbeLoadStatus; readinessLoadError: string; onNavigate: (page: Page, focus?: WorkspaceFocus) => void; onRefresh: () => Promise<void> }) {
   const ordersLoaded = data.setupLoadState.orders === "loaded";
   const metricsAvailable = (resource: keyof SetupLoadState) => data.setupLoadState[resource] === "loaded";
-  const revenue = ordersLoaded ? currencyTotals(data.orders) : "—";
+  const revenue = ordersLoaded ? currencyTotals(data.orders) : ["—"];
   const pending = data.orders.filter((o) => ["draft", "pending_payment", "pending_review", "approved", "scheduled"].includes(o.status)).length;
   const pendingReviews = data.orders.filter((o) => o.status === "pending_review").length + data.pendingPayments.length;
   const pendingMedia = data.media.filter((asset) => (asset.review_status || "pending") === "pending").length;
@@ -350,8 +350,11 @@ function FirstOrderChecklist({ data, onNavigate }: { data: DataState; onNavigate
   </div>
 </section>;
 }
-function Metric({ label, value, hint, icon: Icon, onClick }: { label: string; value: string; hint: string; icon: typeof Radio; onClick?: () => void }) {
-  const content = <><div className="metric-icon"><Icon size={18} /></div><div className="metric-label">{label}</div><div className="metric-value">{value}</div><div className="metric-hint">{hint}</div></>;
+function Metric({ label, value, hint, icon: Icon, onClick }: { label: string; value: string | string[]; hint: string; icon: typeof Radio; onClick?: () => void }) {
+  const displayedValue = Array.isArray(value) && value.length > 1
+    ? <div className="metric-value-list" role="list" aria-label="订单总额按币种和网络分别汇总">{value.map((item, index) => <div className="metric-value-line" role="listitem" key={`${item}-${index}`}>{item}</div>)}</div>
+    : <div className="metric-value">{Array.isArray(value) ? value[0] ?? "—" : value}</div>;
+  const content = <><div className="metric-icon"><Icon size={18} /></div><div className="metric-label">{label}</div>{displayedValue}<div className="metric-hint">{hint}</div></>;
   return onClick ? <button className="metric-card" onClick={onClick}>{content}</button> : <div className="metric-card metric-card-static">{content}</div>;
 }
 function TodoItem({ label, value, hint, tone, onClick }: { label: string; value: number | string; hint: string; tone: "good" | "attention" | "danger"; onClick: () => void }) { return <button className={`todo-item ${tone}`} onClick={onClick}><span className="todo-item-label">{label}</span><strong>{value}</strong><span className="todo-item-hint">{hint}</span><ChevronRight size={15} /></button>; }
