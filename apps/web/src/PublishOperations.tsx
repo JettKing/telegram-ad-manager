@@ -10,10 +10,11 @@ function PanelTitle({ title, kicker }: { title: string; kicker: string }) { retu
 function Runtime({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div className="runtime-row"><span>{label}</span><StatusBadge label={value} tone={good ? "success" : "neutral"} /></div>; }
 function Empty({ title, text }: { title: string; text: string }) { return <div className="empty-state"><div className="empty-icon"><Activity size={20} /></div><h3>{title}</h3><p>{text}</p></div>; }
 const retryableStatuses = ["failed", "uncertain", "dead_letter", "cancelled"];
+type LoadStatus = "loading" | "loaded" | "error";
 const taskDate = (value?: string | null) => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleString("zh-CN") : "—";
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
-export default function PublishOperations({ tasks, orders, schedules, onNavigate, onRefresh }: { tasks: PublishTask[]; orders: Order[]; schedules: Schedule[]; onNavigate: (page: "orders" | "schedules", focus?: `order:${string}` | `schedule-row:${string}`) => void; onRefresh: () => Promise<void> }) {
+export default function PublishOperations({ tasks, tasksLoadState, tasksLoadError, orders, schedules, onNavigate, onRefresh }: { tasks: PublishTask[]; tasksLoadState: LoadStatus; tasksLoadError: string; orders: Order[]; schedules: Schedule[]; onNavigate: (page: "orders" | "schedules", focus?: `order:${string}` | `schedule-row:${string}`) => void; onRefresh: () => Promise<void> }) {
   const [summary, setSummary] = useState<OperationsSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState("");
@@ -177,6 +178,8 @@ export default function PublishOperations({ tasks, orders, schedules, onNavigate
 
     <section className="panel table-panel">
       <PanelTitle title="任务列表" kicker={`${tasks.length} TASKS`} />
+      {tasksLoadState === "loading" && !tasks.length && <div className="form-message" role="status">正在加载发布任务…</div>}
+      {tasksLoadState === "error" && <div className="error-banner" role="alert">发布任务列表加载失败：{tasksLoadError || "请重试。"} <button type="button" className="secondary-button small" onClick={() => void onRefresh()}>重试</button></div>}
       {tasks.length ? <><BulkActionBar label="全选当前列表中的可重试任务" selectedCount={selectedCount} totalCount={retryableTasks.length} onSelectAll={(selected) => setSelectedTaskIds(selected ? retryableTasks.map((task) => task.id) : [])} actions={[{ label: "批量重试", disabled: busy !== null || selectedCount === 0, onClick: () => void bulkRetry() }]} /><p className="form-message">全选范围：当前列表中状态为失败、不确定、死信或已取消的任务；排队中等不可重试任务不纳入。</p><div className="record-list">{tasks.map((task) => {
         const retryable = retryableStatuses.includes(task.status);
         const actionable = [...retryableStatuses, "queued"].includes(task.status);
@@ -184,7 +187,7 @@ export default function PublishOperations({ tasks, orders, schedules, onNavigate
         const order = orders.find((item) => item.id === task.orderId);
         const schedule = schedules.find((item) => item.id === task.scheduleId);
         return <div className="record-row" id={`publish-task:${task.id}`} key={task.id}><label className="bulk-select"><input type="checkbox" disabled={!retryable} checked={selectedTaskIds.includes(task.id)} onChange={() => setSelectedTaskIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} aria-label={`选择可重试任务 ${task.id}`} /></label><div><strong>订单 {task.orderNo || "订单编号缺失"}</strong><span>发布任务 <StatusBadge status={task.status} label={task.status === "succeeded" ? "已发布" : undefined} /> · 尝试 {task.attempts ?? 0}/{task.maxAttempts ?? "—"}</span><span>订单进度 {order ? <StatusBadge status={order.status} /> : "—"} · 排期 {schedule ? <StatusBadge status={schedule.status} /> : task.scheduleId || "—"}</span><small>任务 {task.id}</small><small>可用时间：{taskDate(task.availableAt)} · 最近错误：{lastError}</small></div><div className="button-row"><button type="button" className="secondary-button" onClick={() => onNavigate("orders", `order:${task.orderId}`)}>查看订单</button>{schedule && <button type="button" className="secondary-button" onClick={() => onNavigate("schedules", `schedule-row:${schedule.id}`)}>查看排期</button>}{actionable && retryable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "retry")}>{busy === `retry:${task.id}` ? "处理中…" : "重试"}</button>}{actionable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "cancel")}>{busy === `cancel:${task.id}` ? "处理中…" : "取消"}</button>}</div></div>;
-      })}</div></> : <Empty title="暂无发布任务" text="订单排期后，发布任务会出现在这里。" />}
+      })}</div></> : tasksLoadState === "loaded" ? <Empty title="暂无发布任务" text="订单排期后，发布任务会出现在这里。" /> : null}
     </section>{dialog}
   </>;
 }
