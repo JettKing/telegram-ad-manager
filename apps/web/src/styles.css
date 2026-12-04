@@ -980,16 +980,14 @@ button { -webkit-appearance: none; appearance: none; }
   .customer-card-list { display: grid; gap: 8px; }
   .customer-table-desktop { display: none; }
   .customer-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-solid); box-shadow: 0 1px 4px rgba(24,42,72,.035); }
-  .customer-card-summary { display: grid; grid-template-columns: minmax(0, 1fr) 18px; grid-template-rows: auto auto; align-items: center; gap: 4px 8px; padding: 10px 12px; list-style: none; cursor: pointer; }
+  .customer-card-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; grid-template-rows: auto; align-items: center; gap: 0 10px; padding: 12px; list-style: none; cursor: pointer; }
   .customer-card-summary::-webkit-details-marker { display: none; }
   .customer-card-summary::marker { content: ""; }
   .customer-card-summary-main { display: flex; min-width: 0; align-items: center; gap: 8px; }
   .customer-card-summary-main > strong { min-width: 0; flex: 1 1 auto; overflow: hidden; color: var(--ink); font-size: 13px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-  .customer-card-summary-meta { display: flex; grid-column: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 9px; color: var(--text-muted); font-size: 10px; line-height: 1.4; }
-  .customer-card-summary-identity { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .customer-card-summary-spend { flex: 0 0 auto; color: var(--text-secondary); white-space: nowrap; }
+  .customer-card-summary-spend { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; color: var(--text-secondary); font-size: 10px; white-space: nowrap; }
   .customer-card-summary-spend > span { color: var(--text-muted); font-weight: 500; }
-  .customer-card-chevron { grid-column: 2; grid-row: 1 / span 2; justify-self: end; color: var(--text-muted); transition: transform .16s ease; }
+  .customer-card-chevron { grid-column: 3; grid-row: 1; justify-self: end; color: var(--text-muted); transition: transform .16s ease; }
   .customer-card[open] .customer-card-chevron { transform: rotate(90deg); }
   .customer-card-details { margin: 0 12px 10px; padding-top: 9px; border-top: 1px solid var(--line); }
   .customer-card-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }

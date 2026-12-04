@@ -863,10 +863,7 @@ function CustomerTable({ customers, busy, onEdit, onToggleStatus }: { customers:
       {customers.map((customer) => <details className="customer-card" role="listitem" key={customer.id}>
         <summary className="customer-card-summary">
           <span className="customer-card-summary-main"><strong>{customer.name}</strong><StatusBadge status={customer.status} /></span>
-          <span className="customer-card-summary-meta">
-            <span className="customer-card-summary-identity">{customer.telegram_username ? `@${customer.telegram_username.replace(/^@/, "")}` : customer.telegram_user_id ? "已登记 Telegram ID" : "未绑定 Telegram"}</span>
-            <span className="customer-card-summary-spend"><span>累计消费 </span>{money(customer.total_spend_minor)}</span>
-          </span>
+          <span className="customer-card-summary-spend"><span>累计消费 </span>{money(customer.total_spend_minor)}</span>
           <ChevronRight className="customer-card-chevron" size={15} aria-hidden="true" />
         </summary>
         <div className="customer-card-details">
