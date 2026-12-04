@@ -193,7 +193,11 @@ h1 { margin-top: 7px; color: #182235; font-size: clamp(28px, 3vw, 36px); font-we
 .data-table { margin-top: 15px; overflow-x: auto; border: 1px solid var(--line); border-radius: 15px; -webkit-overflow-scrolling: touch; }
 .table-head, .table-row { display: grid; grid-template-columns: 1.35fr 1fr .8fr .9fr; align-items: center; gap: 12px; min-width: 600px; }
 .data-table.channel-table .table-head, .data-table.channel-table .table-row { grid-template-columns: 1.3fr .8fr .6fr 1fr 1.7fr; min-width: 820px; }
-.data-table.customer-table .table-head, .data-table.customer-table .table-row { grid-template-columns: 1.2fr 1fr .7fr .8fr 1.5fr; min-width: 780px; }
+.data-table.customer-table .table-head, .data-table.customer-table .table-row { grid-template-columns: 1.05fr 1.35fr 1fr .65fr .85fr 1.1fr; min-width: 920px; }
+.customer-telegram-identity { display: grid; gap: 4px; }
+.customer-telegram-identity > span { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.customer-telegram-identity small { flex: 0 0 auto; color: var(--text-muted); font-size: 9px; }
+.customer-telegram-identity strong { min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; }
 .table-head { padding: 11px 14px; background: #f7f8fb; color: #8994a5; font-size: 9px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 .table-row { min-height: 50px; padding: 10px 14px; border-top: 1px solid var(--line); color: #647187; font-size: 10px; }
 .table-row strong { overflow: hidden; color: #35435a; font-size: 10px; font-weight: 660; text-overflow: ellipsis; }
@@ -984,9 +988,21 @@ button { -webkit-appearance: none; appearance: none; }
   .data-table .table-field > :not(.table-field-label) { min-width: 0; max-width: 74%; text-align: right; }
   .data-table .table-field.table-actions { align-items: center; flex-wrap: wrap; padding-top: 10px; border-bottom: 0; }
   .data-table .table-actions .button-row { justify-content: flex-end; flex: 1 1 70%; }
-  .data-table.channel-table .table-row, .data-table.customer-table .table-row { gap: 0; padding: 7px 14px; }
-  .data-table.channel-table .table-row > .table-field, .data-table.customer-table .table-row > .table-field { display: flex; }
-  .data-table.channel-table .table-row > .table-field::before, .data-table.customer-table .table-row > .table-field::before { content: none; }
+  .data-table.channel-table .table-row { gap: 0; padding: 7px 14px; }
+  .data-table.channel-table .table-row > .table-field { display: flex; }
+  .data-table.channel-table .table-row > .table-field::before { content: none; }
+  .data-table.customer-table .customer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 12px; padding: 12px 14px; }
+  .data-table.customer-table .customer-card-name { grid-column: 1; grid-row: 1; align-items: flex-start; padding: 8px 0 10px; border-bottom: 0; }
+  .data-table.customer-table .customer-card-name strong { font-size: 14px; }
+  .data-table.customer-table .customer-card-status { grid-column: 2; grid-row: 1; align-items: center; justify-self: end; padding: 8px 0 10px; border-bottom: 0; }
+  .data-table.customer-table .customer-card-status > :not(.table-field-label) { max-width: none; }
+  .data-table.customer-table .customer-card-telegram, .data-table.customer-table .customer-card-contact, .data-table.customer-table .customer-card-spend, .data-table.customer-table .customer-card-actions { grid-column: 1 / -1; }
+  .data-table.customer-table .customer-card-telegram { flex-direction: column; align-items: stretch; gap: 8px; }
+  .data-table.customer-table .customer-card-telegram > .customer-telegram-identity { width: 100%; max-width: 100%; text-align: left; }
+  .data-table.customer-table .customer-telegram-identity > span { justify-content: space-between; }
+  .data-table.customer-table .customer-telegram-identity strong { text-align: right; }
+  .data-table.customer-table .customer-card-actions { align-items: center; padding-top: 10px; border-bottom: 0; }
+  .data-table.customer-table .customer-card-actions .button-row { display: flex; flex: 1 1 auto; justify-content: flex-end; gap: 8px; }
   .order-list-item { grid-template-columns: minmax(0, 1fr) auto 14px; gap: 9px; padding: 13px 11px; }
   .order-list-meta { display: grid; justify-items: end; gap: 4px; }
   .order-list-meta .status-badge { font-size: 8px; }
