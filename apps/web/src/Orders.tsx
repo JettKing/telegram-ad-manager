@@ -54,7 +54,7 @@ function minorToInput(minor: number, scale: number): string {
 }
 
 export default function Orders({ data, auth, ordersLoadState, ordersLoadError, resourceLoadState, resourceLoadErrors, onRefresh, onActionRefresh, focus, onNavigate }: { data: OrdersData; auth: AuthData; ordersLoadState: LoadStatus; ordersLoadError: string; resourceLoadState: OrderResourceLoadState; resourceLoadErrors: OrderResourceLoadErrors; onRefresh: () => Promise<void>; onActionRefresh: () => Promise<{ ordersRefreshed: boolean; ordersError?: string }>; focus: string | null; onNavigate: (page: OrderNextPage, focus?: OrderNavigationFocus) => void }) {
-  const [mobileSection, setMobileSection] = useState<OrderMobileSection>("create");
+  const [mobileSection, setMobileSection] = useState<OrderMobileSection>(() => focus === "orders-list" ? "orders" : "create");
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [customerId, setCustomerId] = useState("");
   const [channelId, setChannelId] = useState("");
@@ -260,6 +260,16 @@ export default function Orders({ data, auth, ordersLoadState, ordersLoadError, r
     }
   };
   const requestedOrderId = focus?.startsWith("order:") ? focus.slice("order:".length) : "";
+  useEffect(() => {
+    if (focus !== "orders-list") return;
+    const frame = window.requestAnimationFrame(() => {
+      const orderList = orderListSectionRef.current;
+      if (!orderList) return;
+      orderList.scrollIntoView({ behavior: "smooth", block: "start" });
+      orderList.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focus]);
   useEffect(() => {
     if (!requestedOrderId || lastHandledOrderFocus.current === requestedOrderId || !data.orders.some((order) => order.id === requestedOrderId)) return;
     lastHandledOrderFocus.current = requestedOrderId;
