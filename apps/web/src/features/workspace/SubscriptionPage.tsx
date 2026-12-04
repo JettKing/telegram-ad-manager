@@ -1,3 +1,4 @@
+import "./styles.css";
 import { useEffect, useState } from "react";
 import { Check, Clock3, CreditCard, RefreshCw, ShieldAlert, Sparkles, Upload, XCircle } from "lucide-react";
 import {
@@ -9,11 +10,11 @@ import {
   getSubscriptionOverview,
   requestSubscriptionCheckout,
   uploadSubscriptionCheckoutProof,
-} from "./lib/api";
-import { useConfirmDialog } from "./ConfirmDialog";
-import StatusBadge from "./StatusBadge";
-import { assetScale, formatMoney } from "./lib/money";
-import type { AuthData, SubscriptionBillingPeriod, SubscriptionCheckoutRequest, SubscriptionEvent, SubscriptionOverview, SubscriptionPlan } from "./lib/api";
+} from "../../lib/api";
+import { useConfirmDialog } from "../../shared/feedback/ConfirmDialog";
+import StatusBadge from "../../shared/ui/StatusChip";
+import { assetScale, formatMoney } from "../../lib/money";
+import type { AuthData, SubscriptionBillingPeriod, SubscriptionCheckoutRequest, SubscriptionEvent, SubscriptionOverview, SubscriptionPlan } from "../../lib/api";
 
 type Props = { auth: AuthData };
 const entitlementNames: Record<string, string> = {

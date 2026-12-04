@@ -1,0 +1,36 @@
+/* Feature-owned rules extracted during ordered legacy CSS cleanup. */
+.package-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.package-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255,255,255,.72); transition: transform .18s ease, box-shadow .18s ease; }
+.package-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-card); }
+.package-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.package-type { color: #72819a; font-size: 9px; font-weight: 680; }
+.package-card h3 { margin-top: 15px; color: #2c3b53; font-size: 13px; }
+.package-card p { height: 33px; margin-top: 7px; overflow: hidden; color: #8190a4; font-size: 9px; line-height: 1.6; }
+.package-card > strong { display: block; margin-top: 14px; color: #1e4e87; font-size: 18px; font-weight: 730; letter-spacing: -.035em; }
+.package-card small { display: block; margin-top: 4px; color: #929daf; font-size: 9px; }
+.package-actions { margin-top: 12px; }
+
+@media (max-width: 980px) {
+  .package-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 840px) {
+  .package-card p { height: auto; min-height: 0; overflow: visible; }
+  .package-grid { grid-template-columns: 1fr; }
+  .package-card { padding: 15px; }
+  .package-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .package-type, .package-card h3 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .package-top { min-width: 0; }
+}
+
+@media (max-width: 560px) {
+  .package-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (min-width: 841px) and (max-width: 1100px) {
+  .package-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.package-card { border-color: #dfe6f0; border-radius: 12px; background: #fff; box-shadow: 0 1px 5px rgba(24, 42, 72, .035); }
+.package-card:hover { border-color: #b9cce5; box-shadow: 0 4px 14px rgba(24, 42, 72, .065); }

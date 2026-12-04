@@ -1,0 +1,25 @@
+/* Feature-owned rules extracted during ordered legacy CSS cleanup. */
+.schedule-list { margin-top: 14px; }
+.schedule-row { display: flex; align-items: center; gap: 13px; padding: 13px 0; border-top: 1px solid var(--line); }
+.schedule-row > div:nth-child(2) { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 5px; }
+.schedule-row strong { color: #34435a; font-size: 11px; font-weight: 680; }
+.schedule-row-detail > span:first-of-type { color: #7f8b9e; font-size: 10px; line-height: 1.45; }
+.schedule-row-status { color: #7f8b9e; font-size: 10px; line-height: 1.45; }
+.date-box { display: grid; flex: 0 0 44px; width: 44px; height: 40px; place-items: center; border-radius: 13px; background: var(--blue-soft); color: #2877ce; font-size: 10px; font-weight: 740; }
+@media (max-width: 840px) {
+  .schedule-row { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+  .schedule-row > div:nth-child(2) { flex-basis: calc(100% - 56px); }
+}
+
+@media (max-width: 560px) {
+  .schedule-row { align-items: flex-start; }
+}
+.schedule-row-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.schedule-row-detail { gap: 6px !important; }
+.schedule-row-status { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.schedule-row-links .link-button { min-height: 34px; }
+@media (max-width: 600px) {
+  .schedule-row-links { gap: 4px 10px; }
+
+  .schedule-row-links .link-button { min-height: 44px; }
+}

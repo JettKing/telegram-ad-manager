@@ -1,11 +1,12 @@
+import "./styles.css";
 import { useEffect, useId, useState } from "react";
 import { Activity } from "lucide-react";
-import { ConfirmDialog, useConfirmDialog } from "./ConfirmDialog";
-import BulkActionBar from "./BulkActionBar";
-import { assetScale, formatMoney, parseAtomicAmount } from "./lib/money";
-import { disburseRefund, downloadPaymentProof, getPendingRefunds, getReconciliation, reviewPayment, reviewRefund } from "./lib/api";
-import type { AuthData, Order, Payment, ReconciliationRow, Refund } from "./lib/api";
-import StatusBadge from "./StatusBadge";
+import { ConfirmDialog, useConfirmDialog } from "../../shared/feedback/ConfirmDialog";
+import BulkActionBar from "../../shared/ui/BulkActionBar";
+import { assetScale, formatMoney, parseAtomicAmount } from "../../lib/money";
+import { disburseRefund, downloadPaymentProof, getPendingRefunds, getReconciliation, reviewPayment, reviewRefund } from "../../lib/api";
+import type { AuthData, Order, Payment, ReconciliationRow, Refund } from "../../lib/api";
+import StatusBadge from "../../shared/ui/StatusChip";
 
 const money = (minor: number, currency = "CNY", scale = 2, network?: string | null) => formatMoney(minor, currency, scale, network);
 const paymentMethodText: Record<string, string> = { wechat: "微信", alipay: "支付宝", crypto: "数字货币", bank_transfer: "银行转账（历史记录）", cash: "现金（历史记录）", other: "其他（历史记录）" };

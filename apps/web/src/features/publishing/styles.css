@@ -1,0 +1,7 @@
+/* Feature-owned rules extracted during ordered legacy CSS cleanup. */
+.expiration-row { align-items: flex-start; }
+.expiration-row small { color: #98a3b3; font-size: 9px; }
+.expiration-row .button-row { justify-content: flex-end; }
+@media (max-width: 840px) {
+  .expiration-row .button-row { justify-content: flex-start; }
+}

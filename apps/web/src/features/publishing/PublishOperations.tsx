@@ -1,11 +1,12 @@
+import "./styles.css";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Activity, RefreshCw } from "lucide-react";
-import { acknowledgeExpirationFailure, cancelPublishTask, getExpirationFailures, getOperationsSummary, retryExpirationFailure, retryPublishTask } from "./lib/api";
-import type { ExpirationFailure, OperationsSummary, Order, PublishTask, Schedule } from "./lib/api";
-import { useConfirmDialog } from "./ConfirmDialog";
-import BulkActionBar from "./BulkActionBar";
-import StatusBadge from "./StatusBadge";
+import { acknowledgeExpirationFailure, cancelPublishTask, getExpirationFailures, getOperationsSummary, retryExpirationFailure, retryPublishTask } from "../../lib/api";
+import type { ExpirationFailure, OperationsSummary, Order, PublishTask, Schedule } from "../../lib/api";
+import { useConfirmDialog } from "../../shared/feedback/ConfirmDialog";
+import BulkActionBar from "../../shared/ui/BulkActionBar";
+import StatusBadge from "../../shared/ui/StatusChip";
 
 function PanelTitle({ title, kicker, action }: { title: string; kicker: string; action?: ReactNode }) { return <div className="panel-heading"><div><div className="panel-kicker">{kicker}</div><h2>{title}</h2></div>{action}</div>; }
 function Runtime({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div className="runtime-row"><span>{label}</span><StatusBadge label={value} tone={good ? "success" : "neutral"} /></div>; }

@@ -1,10 +1,11 @@
+import "./styles.css";
 import React, { useEffect, useRef, useState } from "react";
 import { Activity, ChevronRight } from "lucide-react";
-import { createOrder, submitOrder, createPayment, uploadPaymentProof, getPaymentProofUploads, createRefund, transitionOrder, getOrderTimeline } from "./lib/api";
-import type { AuthData, Channel, Customer, MediaAsset, Package, Order, PaymentProofUpload, PublishTask, Schedule, TimelineEvent } from "./lib/api";
-import { ASSETS, assetScale, formatMoney, parseAtomicAmount } from "./lib/money";
-import { useConfirmDialog } from "./ConfirmDialog";
-import StatusBadge, { statusLabel } from "./StatusBadge";
+import { createOrder, submitOrder, createPayment, uploadPaymentProof, getPaymentProofUploads, createRefund, transitionOrder, getOrderTimeline } from "../../lib/api";
+import type { AuthData, Channel, Customer, MediaAsset, Package, Order, PaymentProofUpload, PublishTask, Schedule, TimelineEvent } from "../../lib/api";
+import { ASSETS, assetScale, formatMoney, parseAtomicAmount } from "../../lib/money";
+import { useConfirmDialog } from "../../shared/feedback/ConfirmDialog";
+import StatusBadge, { statusLabel } from "../../shared/ui/StatusChip";
 
 type OrderMobileSection = "create" | "submit" | "payment" | "orders" | "refund" | "approval";
 type OrderNextPage = "finance" | "schedules" | "publishes";
