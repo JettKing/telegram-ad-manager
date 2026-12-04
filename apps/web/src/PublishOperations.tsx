@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
-import { Activity } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { Activity, RefreshCw } from "lucide-react";
 import { acknowledgeExpirationFailure, cancelPublishTask, getExpirationFailures, getOperationsSummary, retryExpirationFailure, retryPublishTask } from "./lib/api";
 import type { ExpirationFailure, OperationsSummary, Order, PublishTask, Schedule } from "./lib/api";
 import { useConfirmDialog } from "./ConfirmDialog";
 import BulkActionBar from "./BulkActionBar";
 import StatusBadge from "./StatusBadge";
 
-function PanelTitle({ title, kicker }: { title: string; kicker: string }) { return <div className="panel-heading"><div><div className="panel-kicker">{kicker}</div><h2>{title}</h2></div></div>; }
+function PanelTitle({ title, kicker, action }: { title: string; kicker: string; action?: ReactNode }) { return <div className="panel-heading"><div><div className="panel-kicker">{kicker}</div><h2>{title}</h2></div>{action}</div>; }
 function Runtime({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div className="runtime-row"><span>{label}</span><StatusBadge label={value} tone={good ? "success" : "neutral"} /></div>; }
 function Empty({ title, text }: { title: string; text: string }) { return <div className="empty-state"><div className="empty-icon"><Activity size={20} /></div><h3>{title}</h3><p>{text}</p></div>; }
 const retryableStatuses = ["failed", "uncertain", "dead_letter", "cancelled"];
@@ -14,7 +15,7 @@ type LoadStatus = "loading" | "loaded" | "error";
 const taskDate = (value?: string | null) => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleString("zh-CN") : "—";
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
-export default function PublishOperations({ tasks, tasksLoadState, tasksLoadError, orders, schedules, onNavigate, onRefresh }: { tasks: PublishTask[]; tasksLoadState: LoadStatus; tasksLoadError: string; orders: Order[]; schedules: Schedule[]; onNavigate: (page: "orders" | "schedules", focus?: `order:${string}` | `schedule-row:${string}`) => void; onRefresh: () => Promise<void> }) {
+export default function PublishOperations({ tasks, tasksLoadState, tasksLoadError, orders, schedules, onNavigate, onRefresh, onRefreshData }: { tasks: PublishTask[]; tasksLoadState: LoadStatus; tasksLoadError: string; orders: Order[]; schedules: Schedule[]; onNavigate: (page: "orders" | "schedules", focus?: `order:${string}` | `schedule-row:${string}`) => void; onRefresh: () => Promise<void>; onRefreshData: () => Promise<{ tasksRefreshed: boolean; tasksError?: string; superseded?: boolean }> }) {
   const [summary, setSummary] = useState<OperationsSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState("");
@@ -22,13 +23,14 @@ export default function PublishOperations({ tasks, tasksLoadState, tasksLoadErro
   const [failuresLoading, setFailuresLoading] = useState(true);
   const [failuresError, setFailuresError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [refreshingAll, setRefreshingAll] = useState(false);
   const [message, setMessage] = useState("");
   const [messageKind, setMessageKind] = useState<"status" | "alert">("status");
   const { confirm, dialog } = useConfirmDialog();
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setSummaryLoading(true);
     setFailuresLoading(true);
     setSummaryError("");
@@ -40,9 +42,15 @@ export default function PublishOperations({ tasks, tasksLoadState, tasksLoadErro
     else setFailuresError(errorText(failuresResult.reason, "到期删除失败记录读取失败"));
     setSummaryLoading(false);
     setFailuresLoading(false);
-  };
+    return {
+      summaryRefreshed: summaryResult.status === "fulfilled",
+      summaryError: summaryResult.status === "rejected" ? errorText(summaryResult.reason, "运维摘要读取失败") : undefined,
+      failuresRefreshed: failuresResult.status === "fulfilled",
+      failuresError: failuresResult.status === "rejected" ? errorText(failuresResult.reason, "到期删除失败记录读取失败") : undefined,
+    };
+  }, []);
 
-  useEffect(() => { void load(); }, [tasks]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     const eligibleIds = new Set(tasks.filter((task) => retryableStatuses.includes(task.status)).map((task) => task.id));
     setSelectedTaskIds((current) => current.filter((id) => eligibleIds.has(id)));
@@ -57,6 +65,35 @@ export default function PublishOperations({ tasks, tasksLoadState, tasksLoadErro
       setMessageKind("alert");
     }
     await load();
+  };
+
+  const refreshAll = async () => {
+    if (refreshingAll || busy !== null) return;
+    setRefreshingAll(true);
+    setMessage("正在刷新发布任务、运维摘要和到期删除失败记录…");
+    setMessageKind("status");
+    try {
+      const [dataResult, operationsResult] = await Promise.all([onRefreshData(), load()]);
+      const refreshErrors: string[] = [];
+      if (dataResult.superseded) refreshErrors.push("本次刷新被更新的请求覆盖，请稍后重试");
+      else {
+        if (!dataResult.tasksRefreshed) refreshErrors.push(`发布任务：${dataResult.tasksError || "读取失败"}`);
+      }
+      if (!operationsResult.summaryRefreshed) refreshErrors.push(`运维摘要：${operationsResult.summaryError || "读取失败"}`);
+      if (!operationsResult.failuresRefreshed) refreshErrors.push(`补偿记录：${operationsResult.failuresError || "读取失败"}`);
+      if (refreshErrors.length) {
+        setMessage(`刷新未全部完成：${refreshErrors.join("；")}`);
+        setMessageKind("alert");
+      } else {
+        setMessage("发布任务队列、运维摘要和到期删除失败记录已刷新。");
+        setMessageKind("status");
+      }
+    } catch (error) {
+      setMessage(`刷新失败：${errorText(error, "请稍后重试。")}`);
+      setMessageKind("alert");
+    } finally {
+      setRefreshingAll(false);
+    }
   };
 
   const act = async (taskId: string, action: "retry" | "cancel") => {
@@ -158,7 +195,7 @@ export default function PublishOperations({ tasks, tasksLoadState, tasksLoadErro
 
   return <>
     <section id="publishes-tasks" className="panel table-panel">
-      <PanelTitle title="发布任务运维" kicker="PRODUCTION QUEUE" />
+      <PanelTitle title="发布任务运维" kicker="PRODUCTION QUEUE" action={<button type="button" className="secondary-button" aria-label="刷新发布任务、运维摘要与补偿记录" aria-busy={refreshingAll} disabled={refreshingAll || summaryLoading || failuresLoading || busy !== null} onClick={() => void refreshAll()}><RefreshCw size={15} className={refreshingAll ? "spin" : ""} />{refreshingAll ? "刷新中…" : "刷新数据"}</button>} />
       {summaryLoading && !summary && <p className="form-message" role="status">正在读取运维摘要…</p>}
       {summaryError && <div className="error-banner" role="alert">运维摘要读取失败：{summaryError} <button type="button" className="secondary-button small" disabled={summaryLoading} onClick={() => void load()}>{summaryLoading ? "读取中…" : "重试读取"}</button></div>}
       {summary && <div className="runtime-list"><Runtime label="异常任务" value={`${abnormalCount} 个`} good={!abnormalCount} /><Runtime label="不确定任务" value={`${summary.taskCounts.uncertain ?? 0} 个`} good={!(summary.taskCounts.uncertain ?? 0)} /><Runtime label="卡住任务" value={`${summary.staleProcessing ?? 0} 个`} good={!summary.staleProcessing} /><Runtime label="未关闭告警" value={`${summary.openAlerts ?? 0} 个`} good={!summary.openAlerts} /></div>}

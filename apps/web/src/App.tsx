@@ -35,7 +35,7 @@ const nav = navGroups.flatMap((group) => group.items);
 type SetupLoadStatus = "loading" | "loaded" | "error";
 type SetupLoadState = { channels: SetupLoadStatus; customers: SetupLoadStatus; packages: SetupLoadStatus; orders: SetupLoadStatus; schedules: SetupLoadStatus; tasks: SetupLoadStatus; media: SetupLoadStatus; expirationFailures: SetupLoadStatus; pendingPayments: SetupLoadStatus };
 const initialSetupLoadState: SetupLoadState = { channels: "loading", customers: "loading", packages: "loading", orders: "loading", schedules: "loading", tasks: "loading", media: "loading", expirationFailures: "loading", pendingPayments: "loading" };
-type DataRefreshResult = { ordersRefreshed: boolean; ordersError?: string };
+type DataRefreshResult = { ordersRefreshed: boolean; ordersError?: string; tasksRefreshed: boolean; tasksError?: string; superseded?: boolean };
 type SetupLoadErrors = Partial<Record<keyof SetupLoadState, string>>;
 type DataState = { channels: Channel[]; customers: Customer[]; packages: Package[]; orders: Order[]; schedules: Schedule[]; tasks: PublishTask[]; media: MediaAsset[]; expirationFailures: number; pendingPayments: Payment[]; pendingPaymentsError: string | null; setupLoadState: SetupLoadState; setupLoadErrors: SetupLoadErrors };
 const emptyData: DataState = { channels: [], customers: [], packages: [], orders: [], schedules: [], tasks: [], media: [], expirationFailures: 0, pendingPayments: [], pendingPaymentsError: null, setupLoadState: initialSetupLoadState, setupLoadErrors: {} };
@@ -120,7 +120,7 @@ function WorkspaceApp() {
     }
     if (canLoadPayments && !pendingPaymentsError) pendingPaymentsStatus = "loaded";
     if (pendingPaymentsError) setupLoadErrors.pendingPayments = pendingPaymentsError;
-    if (requestId !== dataRequestSequence.current) return { ordersRefreshed: true };
+    if (requestId !== dataRequestSequence.current) return { ordersRefreshed: true, tasksRefreshed: true, superseded: true };
     setLoadDiagnostics(diagnostics);
     const failed = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
     if (failed && !(failed.reason instanceof ApiError && failed.reason.code === "MEDIA_NOT_CONFIGURED")) setError(failed.reason instanceof Error ? failed.reason.message : "部分业务数据加载失败");
@@ -150,9 +150,12 @@ function WorkspaceApp() {
       pendingPaymentsError: auth && ["owner", "admin", "finance"].includes(auth.role) ? pendingPaymentsError : null,
     }));
     setRefreshing(false);
-    return orders.status === "fulfilled"
-      ? { ordersRefreshed: true }
-      : { ordersRefreshed: false, ordersError: loadErrorText(orders.reason) };
+    return {
+      ordersRefreshed: orders.status === "fulfilled",
+      ordersError: orders.status === "rejected" ? loadErrorText(orders.reason) : undefined,
+      tasksRefreshed: tasks.status === "fulfilled",
+      tasksError: tasks.status === "rejected" ? loadErrorText(tasks.reason) : undefined,
+    };
   }, [auth]);
 
   useEffect(() => { const controller = new AbortController(); getHealth(controller.signal).then((r) => r.ok && setHealth(r.data)).catch(() => undefined); getReadiness(controller.signal).then(setReadiness).catch(() => setReadiness(null)); authenticate().then(setAuth).catch((e) => setError(e instanceof ApiError ? `[${e.code}] ${e.message}` : e instanceof Error ? e.message : "Telegram 登录失败")).finally(() => setLoading(false)); return () => controller.abort(); }, []);
@@ -330,7 +333,7 @@ function PageContent({ page, data, auth, onRefresh, onActionRefresh, focus, onNa
   if (page === "members") return <Members />;
   if (page === "audit") return <Audit />;
   if (page === "subscription") return <SubscriptionPage auth={auth} />;
-  return <PublishOperations tasks={data.tasks} tasksLoadState={data.setupLoadState.tasks} tasksLoadError={data.setupLoadErrors.tasks ?? ""} orders={data.orders} schedules={data.schedules} onNavigate={onNavigate} onRefresh={onRefresh} />;
+  return <PublishOperations tasks={data.tasks} tasksLoadState={data.setupLoadState.tasks} tasksLoadError={data.setupLoadErrors.tasks ?? ""} orders={data.orders} schedules={data.schedules} onNavigate={onNavigate} onRefresh={onRefresh} onRefreshData={onActionRefresh} />;
 }
 
 function Members() {
