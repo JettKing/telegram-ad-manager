@@ -165,7 +165,12 @@ textarea { border-radius: var(--radius-control); }
   .data-table.overview-order-table .table-row > .table-field:nth-child(2) { grid-column: 2; grid-row: 1; justify-self: end; }
   .data-table.overview-order-table .table-row > .table-field:nth-child(2) .table-field-label { display: none; }
   .data-table.overview-order-table .table-row > .table-field:nth-child(2) > :not(.table-field-label) { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-  .data-table.overview-order-table .table-row > .table-field:nth-child(2) > .status-badge { flex: 0 1 80px; width: 80px; max-width: 100%; min-width: 0; box-sizing: border-box; justify-content: center; }
+  .data-table.overview-order-table .table-row > .table-field:nth-child(2) > .status-badge { flex: 0 1 66px; width: 66px; height: 29px; max-width: 100%; min-width: 0; padding: 0 8px; box-sizing: border-box; justify-content: center; white-space: nowrap; }
+  .data-table.overview-order-table .table-row > .table-field:nth-child(2) > .status-badge > span:last-child { white-space: nowrap; overflow-wrap: normal; }
+  .data-table.overview-order-table .table-row > .table-field:nth-child(2) > .status-badge-compact-label > span:last-child { font-size: 9px; }
+  .data-table.overview-order-table .table-row > .table-field:nth-child(2) > .status-badge-very-compact-label { gap: 4px; padding-inline: 6px; }
+  .data-table.overview-order-table .table-row > .table-field:nth-child(2) > .status-badge-very-compact-label .status-badge-dot { width: 6px; height: 6px; flex-basis: 6px; }
+  .data-table.overview-order-table .table-row > .table-field:nth-child(2) > .status-badge-very-compact-label > span:last-child { font-size: 8px; }
   .data-table.overview-order-table .table-row > .table-field:nth-child(3),
   .data-table.overview-order-table .table-row > .table-field:nth-child(4) {
     grid-row: 3;

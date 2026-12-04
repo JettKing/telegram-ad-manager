@@ -51,7 +51,9 @@ export default function StatusBadge({ status, label, tone, icon, showDot = true,
 }) {
   const resolvedTone = tone ?? statusTone(status);
   const resolvedLabel = label ?? statusLabel(status);
-  return <span className={`status-badge status-badge-${resolvedTone}${className ? ` ${className}` : ""}`} aria-label={resolvedLabel}>
+  const labelLength = Array.from(resolvedLabel).length;
+  const compactLabelClass = labelLength > 4 ? " status-badge-very-compact-label" : labelLength > 3 ? " status-badge-compact-label" : "";
+  return <span className={`status-badge status-badge-${resolvedTone}${compactLabelClass}${className ? ` ${className}` : ""}`} aria-label={resolvedLabel}>
     {icon ?? (showDot ? <span className="status-badge-dot" aria-hidden="true" /> : null)}
     <span>{resolvedLabel}</span>
   </span>;
