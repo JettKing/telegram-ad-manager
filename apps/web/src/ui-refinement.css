@@ -64,6 +64,10 @@
 .todo-panel { padding-bottom: 8px; }
 .todo-grid { margin-top: 10px; }
 .todo-item { min-height: 68px; padding: 10px 9px; }
+.todo-item-label,
+.todo-item-hint { min-width: 0; line-height: 1.35; text-align: left; }
+.todo-item strong { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.todo-item > svg { justify-self: end; }
 .todo-item:hover,
 .todo-item:focus-visible { background: var(--surface-soft); }
 .dashboard-grid { gap: 12px; margin-top: 12px; }
@@ -109,6 +113,7 @@ textarea { border-radius: var(--radius-control); }
   .todo-item:nth-child(3n) { border-right: 1px solid var(--line); }
   .todo-item:nth-child(2n) { border-right: 0; }
   .todo-item:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .todo-item:nth-child(5) { grid-column: 1 / -1; justify-self: center; width: 50%; border-right: 0; }
 }
 
 @media (max-width: 840px) {
@@ -128,6 +133,7 @@ textarea { border-radius: var(--radius-control); }
   .todo-item,
   .todo-item:nth-child(n) { min-height: 56px; border-right: 0; border-top: 1px solid var(--line); }
   .todo-item:first-child { border-top: 0; }
+  .todo-item:nth-child(5) { grid-column: auto; justify-self: stretch; width: auto; }
   .panel { padding: 16px; }
   .panel + .panel { margin-top: 10px; }
   .orders-mobile-tabs {
