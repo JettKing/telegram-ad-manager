@@ -109,6 +109,19 @@ function text(value: unknown, field: string, max = 80): string {
   return value.trim();
 }
 
+const DEFAULT_PRODUCTION_SCHEDULE_TIMEZONE = "Asia/Shanghai";
+
+function parseProductionScheduleTimezone(value: unknown): string {
+  if (value === undefined) return DEFAULT_PRODUCTION_SCHEDULE_TIMEZONE;
+  const timezone = text(value, "timezone");
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+  } catch {
+    throw new BusinessValidationError("INVALID_TIMEZONE", "生产排期 timezone 必须是有效的 IANA 时区");
+  }
+  return timezone;
+}
+
 export function parseProductionScheduleInput(value: unknown, now = new Date()): ProductionScheduleInput {
   const input = object(value);
   const scheduleType = input?.scheduleType;
@@ -120,7 +133,7 @@ export function parseProductionScheduleInput(value: unknown, now = new Date()): 
   const endTime = Date.parse(endAt);
   if (!Number.isFinite(startTime) || startTime < now.getTime() - 60_000) throw new BusinessValidationError("INVALID_START_AT", "生产排期 startAt 必须是有效且未过期的时间");
   if (!Number.isFinite(endTime) || endTime <= startTime) throw new BusinessValidationError("INVALID_END_AT", "生产排期 endAt 必须晚于 startAt");
-  const timezone = typeof input?.timezone === "string" && input.timezone.trim() ? input.timezone.trim() : "Asia/Shanghai";
+  const timezone = parseProductionScheduleTimezone(input?.timezone);
   const idempotencyKey = input?.idempotencyKey === undefined ? undefined : text(input.idempotencyKey, "idempotency_key", 120);
   const intervalMinutes = input?.intervalMinutes === undefined ? 0 : Number(input.intervalMinutes);
   if (!Number.isInteger(intervalMinutes) || intervalMinutes < 0) throw new BusinessValidationError("INVALID_INTERVAL_MINUTES", "intervalMinutes 必须是非负整数");
