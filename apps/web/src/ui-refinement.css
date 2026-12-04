@@ -138,6 +138,7 @@ textarea { border-radius: var(--radius-control); }
   .data-table.overview-order-table .table-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, .72fr);
+    grid-template-rows: auto 1px auto;
     align-items: center;
     gap: 4px 12px;
     width: 100%;
@@ -151,6 +152,7 @@ textarea { border-radius: var(--radius-control); }
     background: var(--surface-solid);
     box-shadow: var(--shadow-card);
   }
+  .data-table.overview-order-table .table-row::before { content: ""; grid-column: 1 / -1; grid-row: 2; width: 100%; height: 1px; background: var(--line); }
   .data-table.overview-order-table .table-row > .table-field { width: auto; max-width: 100%; min-width: 0; padding: 0; border: 0; box-sizing: border-box; }
   .data-table.overview-order-table .table-row > .table-row-title {
     grid-column: 1;
@@ -165,11 +167,10 @@ textarea { border-radius: var(--radius-control); }
   .data-table.overview-order-table .table-row > .table-field:nth-child(2) > :not(.table-field-label) { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   .data-table.overview-order-table .table-row > .table-field:nth-child(3),
   .data-table.overview-order-table .table-row > .table-field:nth-child(4) {
-    grid-row: 2;
+    grid-row: 3;
     flex-direction: column;
     gap: 4px;
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
+    padding-top: 4px;
   }
   .data-table.overview-order-table .table-row > .table-field:nth-child(3) { grid-column: 1; align-items: flex-start; }
   .data-table.overview-order-table .table-row > .table-field:nth-child(4) { grid-column: 2; align-items: flex-end; text-align: right; }
