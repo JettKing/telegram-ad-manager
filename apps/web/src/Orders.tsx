@@ -53,7 +53,7 @@ function minorToInput(minor: number, scale: number): string {
   return fraction ? `${whole}.${fraction}` : whole.toString();
 }
 
-export default function Orders({ data, auth, ordersLoadState, ordersLoadError, resourceLoadState, resourceLoadErrors, onRefresh, focus, onNavigate }: { data: OrdersData; auth: AuthData; ordersLoadState: LoadStatus; ordersLoadError: string; resourceLoadState: OrderResourceLoadState; resourceLoadErrors: OrderResourceLoadErrors; onRefresh: () => Promise<void>; focus: string | null; onNavigate: (page: OrderNextPage, focus?: OrderNavigationFocus) => void }) {
+export default function Orders({ data, auth, ordersLoadState, ordersLoadError, resourceLoadState, resourceLoadErrors, onRefresh, onActionRefresh, focus, onNavigate }: { data: OrdersData; auth: AuthData; ordersLoadState: LoadStatus; ordersLoadError: string; resourceLoadState: OrderResourceLoadState; resourceLoadErrors: OrderResourceLoadErrors; onRefresh: () => Promise<void>; onActionRefresh: () => Promise<{ ordersRefreshed: boolean; ordersError?: string }>; focus: string | null; onNavigate: (page: OrderNextPage, focus?: OrderNavigationFocus) => void }) {
   const [mobileSection, setMobileSection] = useState<OrderMobileSection>("create");
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [customerId, setCustomerId] = useState("");
@@ -89,10 +89,17 @@ export default function Orders({ data, auth, ordersLoadState, ordersLoadError, r
   const [refundReason, setRefundReason] = useState("");
   const [approvalOrderId, setApprovalOrderId] = useState("");
   const [message, setMessage] = useState("");
+  const [messageKind, setMessageKind] = useState<"status" | "alert">("status");
   const [busy, setBusy] = useState(false);
+  const feedbackRef = useRef<HTMLDivElement>(null);
   const { confirm, dialog } = useConfirmDialog();
   const paymentIdempotencyKey = useRef(localStorage.getItem("tg_ad_manager_payment_idempotency_key") ?? "");
   const refundIdempotencyKey = useRef(localStorage.getItem("tg_ad_manager_refund_idempotency_key") ?? "");
+  useEffect(() => {
+    if (!message || messageKind !== "alert") return;
+    const frame = window.requestAnimationFrame(() => feedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [message, messageKind]);
   useEffect(() => {
     setUploadedProofs([]);
     setProofListError("");
@@ -106,19 +113,26 @@ export default function Orders({ data, auth, ordersLoadState, ordersLoadError, r
   const run = async <T,>(work: () => Promise<T>, success: string | ((result: T) => string)) => {
     setBusy(true);
     setMessage("");
+    setMessageKind("status");
     try {
       const result = await work();
       setMessage(typeof success === "function" ? success(result) : success);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "操作失败");
+      setMessageKind("alert");
       setBusy(false);
       return;
     }
     try {
-      await onRefresh();
+      const refreshResult = await onActionRefresh();
+      if (!refreshResult.ordersRefreshed) {
+        setMessage((current) => `${current}；订单列表刷新失败（${refreshResult.ordersError || "读取失败"}），操作已成功，请稍后手动刷新。`);
+        setMessageKind("alert");
+      }
     } catch (e) {
       const detail = e instanceof Error ? e.message : "未知错误";
-      setMessage((current) => `${current}；数据刷新失败（${detail}），操作已成功，请稍后手动刷新。`);
+      setMessage((current) => `${current}；订单列表刷新失败（${detail}），操作已成功，请稍后手动刷新。`);
+      setMessageKind("alert");
     } finally {
       setBusy(false);
     }
@@ -172,8 +186,8 @@ export default function Orders({ data, auth, ordersLoadState, ordersLoadError, r
       refundIdempotencyKey.current = ""; localStorage.removeItem("tg_ad_manager_refund_idempotency_key"); setRefundAmount(""); setRefundReason("");
     }, "退款申请已提交，等待 Finance 审核");
   };
-  const resetPaymentRequestKey = async () => { if (!paymentIdempotencyKey.current || !(await confirm({ title: "确认清除付款重试键", description: "只有先核对付款记录/订单状态、确认上次请求未成功或已妥善处理后，才可清除重试键。若结果仍不确定，请取消，避免重复付款记录。", confirmLabel: "确认清除" }))) return; paymentIdempotencyKey.current = ""; localStorage.removeItem("tg_ad_manager_payment_idempotency_key"); setMessage("付款重试键已清除；请确认表单内容后重新提交。"); };
-  const resetRefundRequestKey = async () => { if (!refundIdempotencyKey.current || !(await confirm({ title: "确认清除退款重试键", description: "只有先核对退款记录/订单状态、确认上次请求未成功或已妥善处理后，才可清除重试键。若结果仍不确定，请取消，避免重复退款申请。", confirmLabel: "确认清除" }))) return; refundIdempotencyKey.current = ""; localStorage.removeItem("tg_ad_manager_refund_idempotency_key"); setMessage("退款重试键已清除；请确认表单内容后重新提交。"); };
+  const resetPaymentRequestKey = async () => { if (!paymentIdempotencyKey.current || !(await confirm({ title: "确认清除付款重试键", description: "只有先核对付款记录/订单状态、确认上次请求未成功或已妥善处理后，才可清除重试键。若结果仍不确定，请取消，避免重复付款记录。", confirmLabel: "确认清除" }))) return; paymentIdempotencyKey.current = ""; localStorage.removeItem("tg_ad_manager_payment_idempotency_key"); setMessageKind("status"); setMessage("付款重试键已清除；请确认表单内容后重新提交。"); };
+  const resetRefundRequestKey = async () => { if (!refundIdempotencyKey.current || !(await confirm({ title: "确认清除退款重试键", description: "只有先核对退款记录/订单状态、确认上次请求未成功或已妥善处理后，才可清除重试键。若结果仍不确定，请取消，避免重复退款申请。", confirmLabel: "确认清除" }))) return; refundIdempotencyKey.current = ""; localStorage.removeItem("tg_ad_manager_refund_idempotency_key"); setMessageKind("status"); setMessage("退款重试键已清除；请确认表单内容后重新提交。"); };
   const keepOrderContentVisible = (event: React.FocusEvent<HTMLTextAreaElement>) => {
     const field = event.currentTarget;
     const scrollToField = () => field.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -301,6 +315,7 @@ export default function Orders({ data, auth, ordersLoadState, ordersLoadError, r
   const loadingResources = (Object.keys(resourceLabels) as OrderResourceKey[]).filter((resource) => resourceLoadState[resource] === "loading" && data[resource].length === 0);
   return <>
     <div className="orders-mobile-tabs" aria-label="订单工作流分区"><OrderMobileTab active={mobileSection === "create"} label="新建" onClick={() => advanceTo("create")} /><OrderMobileTab active={mobileSection === "submit"} label="提交" onClick={() => advanceTo("submit")} /><OrderMobileTab active={mobileSection === "payment"} label="付款" onClick={() => advanceTo("payment")} />{financeRole && <OrderMobileTab active={mobileSection === "approval"} label="审核" onClick={() => advanceTo("approval")} />}<OrderMobileTab active={mobileSection === "orders"} label="订单" onClick={() => advanceTo("orders")} /><OrderMobileTab active={mobileSection === "refund"} label="退款" onClick={() => advanceTo("refund")} /></div>
+    {message && <div ref={feedbackRef} className={messageKind === "alert" ? "error-banner order-action-feedback" : "form-message order-action-feedback"} style={{ scrollMarginTop: "calc(var(--safe-top, 0px) + 112px)" }} role={messageKind} aria-live={messageKind === "alert" ? "assertive" : "polite"} aria-atomic="true">{message}</div>}
     {failedResources.length > 0 ? <div className="error-banner" role="alert">订单表单选项加载失败：{failedResources.map((resource) => `${resourceLabels[resource]}（${resourceLoadErrors[resource] || "读取失败"}）`).join("；")} <button type="button" className="secondary-button small" onClick={() => void onRefresh()}>重试</button></div> : loadingResources.length > 0 ? <div className="form-message" role="status">正在加载订单表单选项：{loadingResources.map((resource) => resourceLabels[resource]).join("、")}…</div> : null}
     <section className={`action-panel panel order-flow-panel order-flow-create ${mobileSection === "create" ? "mobile-order-active" : ""}`}><div><div className="panel-kicker">ORDER INTAKE</div><h2>创建广告订单</h2><p>选择客户、频道和套餐，填写广告正文或选择已审核素材。</p></div><div className="form-grid">
       <label className="form-field"><span>客户 *</span><select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">选择客户</option>{data.customers.filter((c) => c.status !== "inactive").map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
@@ -308,7 +323,7 @@ export default function Orders({ data, auth, ordersLoadState, ordersLoadError, r
       <label className="form-field"><span>套餐 *</span><select value={packageId} onChange={(e) => setPackageId(e.target.value)}><option value="">选择套餐</option>{data.packages.filter((p) => p.is_enabled).map((p) => <option key={p.id} value={p.id}>{p.name} · {money(p.price_minor, p.currency, p.currency_scale, p.network)}</option>)}</select></label>
       <label className="form-field"><span>广告正文（最多 4096 字）</span><textarea onFocus={keepOrderContentVisible} value={content} maxLength={4096} onChange={(e) => setContent(e.target.value)} placeholder="输入广告正文，可留空并仅使用已审核素材" rows={3} aria-describedby="order-content-count" /><small id="order-content-count" className="field-counter" aria-live="polite">{content.length} / 4096 字</small></label>
       <div className="order-media-picker"><div className="picker-heading"><strong>选择已审核素材 / 媒体组</strong><span>{selectedAssetIds.length ? `已选 ${selectedAssetIds.length} 个` : "可不选，创建纯文字广告"}</span></div><div className="media-picker-list">{data.media.filter((asset) => asset.review_status === "approved").map((asset) => <label className={`media-picker-item ${selectedAssetIds.includes(asset.id) ? "selected" : ""}`} key={asset.id}><input type="checkbox" checked={selectedAssetIds.includes(asset.id)} onChange={(e) => setSelectedAssetIds(e.target.checked ? [...selectedAssetIds, asset.id] : selectedAssetIds.filter((id) => id !== asset.id))} /><span><strong>{asset.file_name || `${asset.media_type} · ${asset.id.slice(0, 8)}`}</strong><small>{asset.media_type}{asset.media_group_id ? ` · 媒体组 ${asset.media_group_id}` : ""}{asset.file_size ? ` · ${Math.round(asset.file_size / 1024)} KB` : ""}</small></span></label>)}{!data.media.some((asset) => asset.review_status === "approved") && resourceLoadState.media === "loaded" && <small className="form-message">暂无已审核素材，请先到素材中心完成审核。</small>}{!data.media.length && resourceLoadState.media === "loading" && <small className="form-message" role="status">正在加载已审核素材…</small>}</div>{selectedAssetIds.length > 0 && <div className="order-preview-card"><div className="panel-kicker">PUBLISH PREVIEW</div><strong>发布前组合预览</strong><p>{content.trim() || "（无正文）"}</p><div className="preview-asset-strip">{selectedAssetIds.map((id, index) => { const asset = data.media.find((item) => item.id === id); return asset ? <span key={id}>{index + 1}. {asset.file_name || asset.media_type}</span> : null; })}</div><small>发布时将按当前顺序发送，共 {selectedAssetIds.length} 个素材。</small></div>}</div>
-      <button className="primary-button" onClick={() => void create()} disabled={busy || !customerId || !channelId || !packageId}>创建订单</button></div>{message && <div className="form-message" role="status">{message}</div>}</section>
+      <button className="primary-button" onClick={() => void create()} disabled={busy || !customerId || !channelId || !packageId}>创建订单</button></div></section>
     <section className={`action-panel panel order-flow-panel order-flow-submit ${mobileSection === "submit" ? "mobile-order-active" : ""}`}><div><div className="panel-kicker">ORDER SUBMISSION</div><h2>提交订单</h2><p>订单创建后先提交审核，提交成功后才可以录入付款。</p></div><div className="inline-form"><label className="form-field"><span>草稿订单 *</span><select value={submitOrderId} onChange={(e) => setSubmitOrderId(e.target.value)}><option value="">选择草稿订单</option>{data.orders.filter((o) => o.status === "draft").map((o) => <option key={o.id} value={o.id}>{o.order_no} · {money(o.receivable_minor, o.currency, o.currency_scale, o.network)}</option>)}</select></label><button className="primary-button" onClick={() => void submitOrderForPayment()} disabled={busy || !submitOrderId}>提交订单</button></div></section>
     <section className={`action-panel panel order-flow-panel order-flow-payment ${mobileSection === "payment" ? "mobile-order-active" : ""}`}><div><div className="panel-kicker">PAYMENT SUBMISSION</div><h2>提交付款</h2><p>选择待付款订单，填写实际收款金额和交易信息。付款提交后由 Finance 审核。</p></div><div className="form-grid">
       <label className="form-field"><span>待付款订单 *</span><select value={paymentOrderId} onChange={(e) => { const id = e.target.value; setPaymentOrderId(id); const order = data.orders.find((item) => item.id === id); setPaymentAmount(order ? minorToInput(order.receivable_minor, assetScale(order.currency, order.currency_scale)) : ""); }}><option value="">选择待付款订单</option>{data.orders.filter((o) => o.status === "pending_payment").map((o) => <option key={o.id} value={o.id}>{o.order_no} · {money(o.receivable_minor, o.currency, o.currency_scale, o.network)}</option>)}</select></label>

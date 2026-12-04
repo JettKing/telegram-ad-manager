@@ -34,6 +34,7 @@ const nav = navGroups.flatMap((group) => group.items);
 type SetupLoadStatus = "loading" | "loaded" | "error";
 type SetupLoadState = { channels: SetupLoadStatus; customers: SetupLoadStatus; packages: SetupLoadStatus; orders: SetupLoadStatus; schedules: SetupLoadStatus; tasks: SetupLoadStatus; media: SetupLoadStatus; expirationFailures: SetupLoadStatus; pendingPayments: SetupLoadStatus };
 const initialSetupLoadState: SetupLoadState = { channels: "loading", customers: "loading", packages: "loading", orders: "loading", schedules: "loading", tasks: "loading", media: "loading", expirationFailures: "loading", pendingPayments: "loading" };
+type DataRefreshResult = { ordersRefreshed: boolean; ordersError?: string };
 type SetupLoadErrors = Partial<Record<keyof SetupLoadState, string>>;
 type DataState = { channels: Channel[]; customers: Customer[]; packages: Package[]; orders: Order[]; schedules: Schedule[]; tasks: PublishTask[]; media: MediaAsset[]; expirationFailures: number; pendingPayments: Payment[]; pendingPaymentsError: string | null; setupLoadState: SetupLoadState; setupLoadErrors: SetupLoadErrors };
 const emptyData: DataState = { channels: [], customers: [], packages: [], orders: [], schedules: [], tasks: [], media: [], expirationFailures: 0, pendingPayments: [], pendingPaymentsError: null, setupLoadState: initialSetupLoadState, setupLoadErrors: {} };
@@ -75,6 +76,7 @@ function WorkspaceApp() {
   const [data, setData] = useState<DataState>(emptyData);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [workspaceSwitchError, setWorkspaceSwitchError] = useState("");
   const [loadDiagnostics, setLoadDiagnostics] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [workspaces, setWorkspaces] = useState<WorkspaceOption[]>([]);
@@ -85,7 +87,7 @@ function WorkspaceApp() {
   const navigationRef = useRef<HTMLElement>(null);
   const dataRequestSequence = useRef(0);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (): Promise<DataRefreshResult> => {
     const requestId = ++dataRequestSequence.current;
     const canLoadPayments = Boolean(auth && ["owner", "admin", "finance"].includes(auth.role));
     setRefreshing(true); setError(""); setData((previous) => ({ ...previous, pendingPaymentsError: null, setupLoadState: { ...initialSetupLoadState, pendingPayments: canLoadPayments ? "loading" : "loaded" }, setupLoadErrors: {} }));
@@ -117,7 +119,7 @@ function WorkspaceApp() {
     }
     if (canLoadPayments && !pendingPaymentsError) pendingPaymentsStatus = "loaded";
     if (pendingPaymentsError) setupLoadErrors.pendingPayments = pendingPaymentsError;
-    if (requestId !== dataRequestSequence.current) return;
+    if (requestId !== dataRequestSequence.current) return { ordersRefreshed: true };
     setLoadDiagnostics(diagnostics);
     const failed = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
     if (failed && !(failed.reason instanceof ApiError && failed.reason.code === "MEDIA_NOT_CONFIGURED")) setError(failed.reason instanceof Error ? failed.reason.message : "部分业务数据加载失败");
@@ -147,6 +149,9 @@ function WorkspaceApp() {
       pendingPaymentsError: auth && ["owner", "admin", "finance"].includes(auth.role) ? pendingPaymentsError : null,
     }));
     setRefreshing(false);
+    return orders.status === "fulfilled"
+      ? { ordersRefreshed: true }
+      : { ordersRefreshed: false, ordersError: loadErrorText(orders.reason) };
   }, [auth]);
 
   useEffect(() => { const controller = new AbortController(); getHealth(controller.signal).then((r) => r.ok && setHealth(r.data)).catch(() => undefined); getReadiness(controller.signal).then(setReadiness).catch(() => setReadiness(null)); authenticate().then(setAuth).catch((e) => setError(e instanceof ApiError ? `[${e.code}] ${e.message}` : e instanceof Error ? e.message : "Telegram 登录失败")).finally(() => setLoading(false)); return () => controller.abort(); }, []);
@@ -208,9 +213,9 @@ function WorkspaceApp() {
   };
   const changeWorkspace = async (workspaceId: string) => {
     if (!auth || workspaceId === auth.workspace.id || switchingWorkspace) return;
-    setSwitchingWorkspace(true); setError("");
-    try { const updated = await selectWorkspace(workspaceId); dataRequestSequence.current += 1; setAuth(updated); setPage("overview"); setUnknownRoute(false); setWorkspaceFocus(null); setMobileOpen(false); setData(emptyData); window.history.replaceState({}, "", "/"); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "切换工作空间失败"); }
+    setSwitchingWorkspace(true); setError(""); setWorkspaceSwitchError("");
+    try { const updated = await selectWorkspace(workspaceId); dataRequestSequence.current += 1; setAuth(updated); setPage("overview"); setUnknownRoute(false); setWorkspaceFocus(null); setMobileOpen(false); setWorkspaceSwitchError(""); setData(emptyData); window.history.replaceState({}, "", "/"); }
+    catch (reason) { const detail = reason instanceof Error ? reason.message : "请求失败"; setWorkspaceSwitchError(`工作空间切换失败，当前仍为“${auth.workspace.name}”。${detail}`); }
     finally { setSwitchingWorkspace(false); }
   };
   return <div className="app-shell">
@@ -227,10 +232,11 @@ function WorkspaceApp() {
       <section id="workspace-navigation" ref={navigationRef} className={`glass-navigation ${mobileOpen ? "is-open" : ""}`} role="dialog" aria-modal="true" aria-labelledby="workspace-navigation-title" aria-hidden={!mobileOpen}>
         <div className="glass-navigation-heading"><div><div className="panel-kicker">WORKSPACE MENU</div><h2 id="workspace-navigation-title">快速切换</h2></div><button ref={mobileCloseButtonRef} type="button" className="icon-button glass-close" aria-label="关闭工作空间菜单" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
         <div className="workspace-switcher"><div className="workspace-avatar">{auth.workspace.name.slice(0, 1)}</div><div className="workspace-copy"><strong>{auth.workspace.name}</strong><span>{auth.role === "owner" ? "工作空间所有者" : auth.role}</span></div>{workspaces.length > 1 && <select aria-label="切换工作空间" className="workspace-select" value={auth.workspace.id} disabled={switchingWorkspace} onChange={(event) => void changeWorkspace(event.target.value)}>{workspaces.map((workspace) => <option key={workspace.workspaceId} value={workspace.workspaceId}>{workspace.workspaceName}</option>)}</select>}</div>
+        {workspaceSwitchError && <div className="error-banner workspace-switch-error" role="alert" aria-live="assertive">{workspaceSwitchError}</div>}
         <nav className="main-nav" aria-label="工作空间页面">{navGroups.map((group) => { const visibleItems = group.items.filter((item) => canViewPage(item.id, auth.role)); return visibleItems.length ? <div className="nav-group" key={group.label}><div className="nav-group-label">{group.label}</div>{visibleItems.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={`nav-item nav-item-${id} ${page === id && !unknownRoute ? "active" : ""}`} aria-current={page === id && !unknownRoute ? "page" : undefined} onClick={() => choose(id)}><Icon size={17} /><span>{label}</span>{page === id && !unknownRoute && <span className="active-pip" />}</button>)}</div> : null; })}</nav>
         {canAccessPlatformAdmin && <button type="button" className="nav-item platform-admin-nav" onClick={() => { window.location.assign("/platform-admin"); }}><ShieldCheck size={17} /><span>平台管理</span></button>}
       </section>
-      <div className="content-wrap"><section className="page-heading"><div><div className="eyebrow">{auth.workspace.name}</div><h1>{unknownRoute ? "页面未找到" : current.label}</h1><p className={page === "subscription" ? "subscription-page-subtitle" : undefined}>{unknownRoute ? "此地址不属于当前工作空间。使用下方导航返回可访问页面。" : pageSubtitle(page)}</p></div>{page === "overview" && <button type="button" className="secondary-button toolbar-action-button" aria-label="刷新概览数据" aria-busy={refreshing} onClick={() => void loadData()} disabled={refreshing}><RefreshCw size={15} className={refreshing ? "spin" : ""} />刷新数据</button>}</section>{error && <div className="error-banner" role="alert">{error}</div>}{loadDiagnostics.length > 0 && <details className="diagnostics-panel"><summary>接口诊断（{loadDiagnostics.length}）</summary>{loadDiagnostics.map((item) => <div key={item}>{item}</div>)}</details>}{unknownRoute ? <section className="panel route-state"><h2>没有找到这个工作空间页面</h2><p>可能是链接已更改，或该页面不属于当前工作空间。</p><button type="button" className="primary-button" onClick={() => choose("overview")}>返回概览</button></section> : !canViewPage(page, auth.role) ? <section className="panel route-state" role="alert"><h2>当前角色无法访问此页面</h2><p>此入口受工作空间角色限制。服务端仍是权限与业务操作的最终授权方。</p><button type="button" className="secondary-button" onClick={() => choose("overview")}>返回概览</button></section> : page === "overview" ? <Overview data={data} health={health} readiness={readiness} onNavigate={choose} onRefresh={loadData} /> : <PageContent key={`${auth.workspace.id}:${page}`} page={page} data={data} auth={auth} onRefresh={loadData} focus={workspaceFocus} onNavigate={choose} />}</div>
+      <div className="content-wrap"><section className="page-heading"><div><div className="eyebrow">{auth.workspace.name}</div><h1>{unknownRoute ? "页面未找到" : current.label}</h1><p className={page === "subscription" ? "subscription-page-subtitle" : undefined}>{unknownRoute ? "此地址不属于当前工作空间。使用下方导航返回可访问页面。" : pageSubtitle(page)}</p></div>{page === "overview" && <button type="button" className="secondary-button toolbar-action-button" aria-label="刷新概览数据" aria-busy={refreshing} onClick={() => void loadData()} disabled={refreshing}><RefreshCw size={15} className={refreshing ? "spin" : ""} />刷新数据</button>}</section>{error && <div className="error-banner" role="alert">{error}</div>}{loadDiagnostics.length > 0 && <details className="diagnostics-panel"><summary>接口诊断（{loadDiagnostics.length}）</summary>{loadDiagnostics.map((item) => <div key={item}>{item}</div>)}</details>}{unknownRoute ? <section className="panel route-state"><h2>没有找到这个工作空间页面</h2><p>可能是链接已更改，或该页面不属于当前工作空间。</p><button type="button" className="primary-button" onClick={() => choose("overview")}>返回概览</button></section> : !canViewPage(page, auth.role) ? <section className="panel route-state" role="alert"><h2>当前角色无法访问此页面</h2><p>此入口受工作空间角色限制。服务端仍是权限与业务操作的最终授权方。</p><button type="button" className="secondary-button" onClick={() => choose("overview")}>返回概览</button></section> : page === "overview" ? <Overview data={data} health={health} readiness={readiness} onNavigate={choose} onRefresh={async () => { await loadData(); }} /> : <PageContent key={`${auth.workspace.id}:${page}`} page={page} data={data} auth={auth} onRefresh={async () => { await loadData(); }} onActionRefresh={loadData} focus={workspaceFocus} onNavigate={choose} />}</div>
     </main>
   </div>;
 }
@@ -310,12 +316,12 @@ function PanelTitle({ title, kicker, action, className }: { title: string; kicke
 function Progress({ label, value, total, tone }: { label: string; value: number; total: number; tone: string }) { const percent = Math.min(100, Math.round(value / total * 100)); return <div className="progress-row"><div><span>{label}</span><strong>{value}</strong></div><div className="progress-track"><span className={`progress-fill ${tone}`} style={{ width: `${percent}%` }} /></div></div>; }
 function Runtime({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div className="runtime-row"><span>{label}</span><span className={`state-chip ${good ? "good" : ""}`}><span className="mini-dot" />{value}</span></div>; }
 
-function PageContent({ page, data, auth, onRefresh, focus, onNavigate }: { page: Page; data: DataState; auth: AuthData; onRefresh: () => Promise<void>; focus: WorkspaceFocus | null; onNavigate: (page: Page, focus?: WorkspaceFocus) => void }) {
+function PageContent({ page, data, auth, onRefresh, onActionRefresh, focus, onNavigate }: { page: Page; data: DataState; auth: AuthData; onRefresh: () => Promise<void>; onActionRefresh: () => Promise<DataRefreshResult>; focus: WorkspaceFocus | null; onNavigate: (page: Page, focus?: WorkspaceFocus) => void }) {
   useEffect(() => { if (!focus) return; const timer = window.setTimeout(() => document.getElementById(focus.startsWith("schedule-create:") ? "schedules-create" : focus)?.scrollIntoView({ behavior: "smooth", block: "start" }), 0); return () => window.clearTimeout(timer); }, [focus]);
   if (page === "channels") return <Channels channels={data.channels} loadState={data.setupLoadState.channels} loadError={data.setupLoadErrors.channels ?? ""} onRefresh={onRefresh} />;
   if (page === "customers") return <Customers customers={data.customers} loadState={data.setupLoadState.customers} loadError={data.setupLoadErrors.customers ?? ""} onRefresh={onRefresh} />;
   if (page === "packages") return <Packages packages={data.packages} loadState={data.setupLoadState.packages} loadError={data.setupLoadErrors.packages ?? ""} onRefresh={onRefresh} />;
-  if (page === "orders") return <Orders data={data} auth={auth} ordersLoadState={data.setupLoadState.orders} ordersLoadError={data.setupLoadErrors.orders ?? ""} resourceLoadState={{ channels: data.setupLoadState.channels, customers: data.setupLoadState.customers, packages: data.setupLoadState.packages, media: data.setupLoadState.media }} resourceLoadErrors={{ channels: data.setupLoadErrors.channels, customers: data.setupLoadErrors.customers, packages: data.setupLoadErrors.packages, media: data.setupLoadErrors.media }} onRefresh={onRefresh} focus={focus} onNavigate={onNavigate} />;
+  if (page === "orders") return <Orders data={data} auth={auth} ordersLoadState={data.setupLoadState.orders} ordersLoadError={data.setupLoadErrors.orders ?? ""} resourceLoadState={{ channels: data.setupLoadState.channels, customers: data.setupLoadState.customers, packages: data.setupLoadState.packages, media: data.setupLoadState.media }} resourceLoadErrors={{ channels: data.setupLoadErrors.channels, customers: data.setupLoadErrors.customers, packages: data.setupLoadErrors.packages, media: data.setupLoadErrors.media }} onRefresh={onRefresh} onActionRefresh={onActionRefresh} focus={focus} onNavigate={onNavigate} />;
   if (page === "finance") return <Finance payments={data.pendingPayments} paymentsLoading={data.setupLoadState.pendingPayments === "loading"} paymentsError={data.pendingPaymentsError} orders={data.orders} auth={auth} onRefresh={onRefresh} />;
   if (page === "settings") return <AlertSettings />;
   if (page === "schedules") return <Schedules schedules={data.schedules} loadState={data.setupLoadState.schedules} loadError={data.setupLoadErrors.schedules ?? ""} data={data} onRefresh={onRefresh} focus={focus} onNavigate={onNavigate} />;
