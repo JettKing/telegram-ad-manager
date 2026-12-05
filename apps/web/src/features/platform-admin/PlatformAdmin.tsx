@@ -2,8 +2,8 @@ import "./styles.css";
 import { useEffect, useRef, useState } from "react";
 import { Activity, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users, Layers3, Building2, History, CreditCard, CheckCircle2, Eye, XCircle, CalendarPlus, Pause, Play, Ban, LayoutDashboard, ReceiptText, UsersRound, FileClock } from "lucide-react";
 import { ApiError, authenticatePlatformAdmin, getPlatformAdminAudit, getPlatformAdminOverview, getPlatformAdminUsers, getPlatformAdminWorkspaces, getPlatformAdminCheckoutRequests, getPlatformAdminSubscriptions, managePlatformAdminSubscription, openPlatformAdminCheckoutProof, reviewPlatformAdminCheckout, setPlatformAdminUserStatus } from "../../lib/api";
-import { useConfirmDialog } from "../../ConfirmDialog";
-import { getTelegramWebApp } from "../../telegram";
+import { useConfirmDialog } from "../../shared/feedback/ConfirmDialog";
+import { getTelegramWebApp } from "../../lib/telegram";
 import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest, PlatformSaasSubscription, PlatformSubscriptionAction } from "../../lib/api";
 
 type Section = "overview" | "reviews" | "subscriptions" | "directory" | "audit";

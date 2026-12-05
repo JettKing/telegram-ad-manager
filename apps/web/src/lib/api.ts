@@ -1,10 +1,13 @@
 import type { ApiResponse, HealthPayload } from "@tg-ad-manager/contracts";
-import { getTelegramInitData } from "../telegram";
+import { getTelegramInitData } from "./telegram";
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+export type { ApiResponse, HealthPayload } from "@tg-ad-manager/contracts";
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.DEV ? "/tg-api" : "https://tg-ad-manager-api.huaaplus.workers.dev")).replace(/\/$/, "");
 const SESSION_KEY = "tg_ad_manager_session";
 const CONTEXT_KEY = "tg_ad_manager_context";
 const PLATFORM_ADMIN_SESSION_KEY = "tg_ad_manager_platform_admin_session";
+export const apiConfig = { baseUrl: API_BASE_URL };
 
 export type SessionUser = { id: string; telegramUserId: string; displayName: string };
 export type AuthData = { authenticated: boolean; user: SessionUser; tenant: { id: string; name: string }; workspace: { id: string; name: string }; role: string; permissions?: string[]; session: { token: string; expiresAt: string } };
