@@ -49,3 +49,60 @@
   .liquid-module-actions > * { flex: 1; }
   .liquid-module-content > .panel { border-radius: 16px; }
 }
+
+/* Mobile completion pass: reflow the real business modules, not only the outer shell. */
+@media (max-width: 840px) {
+  .workspace-layout-content { overflow-x: clip; }
+  .liquid-module-content { width: 100%; overflow: visible; }
+  .liquid-module-content .panel-heading { gap: 10px; flex-wrap: wrap; }
+  .liquid-module-content .panel-heading > div:first-child { min-width: 0; flex: 1 1 180px; }
+  .liquid-module-content .panel-heading > .button-row,
+  .liquid-module-content .panel-heading > .secondary-button,
+  .liquid-module-content .panel-heading > .primary-button { flex: 0 0 auto; }
+  .liquid-module-content .button-row { flex-wrap: wrap; }
+  .liquid-module-content .button-row > button,
+  .liquid-module-content .button-row > a { min-height: 44px; }
+  .liquid-module-content .data-table { width: 100%; max-width: 100%; }
+  .liquid-module-content .record-row { width: 100%; }
+  .liquid-module-content .package-grid,
+  .liquid-module-content .subscription-plan-grid { grid-template-columns: minmax(0, 1fr); }
+  .liquid-module-content .subscription-current,
+  .liquid-module-content .subscription-notice,
+  .liquid-module-content .subscription-plan-top { align-items: flex-start; flex-direction: column; }
+  .liquid-module-content .subscription-current-actions { width: 100%; }
+  .liquid-module-content .subscription-usage-list { grid-template-columns: minmax(0, 1fr); }
+  .liquid-module-content .schedule-preview-grid { grid-template-columns: 72px minmax(0, 1fr); }
+  .liquid-module-content .inline-form,
+  .liquid-module-content .form-grid { width: 100%; min-width: 0; }
+  .liquid-module-content .inline-form > *,
+  .liquid-module-content .form-grid > * { min-width: 0; max-width: 100%; }
+}
+@media (max-width: 560px) {
+  .workspace-layout-content { padding-right: 10px; padding-left: 10px; }
+  .workspace-mobile-context { padding-right: 10px; padding-left: 10px; }
+  .workspace-layout-content .error-banner,
+  .workspace-layout-content .diagnostics-panel { margin-right: 2px; margin-left: 2px; }
+  .liquid-module-summary { margin-right: 0; margin-left: 0; }
+  .liquid-module-metric { min-width: 0; flex: 1 1 120px; }
+  .liquid-module-summary-copy span { overflow-wrap: anywhere; }
+  .liquid-module-content > .panel { padding: 14px; }
+  .liquid-module-content .panel-heading h2 { font-size: 15px; }
+  .liquid-module-content .panel-heading > .button-row,
+  .liquid-module-content .panel-heading > .secondary-button,
+  .liquid-module-content .panel-heading > .primary-button { width: 100%; }
+  .liquid-module-content .panel-heading > .button-row > button { flex: 1 1 0; }
+  .liquid-module-content .form-actions,
+  .liquid-module-content .modal-actions { flex-direction: column-reverse; align-items: stretch; }
+  .liquid-module-content .form-actions > *,
+  .liquid-module-content .modal-actions > * { width: 100%; }
+  .liquid-module-content .package-card,
+  .liquid-module-content .subscription-plan { min-width: 0; }
+  .liquid-module-content .schedule-preview-grid { grid-template-columns: minmax(62px, .35fr) minmax(0, 1fr); }
+  .liquid-module-content .table-actions .button-row { width: 100%; justify-content: stretch; }
+  .liquid-module-content .table-actions .button-row > * { flex: 1 1 0; }
+}
+@media (max-width: 380px) {
+  .liquid-module-summary { padding-right: 13px; padding-left: 13px; }
+  .liquid-module-actions { margin-left: 0; }
+  .liquid-module-content > .panel { padding: 12px; }
+}
