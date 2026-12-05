@@ -1,5 +1,4 @@
 /* Feature-owned rules extracted during ordered legacy CSS cleanup. */
-.page-heading p.subscription-page-subtitle { white-space: nowrap; }
 
 .metric-card { border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card); }
 .status-banner { display: flex; align-items: center; gap: 12px; margin-bottom: 15px; padding: 14px 16px; border: 1px solid rgba(35,173,116,.15); border-radius: 18px; background: linear-gradient(110deg, rgba(238,251,245,.96), rgba(250,255,252,.9)); }
@@ -130,7 +129,6 @@
 .metric-card, .todo-item { -webkit-tap-highlight-color: transparent; }
 .metric-card:focus-visible, .todo-item:focus-visible { position: relative; z-index: 1; }
 .metric-card { border-color: var(--panel-border); }
-.page-heading p.subscription-page-subtitle { white-space: normal; }
 .diagnostics-panel { margin: 0 0 15px; padding: 11px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-soft); color: var(--text-secondary); font-size: var(--text-caption); }
 .diagnostics-panel summary { min-height: 28px; color: var(--text-secondary); font-weight: 700; cursor: pointer; }
 .diagnostics-panel > div { margin-top: 7px; overflow-wrap: anywhere; }

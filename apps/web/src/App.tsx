@@ -1,17 +1,12 @@
 import "./features/overview/styles.css";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, CircleDollarSign, Megaphone, Radio, RefreshCw, ShieldCheck, Users } from "lucide-react";
-import type { HealthPayload } from "@tg-ad-manager/contracts";
-import { ApiError, authenticate, getChannels, getCustomers, getHealth, getReadiness, getMedia, getExpirationFailures, getOrders, getPackages, getPendingPayments, getPublishTasks, getSchedules, getWorkspaces, selectWorkspace, getPlatformAdminEntryAccess } from "./lib/api";
+import { ApiError, authenticate, getChannels, getCustomers, getReadiness, getMedia, getExpirationFailures, getOrders, getPackages, getPendingPayments, getPublishTasks, getSchedules, getWorkspaces, selectWorkspace, getPlatformAdminEntryAccess } from "./lib/api";
 import type { AuthData, Channel, Customer, MediaAsset, Package, Order, Payment, PublishTask, Schedule, WorkspaceOption, HealthReadiness } from "./lib/api";
-import { formatMoney } from "./lib/money";
 import PlatformAdmin from "./features/platform-admin/PlatformAdmin";
 import SubscriptionPage from "./features/workspace/SubscriptionPage";
 import Members from "./features/workspace/Members";
 import Audit from "./features/workspace/Audit";
 import AlertSettings from "./features/workspace/AlertSettings";
-import BulkActionBar from "./shared/ui/BulkActionBar";
-import StatusBadge from "./shared/ui/StatusChip";
 import Orders from "./features/orders/Orders";
 import PublishOperations from "./features/publishing/PublishOperations";
 import Finance from "./features/finance/Finance";
@@ -25,10 +20,7 @@ import Customers from "./features/customers/Customers";
 import Packages from "./features/packages/Packages";
 import MediaCenter from "./features/media/MediaCenter";
 import Schedules from "./features/schedules/Schedules";
-import Empty from "./shared/feedback/EmptyState";
 import ResourceLoadFeedback from "./shared/feedback/ResourceLoadFeedback";
-import PanelTitle from "./shared/ui/PanelTitle";
-import TableField from "./shared/ui/TableField";
 import LiquidOverview from "./features/overview/LiquidOverview";
 import LiquidModuleFrame from "./app/layouts/LiquidModuleFrame";
 
@@ -43,12 +35,6 @@ type DataRefreshResult = { ordersRefreshed: boolean; ordersError?: string; tasks
 type SetupLoadErrors = Partial<Record<keyof SetupLoadState, string>>;
 type DataState = { channels: Channel[]; customers: Customer[]; packages: Package[]; orders: Order[]; schedules: Schedule[]; tasks: PublishTask[]; media: MediaAsset[]; expirationFailures: number; pendingPayments: Payment[]; pendingPaymentsError: string | null; setupLoadState: SetupLoadState; setupLoadErrors: SetupLoadErrors };
 const emptyData: DataState = { channels: [], customers: [], packages: [], orders: [], schedules: [], tasks: [], media: [], expirationFailures: 0, pendingPayments: [], pendingPaymentsError: null, setupLoadState: initialSetupLoadState, setupLoadErrors: {} };
-const money = (minor: number, currency = "CNY", scale = 2, network?: string | null) => formatMoney(minor, currency, scale, network);
-function currencyTotals(orders: Order[]): string[] { const totals = new Map<string, { amount: number; currency: string; scale: number; network?: string | null }>(); for (const order of orders) { const key = `${order.currency}:${order.currency_scale}:${order.network ?? ""}`; const current = totals.get(key) ?? { amount: 0, currency: order.currency, scale: order.currency_scale, network: order.network }; current.amount += Number(order.receivable_minor || 0); totals.set(key, current); } return [...totals.values()].map((item) => money(item.amount, item.currency, item.scale, item.network)); }
-const statusText: Record<string, string> = { active: "正常", new: "新客户", normal: "正常", inactive: "已停用", unbound: "已解绑", permission_error: "权限异常", draft: "草稿", pending_payment: "待付款", paid: "已付款", pending_review: "待审核", approved: "已通过", scheduled: "已排期", publishing: "发布中", published: "已发布", completed: "已完成", cancelled: "已取消", failed: "失败", queued: "排队中", processing: "处理中", success: "成功" };
-const orderStatusOptions = ["draft", "pending_payment", "paid", "scheduled", "publishing", "published", "completed", "failed", "cancelled"] as const;
-const paymentMethodText: Record<string, string> = { wechat: "微信", alipay: "支付宝", crypto: "数字货币", bank_transfer: "银行转账（历史记录）", cash: "现金（历史记录）", other: "其他（历史记录）" };
-const readinessBlockerText: Record<string, string> = { database: "数据库连接", database_schema: "生产数据库 schema contract", telegram: "Telegram Bot Token", session_secret: "登录会话密钥", web_app_origin: "Mini App 允许来源", telegram_webhook_secret: "Telegram Webhook Secret", telegram_bot_identity: "Telegram Bot 身份 ID", r2: "付款凭证存储（R2 读写删除权限）" };
 
 function App() {
   const { location } = useAppRouter();
@@ -70,10 +56,7 @@ function WorkspaceApp() {
   });
   const [auth, setAuth] = useState<AuthData | null>(null);
   const [canAccessPlatformAdmin, setCanAccessPlatformAdmin] = useState(false);
-  const [health, setHealth] = useState<HealthPayload | null>(null);
   const [readiness, setReadiness] = useState<HealthReadiness | null>(null);
-  const [healthLoadState, setHealthLoadState] = useState<ProbeLoadStatus>("loading");
-  const [healthLoadError, setHealthLoadError] = useState("");
   const [readinessLoadState, setReadinessLoadState] = useState<ProbeLoadStatus>("loading");
   const [readinessLoadError, setReadinessLoadError] = useState("");
   const [data, setData] = useState<DataState>(emptyData);
@@ -158,16 +141,9 @@ function WorkspaceApp() {
   }, [auth]);
 
   const loadHealthReadiness = useCallback(async (signal?: AbortSignal) => {
-    setHealthLoadState("loading"); setHealthLoadError("");
     setReadinessLoadState("loading"); setReadinessLoadError("");
-    const [healthResult, readinessResult] = await Promise.allSettled([getHealth(signal), getReadiness(signal)]);
+    const readinessResult = await Promise.allSettled([getReadiness(signal)]).then(([result]) => result);
     if (signal?.aborted) return;
-    if (healthResult.status === "fulfilled" && healthResult.value.ok && healthResult.value.data.ok) {
-      setHealth(healthResult.value.data); setHealthLoadState("loaded");
-    } else {
-      setHealth(null); setHealthLoadState("error");
-      setHealthLoadError(healthResult.status === "rejected" ? (healthResult.reason instanceof Error ? healthResult.reason.message : String(healthResult.reason)) : healthResult.value.ok ? "健康检查未返回有效状态" : healthResult.value.error.message);
-    }
     if (readinessResult.status === "fulfilled") {
       setReadiness(readinessResult.value); setReadinessLoadState("loaded");
     } else {
@@ -193,7 +169,6 @@ function WorkspaceApp() {
 
   const routeTitle = navigationItemForPage(page).label;
   useEffect(() => { document.title = `${unknownRoute ? "页面未找到" : routeTitle} · TG Ad Manager`; }, [unknownRoute, routeTitle]);
-  const refreshOverview = async () => { await Promise.all([loadData(), loadHealthReadiness()]); };
   if (loading) return <div className="center-state" role="status" aria-live="polite"><div className="loader" /><strong>正在连接 TG Ad Manager</strong><span>验证 Telegram 身份并加载工作空间…</span></div>;
   if (!auth) return <div className="center-state auth-state"><h1>TG Ad Manager</h1><p>{error || "请点击 Telegram 输入框旁的 Open 按钮打开此 Mini App。"}</p><button className="primary-button" onClick={() => window.location.reload()}>重新连接</button></div>;
 
@@ -231,86 +206,6 @@ function WorkspaceApp() {
   </WorkspaceLayout>;
 }
 
-function pageSubtitle(page: Page) { return ({ overview: "查看真实业务指标、待办事项和系统运行状态", channels: "绑定频道并检查发布权限", customers: "管理广告主、联系人和合作记录", packages: "配置可售广告位和发布规则", orders: "跟踪订单状态、金额和履约进度", schedules: "管理发布排期和任务状态", media: "查看 Telegram Webhook 收集的真实素材", finance: "审核付款并推进订单履约", settings: "配置 Telegram 运维告警接收目标", publishes: "监控发布队列、重试和失败任务", members: "管理成员角色、状态和最近登录", audit: "查询关键业务操作及前后状态", subscription: "查看工作空间订阅计划、权益用量、付款申请和变更历史" } as Record<Page, string>)[page]; }
-function Overview({ data, health, healthLoadState, healthLoadError, readiness, readinessLoadState, readinessLoadError, onNavigate, onRefresh }: { data: DataState; health: HealthPayload | null; healthLoadState: ProbeLoadStatus; healthLoadError: string; readiness: HealthReadiness | null; readinessLoadState: ProbeLoadStatus; readinessLoadError: string; onNavigate: (page: Page, focus?: WorkspaceFocus) => void; onRefresh: () => Promise<void> }) {
-  const ordersLoaded = data.setupLoadState.orders === "loaded";
-  const metricsAvailable = (resource: keyof SetupLoadState) => data.setupLoadState[resource] === "loaded";
-  const revenue = ordersLoaded ? currencyTotals(data.orders) : ["—"];
-  const pending = data.orders.filter((o) => ["draft", "pending_payment", "pending_review", "approved", "scheduled"].includes(o.status)).length;
-  const pendingReviews = data.orders.filter((o) => o.status === "pending_review").length + data.pendingPayments.length;
-  const pendingMedia = data.media.filter((asset) => (asset.review_status || "pending") === "pending").length;
-  const scheduled = data.orders.filter((o) => ["approved", "scheduled"].includes(o.status)).length;
-  const publishIssues = data.tasks.filter((task) => ["failed", "uncertain", "dead_letter"].includes(task.status)).length;
-  return <>
-    <div className="status-banner"><div className="status-icon"><ShieldCheck size={19} /></div><div className="status-message"><strong>{readinessLoadState === "loading" ? "正在检查基础依赖" : readinessLoadState === "error" ? "基础依赖检查不可用" : readiness?.ready ? "基础依赖检查通过" : "基础依赖检查未通过"}</strong><span>{readinessLoadState === "error" ? `readiness 请求失败：${readinessLoadError || "暂时无法读取检查结果。"} 不要据此判断生产链路已验收。` : readinessLoadState === "loading" ? "正在读取 readiness 探测结果；不要据此判断生产链路已验收。" : readiness?.blocking.length ? `阻塞项：${readiness.blocking.map((item) => readinessBlockerText[item] ?? item).join("、")}` : "已探测 D1 可查询，并检查 Telegram Token 与 R2 binding 存在；不代表 Telegram 实际发送、R2 读写或生产恢复演练已验收。"}</span></div><span className="live-chip">{readinessLoadState === "loaded" && readiness?.ready ? "READY" : readinessLoadState === "error" ? "ERROR" : "CHECK"}</span></div>
-    <FirstOrderChecklist data={data} onNavigate={onNavigate} />
-    <section className="metric-grid"><Metric label="活跃频道" value={metricsAvailable("channels") ? String(data.channels.filter((c) => c.status === "active").length) : "—"} hint={metricsAvailable("channels") ? `${data.channels.length} 个已绑定` : "频道数据尚不可用"} icon={Radio} onClick={() => onNavigate("channels")} /><Metric label="客户总数" value={metricsAvailable("customers") ? String(data.customers.length) : "—"} hint={metricsAvailable("customers") ? "真实 CRM 数据" : "客户数据尚不可用"} icon={Users} onClick={() => onNavigate("customers")} /><Metric label="待处理订单" value={ordersLoaded ? String(pending) : "—"} hint={ordersLoaded ? `${data.orders.length} 笔订单` : "订单数据尚不可用"} icon={Megaphone} /><Metric label="订单总额" value={revenue} hint="按币种/资产分别合计" icon={CircleDollarSign} /></section>
-    <section className="panel todo-panel"><PanelTitle title="今日待办" kicker="OPERATIONS QUEUE" /><div className="todo-grid"><TodoItem label="待审核付款" value={ordersLoaded && metricsAvailable("pendingPayments") ? pendingReviews : "—"} hint="付款和订单审核" tone={!ordersLoaded || !metricsAvailable("pendingPayments") ? "attention" : pendingReviews ? "attention" : "good"} onClick={() => onNavigate("finance", "finance-pending")} /><TodoItem label="待审核素材" value={metricsAvailable("media") ? pendingMedia : "—"} hint="素材中心" tone={!metricsAvailable("media") ? "attention" : pendingMedia ? "attention" : "good"} onClick={() => onNavigate("media", "media-pending")} /><TodoItem label="待排期订单" value={ordersLoaded ? scheduled : "—"} hint="进入排期日历" tone={!ordersLoaded ? "attention" : scheduled ? "attention" : "good"} onClick={() => onNavigate("schedules", "schedules-calendar")} /><TodoItem label="发布异常" value={metricsAvailable("tasks") ? publishIssues : "—"} hint="失败 / 不确定任务" tone={!metricsAvailable("tasks") ? "attention" : publishIssues ? "danger" : "good"} onClick={() => onNavigate("publishes", "publishes-tasks")} /><TodoItem label="到期删除失败" value={metricsAvailable("expirationFailures") ? data.expirationFailures : "—"} hint="发布任务运维" tone={!metricsAvailable("expirationFailures") ? "attention" : data.expirationFailures ? "danger" : "good"} onClick={() => onNavigate("publishes", "publishes-expiration")} /></div></section>
-    <section className="dashboard-grid"><article className="panel"><PanelTitle title="订单履约" kicker="REAL-TIME" /><div className="progress-list"><Progress label="已发布" value={data.orders.filter((o) => o.status === "published").length} total={Math.max(data.orders.length, 1)} tone="green" /><Progress label="待付款 / 审核" value={data.orders.filter((o) => ["pending_payment", "pending_review"].includes(o.status)).length} total={Math.max(data.orders.length, 1)} tone="orange" /><Progress label="排期中" value={data.orders.filter((o) => ["approved", "scheduled", "publishing"].includes(o.status)).length} total={Math.max(data.orders.length, 1)} tone="blue" /></div><button className="link-button" onClick={() => onNavigate("orders", "orders-list")}>查看全部订单 <ChevronRight size={15} /></button></article><article className="panel"><PanelTitle title="系统状态" kicker="PRODUCTION" /><div className="runtime-list"><Runtime label="API readiness" value={readinessLoadState === "loading" ? "检查中" : readinessLoadState === "error" ? "暂不可用" : readiness?.ready ? "已就绪" : "已阻塞"} good={readinessLoadState === "loaded" && Boolean(readiness?.ready)} /><Runtime label="Telegram Bot Token" value={healthLoadState === "loading" ? "检查中" : healthLoadState === "error" ? "暂不可用" : health?.dependencies.telegram === "configured" ? "已配置" : health?.dependencies.telegram === "not_configured" ? "未配置" : "暂不可用"} good={healthLoadState === "loaded" && health?.dependencies.telegram === "configured"} /><Runtime label="数据库探测" value={readinessLoadState === "loading" ? "检查中" : readinessLoadState === "error" ? "暂不可用" : readiness?.blocking.includes("database") ? "不可用" : "可连接"} good={readinessLoadState === "loaded" && Boolean(readiness && !readiness.blocking.includes("database"))} /><Runtime label="自动发布队列" value={`${data.tasks.length} 个任务`} /></div>{readinessLoadState === "error" && <div className="error-banner" role="alert">readiness 检查不可用：{readinessLoadError || "暂时无法取得依赖检查结果；不要据此判断已验收。"}</div>}{healthLoadState === "error" && <div className="error-banner" role="alert">健康检查不可用：{healthLoadError || "暂时无法确认 Telegram Token 状态。"}</div>}</article></section>
-    <section className="panel table-panel"><PanelTitle title="最近订单" kicker="WORKSPACE ACTIVITY" />{data.orders.length ? <OrderTable orders={data.orders.slice(0, 5)} /> : data.setupLoadState.orders === "loading" ? <div className="form-message" role="status">正在加载最近订单…</div> : data.setupLoadState.orders === "error" ? <div className="error-banner" role="alert">最近订单加载失败：{data.setupLoadErrors.orders || "请重试。"} <button type="button" className="secondary-button small" onClick={() => void onRefresh()}>重试</button></div> : <Empty title="还没有订单" text="先绑定频道、创建客户和广告套餐，即可创建第一笔真实订单。" action="去绑定频道" onClick={() => onNavigate("channels")} />}</section>
-  </>;
-}
-
-function FirstOrderChecklist({ data, onNavigate }: { data: DataState; onNavigate: (page: Page, focus?: WorkspaceFocus) => void }) {
-  if (data.setupLoadState.orders === "loaded" && data.orders.length > 0) return null;
-  const steps = [
-    { resource: "channels" as const, label: "绑定并验证频道", page: "channels" as const, action: "前往频道", ready: data.channels.some((channel) => channel.status === "active" && channel.can_post === 1), readyText: "已有可发布频道；安排排期前还需检查删除权限。", missingText: "绑定频道并完成 Bot 发布权限检查。" },
-    { resource: "customers" as const, label: "准备客户", page: "customers" as const, action: "前往客户", ready: data.customers.some((customer) => customer.status === "normal" || customer.status === "active"), readyText: "已有可用于新订单的客户。", missingText: "新增或恢复一位可用于新订单的客户。" },
-    { resource: "packages" as const, label: "准备在售套餐", page: "packages" as const, action: "前往套餐", ready: data.packages.some((item) => item.is_enabled === 1), readyText: "已有在售套餐可供新订单选择。", missingText: "创建一个套餐，或恢复已停售套餐。" },
-  ];
-  const stepState = (step: typeof steps[number]) => {
-    const loadState = data.setupLoadState[step.resource];
-    if (loadState !== "loaded") return loadState;
-    return step.ready ? "ready" : "missing";
-  };
-  const readyCount = steps.filter((step) => stepState(step) === "ready").length;
-  const firstOrderResources = [data.setupLoadState.channels, data.setupLoadState.customers, data.setupLoadState.packages, data.setupLoadState.orders];
-  const isChecking = firstOrderResources.some((state) => state === "loading");
-  const hasError = firstOrderResources.some((state) => state === "error");
-  const nextStep = steps.find((step) => stepState(step) === "missing");
-  const statusLabel = { loading: "检查中", loaded: "已读取", error: "检查失败" } as const;
-  const stateLabel = { loading: "正在读取当前工作空间数据…", error: "无法读取状态，请点击页面顶部“刷新数据”重试。", missing: "尚未准备", ready: "已就绪" } as const;
-  const stateClass = { loading: "is-loading", error: "is-error", missing: "is-missing", ready: "is-ready" } as const;
-  const firstOrderState = data.setupLoadState.orders;
-  const primaryLabel = isChecking ? "正在检查…" : hasError ? "请先刷新数据重试" : nextStep?.action ?? "前往创建广告订单";
-  const progressLabel = isChecking ? "正在检查准备情况" : hasError ? "检查失败，请刷新数据" : `${readyCount} / 3 项已就绪`;
-  const primaryTarget: Page = nextStep?.page ?? "orders";
-
-  return <section className="panel first-order-checklist" aria-labelledby="first-order-checklist-title">
-    <div className="first-order-header">
-      <div className="first-order-copy"><div className="panel-kicker">START HERE</div><h2 id="first-order-checklist-title">准备创建第一笔广告订单</h2><p>先完成 3 项必需准备，再进入订单页。素材是可选项，也可以稍后再审核。</p></div>
-      <span className="first-order-progress">{progressLabel}</span>
-    </div>
-    {firstOrderState !== "loaded" && <p className={`first-order-notice ${firstOrderState === "error" ? "is-error" : "is-loading"}`} role={firstOrderState === "error" ? "alert" : "status"}>{firstOrderState === "error" ? "订单列表加载失败，暂时无法确认是否已有订单；请先刷新数据，避免重复创建。" : "正在确认当前工作空间是否已有订单…"}</p>}
-    <ol className="first-order-steps">
-      {steps.map((step, index) => {
-        const state = stepState(step);
-        const detail = state === "ready" ? step.readyText : state === "missing" ? step.missingText : stateLabel[state];
-        return <li className={`first-order-step ${stateClass[state]}`} key={step.resource}>
-          <span className="first-order-step-number" aria-hidden="true">{state === "ready" ? "✓" : index + 1}</span>
-          <div className="first-order-step-content"><div className="first-order-step-heading"><strong>{step.label}</strong><span className={`first-order-step-status ${stateClass[state]}`}>{state === "loading" || state === "error" ? statusLabel[state] : stateLabel[state]}</span></div><p>{detail}</p></div>
-          <button type="button" className="first-order-step-link" onClick={() => onNavigate(step.page)}>{step.action}<ChevronRight size={15} /></button>
-        </li>;
-      })}
-    </ol>
-    <div className="first-order-footer">
-      <span className="first-order-footnote">此清单检查基础资料；订阅额度及最终条件仍会在创建订单时由系统校验。</span>
-      <div className="first-order-actions"><button type="button" className="first-order-optional-link" onClick={() => onNavigate("media")}>有广告素材？前往审核（可选）<ChevronRight size={14} /></button><button type="button" className="primary-button" onClick={() => onNavigate(primaryTarget)} disabled={isChecking || hasError}>{primaryLabel}<ChevronRight size={15} /></button></div>
-  </div>
-</section>;
-}
-function Metric({ label, value, hint, icon: Icon, onClick }: { label: string; value: string | string[]; hint: string; icon: typeof Radio; onClick?: () => void }) {
-  const displayedValue = Array.isArray(value) && value.length > 1
-    ? <div className="metric-value-list" role="list" aria-label="订单总额按币种和网络分别汇总">{value.map((item, index) => <div className="metric-value-line" role="listitem" key={`${item}-${index}`}>{item}</div>)}</div>
-    : <div className="metric-value">{Array.isArray(value) ? value[0] ?? "—" : value}</div>;
-  const content = <><div className="metric-icon"><Icon size={18} /></div><div className="metric-label">{label}</div>{displayedValue}<div className="metric-hint">{hint}</div></>;
-  return onClick ? <button className="metric-card" onClick={onClick}>{content}</button> : <div className="metric-card metric-card-static">{content}</div>;
-}
-function TodoItem({ label, value, hint, tone, onClick }: { label: string; value: number | string; hint: string; tone: "good" | "attention" | "danger"; onClick: () => void }) { return <button className={`todo-item ${tone}`} onClick={onClick}><span className="todo-item-label">{label}</span><strong>{value}</strong><span className="todo-item-hint">{hint}</span><ChevronRight size={15} /></button>; }
-function OrderMobileTab({ active, label, count, onClick }: { active: boolean; label: string; count?: number; onClick: () => void }) { return <button type="button" role="tab" aria-selected={active} className={`orders-mobile-tab ${active ? "active" : ""}`} onClick={onClick}><span>{label}</span>{typeof count === "number" && <small>{count}</small>}</button>; }
-function Progress({ label, value, total, tone }: { label: string; value: number; total: number; tone: string }) { const percent = Math.min(100, Math.round(value / total * 100)); return <div className="progress-row"><div><span>{label}</span><strong>{value}</strong></div><div className="progress-track"><span className={`progress-fill ${tone}`} style={{ width: `${percent}%` }} /></div></div>; }
-function Runtime({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div className="runtime-row"><span>{label}</span><span className={`state-chip ${good ? "good" : ""}`}><span className="mini-dot" />{value}</span></div>; }
-
 function PageContent({ page, data, auth, onRefresh, onActionRefresh, focus, onNavigate }: { page: Page; data: DataState; auth: AuthData; onRefresh: () => Promise<void>; onActionRefresh: () => Promise<DataRefreshResult>; focus: WorkspaceFocus | null; onNavigate: (page: Page, focus?: WorkspaceFocus) => void }) {
   useEffect(() => { if (!focus) return; const timer = window.setTimeout(() => document.getElementById(focus.startsWith("schedule-create:") ? "schedules-create" : focus)?.scrollIntoView({ behavior: "smooth", block: "start" }), 0); return () => window.clearTimeout(timer); }, [focus]);
   if (page === "channels") return <Channels channels={data.channels} loadState={data.setupLoadState.channels} loadError={data.setupLoadErrors.channels ?? ""} onRefresh={onRefresh} />;
@@ -326,8 +221,5 @@ function PageContent({ page, data, auth, onRefresh, onActionRefresh, focus, onNa
   if (page === "subscription") return <SubscriptionPage auth={auth} />;
   return <PublishOperations tasks={data.tasks} tasksLoadState={data.setupLoadState.tasks} tasksLoadError={data.setupLoadErrors.tasks ?? ""} orders={data.orders} schedules={data.schedules} onNavigate={onNavigate} onRefresh={onRefresh} onRefreshData={onActionRefresh} />;
 }
-
-function Records({ title, records, empty }: { title: string; records: Record<string, unknown>[]; empty: string }) { return <section className="panel table-panel"><PanelTitle title={title} kicker={`${records.length} RECORDS`} />{records.length ? <div className="record-list">{records.map((record, index) => <div className="record-row" key={String(record.id ?? index)}><div><strong>{String(record.file_name ?? record.order_no ?? record.orderNo ?? "记录")}</strong><span>{String(record.media_type ?? record.status ?? "已入库")}</span></div><StatusBadge status={String(record.status ?? "")} label={statusText[String(record.status)] || String(record.status ?? "已就绪")} /></div>)}</div> : <Empty title="暂无数据" text={empty} />}</section>; }
-function OrderTable({ orders }: { orders: Order[] }) { return <div className="data-table overview-order-table" role="table" aria-label="最近订单"><div className="table-head" role="row">{["订单号", "状态", "应收金额", "更新时间"].map((label) => <span role="columnheader" key={label}>{label}</span>)}</div>{orders.map((o) => <div className="table-row" role="row" key={o.id}><TableField label="订单号" className="table-row-title" header><strong>{o.order_no}</strong></TableField><TableField label="状态"><StatusBadge status={o.status} /></TableField><TableField label="应收金额">{money(o.receivable_minor, o.currency, o.currency_scale, o.network)}</TableField><TableField label="更新时间">{new Date(o.updated_at).toLocaleDateString("zh-CN")}</TableField></div>)}</div>; }
 
 export default App;
