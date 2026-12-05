@@ -9,6 +9,15 @@ describe("production schema publish adapter", () => {
     expect(() => parseProductionScheduleInput({ scheduleType: "once", startAt: "2026-11-17T01:00:00Z" }, now)).toThrow("endAt");
   });
 
+  it("accepts valid IANA timezones and rejects invalid or blank timezone values", () => {
+    const now = new Date("2026-11-17T00:00:00.000Z");
+    const schedule = { scheduleType: "once", startAt: "2026-11-17T01:00:00Z", endAt: "2026-11-17T02:00:00Z" };
+    expect(parseProductionScheduleInput({ ...schedule, timezone: "America/New_York" }, now)).toMatchObject({ timezone: "America/New_York" });
+    expect(() => parseProductionScheduleInput({ ...schedule, timezone: "Mars/Olympus_Mons" }, now)).toThrow("有效的 IANA 时区");
+    expect(() => parseProductionScheduleInput({ ...schedule, timezone: "   " }, now)).toThrow("timezone 必须是非空字符串");
+    expect(() => parseProductionScheduleInput({ ...schedule, timezone: 42 }, now)).toThrow("timezone 必须是非空字符串");
+  });
+
   it("accepts legacy field names for a single run but rejects unexpanded recurrence rules", () => {
     const now = new Date("2026-11-17T00:00:00Z");
     expect(parseProductionScheduleInput({ scheduleType: "once", plannedAt: "2026-11-17T01:00:00Z", plannedEndAt: "2026-11-17T02:00:00Z", timezone: "UTC" }, now)).toMatchObject({ startAt: "2026-11-17T01:00:00.000Z", endAt: "2026-11-17T02:00:00.000Z", timezone: "UTC" });

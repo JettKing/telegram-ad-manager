@@ -26,6 +26,7 @@ const statusMeta: Record<string, StatusMeta> = {
   unbound: { label: "已解绑", tone: "neutral" },
   failed: { label: "失败", tone: "danger" },
   rejected: { label: "已拒绝", tone: "danger" },
+  succeeded: { label: "成功", tone: "success" },
   dead_letter: { label: "死信", tone: "danger" },
   uncertain: { label: "结果不确定", tone: "danger" },
   permission_error: { label: "权限异常", tone: "danger" },
@@ -50,7 +51,9 @@ export default function StatusBadge({ status, label, tone, icon, showDot = true,
 }) {
   const resolvedTone = tone ?? statusTone(status);
   const resolvedLabel = label ?? statusLabel(status);
-  return <span className={`status-badge status-badge-${resolvedTone}${className ? ` ${className}` : ""}`} aria-label={resolvedLabel}>
+  const labelLength = Array.from(resolvedLabel).length;
+  const compactLabelClass = labelLength > 4 ? " status-badge-very-compact-label" : labelLength > 3 ? " status-badge-compact-label" : "";
+  return <span className={`status-badge status-badge-${resolvedTone}${compactLabelClass}${className ? ` ${className}` : ""}`} aria-label={resolvedLabel}>
     {icon ?? (showDot ? <span className="status-badge-dot" aria-hidden="true" /> : null)}
     <span>{resolvedLabel}</span>
   </span>;

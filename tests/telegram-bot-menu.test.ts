@@ -11,6 +11,7 @@ describe("Telegram Bot command menu", () => {
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual({ commands: TELEGRAM_BOT_COMMANDS, scope: { type: "all_private_chats" } });
     expect(TELEGRAM_BOT_COMMANDS.map((entry) => entry.command)).toEqual(["start", "help", "channels", "orders", "media", "plan", "account"]);
+    expect(TELEGRAM_BOT_COMMANDS.map((entry) => entry.description)).toEqual(["开始使用", "查看功能帮助", "查看工作空间频道", "查看最近广告订单", "查看最近广告素材", "查看订阅方案与权益", "查看账号与工作空间"]);
   });
 
   it("fails closed for an empty token, HTTP error, and Telegram API rejection", async () => {

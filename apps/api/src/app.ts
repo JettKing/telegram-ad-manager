@@ -13,7 +13,7 @@ import { D1PublishRepository, parseScheduleInput } from "./publishing.js";
 import { ProductionPublishRepository, parseProductionScheduleInput } from "./production-publishing.js";
 import { provisionProductionTelegramIdentity, issueProductionPlatformSession, readProductionPlatformSession, revokeProductionPlatformSession, listProductionWorkspaces, findProductionWorkspaceMembership } from "./production-identity.js";
 import { ProductionChannelRepository } from "./production-channels.js";
-import { ProductionMediaRepository } from "./production-media.js";
+import { getProductionMediaCleanupGovernanceReport, getProductionMediaCleanupSummary, listProductionMediaCleanupCandidates, ProductionMediaRepository } from "./production-media.js";
 import { ProductionBusinessRepository } from "./production-business.js";
 import { ProductionPaymentRepository } from "./production-payments.js";
 import { ProductionOperationsRepository } from "./production-operations.js";
@@ -40,6 +40,7 @@ export interface ApiBindings {
   TELEGRAM_BOT_IDENTITY_ID?: string;
   TELEGRAM_API_BASE_URL?: string;
   D1_SCHEMA_CONTRACT?: string;
+  MEDIA_CLEANUP_MODE?: string;
   DATABASE_URL?: string;
   R2_BUCKET?: R2BucketLike;
   PUBLISH_QUEUE?: { send(message: { type: "publish_task"; taskId: string }): Promise<unknown> };
@@ -73,6 +74,13 @@ function runtimeEnv(bindings: ApiBindings | undefined): ApiBindings {
   const current = bindings ?? {};
   const fallback = defaultRuntimeEnv();
   return { ...fallback, ...current, DATABASE_URL: current.DATABASE_URL ?? (current.DB ? "d1-binding" : fallback.DATABASE_URL) };
+}
+
+function maskNotificationDestination(value: string): string {
+  const username = value.startsWith("@");
+  const destination = username ? value.slice(1) : value;
+  if (destination.length <= 4) return username ? `@${destination.slice(0, 1)}•••` : `${destination.slice(0, 1)}•••`;
+  return username ? `@${destination.slice(0, 2)}•••${destination.slice(-2)}` : `${destination.slice(0, 4)}…${destination.slice(-4)}`;
 }
 
 function productionContract(env: ApiBindings): boolean { return isProductionSchemaContract(env.D1_SCHEMA_CONTRACT); }
@@ -117,7 +125,7 @@ export function parsePrivateTelegramCommand(value: unknown): { chatId: string; c
   return { chatId: String(chatRecord.id), command: match[1].toLowerCase(), ...(match[2]?.trim() ? { args: match[2].trim() } : {}), ...(telegramUserId ? { telegramUserId } : {}) };
 }
 
-const START_WELCOME_MESSAGE = "欢迎使用 TG Ad Manager！\n这里可以管理 Telegram 广告频道、客户、套餐、订单和发布流程。\n点击输入框旁的 Open 菜单按钮打开广告管理后台。";
+const START_WELCOME_MESSAGE = "欢迎使用 TG Ad Manager！\n点击输入框旁的 Open 菜单，进入广告管理后台。";
 const BOT_HELP_MESSAGE = "TG Ad Manager 可用命令：\n/start — 查看欢迎信息\n/help — 查看帮助\n/channels [编号] — 查看工作空间频道\n/orders [编号] — 查看最近广告订单\n/media [编号] — 查看最近广告素材\n/plan [编号] — 查看订阅方案\n/account [页码] — 查看账号与工作空间\n\n点击输入框旁的 Open 菜单按钮打开广告管理 Mini App。有多个工作空间时先发送 /account 查看编号；列表每页显示 10 个，后续用 /account 2 翻页。查询命令附加对应编号，例如 /channels 12。订单金额、付款状态及付款/退款相关订单状态仅对具备 finance:read 权限的角色显示。";
 
 export function healthPayload(env: ApiBindings = defaultRuntimeEnv()): HealthPayload {
@@ -246,7 +254,7 @@ app.use("/api/*", cors({
     const allowedOrigin = runtimeEnv(context.env).WEB_APP_ORIGIN?.trim();
     return allowedOrigin && origin === allowedOrigin ? origin : undefined;
   },
-  allowHeaders: ["Content-Type", "Authorization", "X-Telegram-Init-Data"],
+  allowHeaders: ["Content-Type", "Authorization", "X-Telegram-Init-Data", "Idempotency-Key"],
   allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   exposeHeaders: ["X-Request-Id"],
 }));
@@ -571,6 +579,33 @@ app.get("/api/v1/subscription/history", requireAuth("workspace:read"), async (co
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
+app.get("/api/v1/admin/media-cleanup/summary", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env);
+  if (!env.DB || !productionContract(env)) return context.json(failure("MEDIA_CLEANUP_NOT_CONFIGURED", "素材清理管理上下文尚未配置", requestId(context)), 503);
+  try {
+    const summary = await getProductionMediaCleanupSummary(env.DB);
+    return context.json(success({ mode: (env.MEDIA_CLEANUP_MODE ?? "execute").trim().toLowerCase(), ...summary }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.get("/api/v1/admin/media-cleanup/candidates", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env);
+  if (!env.DB || !productionContract(env)) return context.json(failure("MEDIA_CLEANUP_NOT_CONFIGURED", "素材清理管理上下文尚未配置", requestId(context)), 503);
+  const rawLimit = Number(context.req.query("limit") ?? 50); const rawOffset = Number(context.req.query("offset") ?? 0);
+  const limit = Number.isInteger(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 50;
+  const offset = Number.isInteger(rawOffset) ? Math.max(0, rawOffset) : 0;
+  const reviewStatus = context.req.query("review_status"); const dueOnly = context.req.query("due_only") === "true";
+  try { const candidates = await listProductionMediaCleanupCandidates(env.DB, { limit, offset, reviewStatus, dueOnly }); return context.json(success({ limit, offset, candidates }, requestId(context))); }
+  catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.get("/api/v1/admin/media-cleanup/governance", requirePlatformAdmin(), async (context) => {
+  const env = runtimeEnv(context.env);
+  if (!env.DB || !productionContract(env)) return context.json(failure("MEDIA_CLEANUP_NOT_CONFIGURED", "素材清理管理上下文尚未配置", requestId(context)), 503);
+  try { return context.json(success(await getProductionMediaCleanupGovernanceReport(env.DB), requestId(context))); }
+  catch (error) { return businessError(context, error, requestId(context)); }
+});
+
 app.get("/api/v1/admin/subscriptions", requirePlatformAdmin(), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("adminAuth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("SUBSCRIPTION_SCHEMA_NOT_CONFIGURED", "生产订阅 schema 尚未配置", requestId(context)), 503);
@@ -767,6 +802,16 @@ app.get("/api/v1/orders/:orderId/timeline", requireAuth("order:read"), async (co
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("TIMELINE_NOT_CONFIGURED", "生产订单时间线上下文尚未配置", requestId(context)), 503);
   try { return context.json(success({ events: await new ProductionPaymentRepository(env.DB).timeline({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, context.req.param("orderId")) }, requestId(context))); }
   catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.get("/api/v1/payments/proofs", requireAuth("order:write"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("PAYMENT_PROOF_NOT_CONFIGURED", "生产付款凭证存储尚未配置", requestId(context)), 503);
+  try {
+    const query = env.DB.prepare("SELECT id, file_name, mime_type, file_size, created_at FROM payment_proof_uploads WHERE tenant_id = ? AND workspace_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT 200").bind(auth.tenantId, auth.workspaceId);
+    const proofs = query.all ? (await query.all<{ id: string; file_name: string; mime_type: string; file_size: number; created_at: string }>()).results : [];
+    return context.json(success({ proofs }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
 });
 
 app.get("/api/v1/payments/proofs/:proofId", requireAuth("finance:read"), async (context) => {
@@ -1056,6 +1101,15 @@ app.post("/api/v1/expiration-failures/:failureId/acknowledge", requireAuth("publ
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("OPERATIONS_NOT_CONFIGURED", "生产运维数据上下文尚未配置", requestId(context)), 503);
   try { const raw = await context.req.json<{ note?: string }>(); const note = typeof raw?.note === "string" && raw.note.trim() ? raw.note.trim().slice(0, 500) : "已人工确认处理"; await new ProductionPublishRepository(env.DB).acknowledgeExpirationFailure({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, context.req.param("failureId"), auth.userId, note, new Date().toISOString()); return context.json(success({ acknowledged: true, status: "acknowledged" }, requestId(context))); }
   catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.get("/api/v1/operations/notification-channels/telegram", requireAuth("settings:write"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("OPERATIONS_NOT_CONFIGURED", "生产运维数据上下文尚未配置", requestId(context)), 503);
+  try {
+    const destinations = await new ProductionOperationsRepository(env.DB).listActiveTelegramNotificationDestinations({ tenantId: auth.tenantId, workspaceId: auth.workspaceId });
+    return context.json(success({ configured: destinations.length > 0, channelType: "telegram", destinations: destinations.map((item) => ({ maskedDestination: maskNotificationDestination(item.destinationRef), updatedAt: item.updatedAt })) }, requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
 });
 
 app.post("/api/v1/operations/notification-channels/telegram", requireAuth("settings:write"), async (context) => {

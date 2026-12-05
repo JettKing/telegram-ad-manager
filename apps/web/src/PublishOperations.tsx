@@ -1,19 +1,21 @@
-import { useEffect, useState } from "react";
-import { Activity } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { Activity, RefreshCw } from "lucide-react";
 import { acknowledgeExpirationFailure, cancelPublishTask, getExpirationFailures, getOperationsSummary, retryExpirationFailure, retryPublishTask } from "./lib/api";
-import type { ExpirationFailure, OperationsSummary, PublishTask } from "./lib/api";
+import type { ExpirationFailure, OperationsSummary, Order, PublishTask, Schedule } from "./lib/api";
 import { useConfirmDialog } from "./ConfirmDialog";
 import BulkActionBar from "./BulkActionBar";
 import StatusBadge from "./StatusBadge";
 
-function PanelTitle({ title, kicker }: { title: string; kicker: string }) { return <div className="panel-heading"><div><div className="panel-kicker">{kicker}</div><h2>{title}</h2></div></div>; }
+function PanelTitle({ title, kicker, action }: { title: string; kicker: string; action?: ReactNode }) { return <div className="panel-heading"><div><div className="panel-kicker">{kicker}</div><h2>{title}</h2></div>{action}</div>; }
 function Runtime({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div className="runtime-row"><span>{label}</span><StatusBadge label={value} tone={good ? "success" : "neutral"} /></div>; }
 function Empty({ title, text }: { title: string; text: string }) { return <div className="empty-state"><div className="empty-icon"><Activity size={20} /></div><h3>{title}</h3><p>{text}</p></div>; }
 const retryableStatuses = ["failed", "uncertain", "dead_letter", "cancelled"];
+type LoadStatus = "loading" | "loaded" | "error";
 const taskDate = (value?: string | null) => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleString("zh-CN") : "—";
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
-export default function PublishOperations({ tasks, onRefresh }: { tasks: PublishTask[]; onRefresh: () => Promise<void> }) {
+export default function PublishOperations({ tasks, tasksLoadState, tasksLoadError, orders, schedules, onNavigate, onRefresh, onRefreshData }: { tasks: PublishTask[]; tasksLoadState: LoadStatus; tasksLoadError: string; orders: Order[]; schedules: Schedule[]; onNavigate: (page: "orders" | "schedules", focus?: `order:${string}` | `schedule-row:${string}`) => void; onRefresh: () => Promise<void>; onRefreshData: () => Promise<{ tasksRefreshed: boolean; tasksError?: string; superseded?: boolean }> }) {
   const [summary, setSummary] = useState<OperationsSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState("");
@@ -21,13 +23,14 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
   const [failuresLoading, setFailuresLoading] = useState(true);
   const [failuresError, setFailuresError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [refreshingAll, setRefreshingAll] = useState(false);
   const [message, setMessage] = useState("");
   const [messageKind, setMessageKind] = useState<"status" | "alert">("status");
   const { confirm, dialog } = useConfirmDialog();
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setSummaryLoading(true);
     setFailuresLoading(true);
     setSummaryError("");
@@ -39,9 +42,15 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
     else setFailuresError(errorText(failuresResult.reason, "到期删除失败记录读取失败"));
     setSummaryLoading(false);
     setFailuresLoading(false);
-  };
+    return {
+      summaryRefreshed: summaryResult.status === "fulfilled",
+      summaryError: summaryResult.status === "rejected" ? errorText(summaryResult.reason, "运维摘要读取失败") : undefined,
+      failuresRefreshed: failuresResult.status === "fulfilled",
+      failuresError: failuresResult.status === "rejected" ? errorText(failuresResult.reason, "到期删除失败记录读取失败") : undefined,
+    };
+  }, []);
 
-  useEffect(() => { void load(); }, [tasks]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     const eligibleIds = new Set(tasks.filter((task) => retryableStatuses.includes(task.status)).map((task) => task.id));
     setSelectedTaskIds((current) => current.filter((id) => eligibleIds.has(id)));
@@ -58,17 +67,46 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
     await load();
   };
 
+  const refreshAll = async () => {
+    if (refreshingAll || busy !== null) return;
+    setRefreshingAll(true);
+    setMessage("正在刷新发布任务、运维摘要和到期删除失败记录…");
+    setMessageKind("status");
+    try {
+      const [dataResult, operationsResult] = await Promise.all([onRefreshData(), load()]);
+      const refreshErrors: string[] = [];
+      if (dataResult.superseded) refreshErrors.push("本次刷新被更新的请求覆盖，请稍后重试");
+      else {
+        if (!dataResult.tasksRefreshed) refreshErrors.push(`发布任务：${dataResult.tasksError || "读取失败"}`);
+      }
+      if (!operationsResult.summaryRefreshed) refreshErrors.push(`运维摘要：${operationsResult.summaryError || "读取失败"}`);
+      if (!operationsResult.failuresRefreshed) refreshErrors.push(`补偿记录：${operationsResult.failuresError || "读取失败"}`);
+      if (refreshErrors.length) {
+        setMessage(`刷新未全部完成：${refreshErrors.join("；")}`);
+        setMessageKind("alert");
+      } else {
+        setMessage("发布任务队列、运维摘要和到期删除失败记录已刷新。");
+        setMessageKind("status");
+      }
+    } catch (error) {
+      setMessage(`刷新失败：${errorText(error, "请稍后重试。")}`);
+      setMessageKind("alert");
+    } finally {
+      setRefreshingAll(false);
+    }
+  };
+
   const act = async (taskId: string, action: "retry" | "cancel") => {
     const task = tasks.find((item) => item.id === taskId);
     if (!task) return;
     if (action === "retry" && task.status === "uncertain" && !(await confirm({
       title: "确认重试不确定发布任务",
-      description: `任务 ${task.id}（订单 ${task.orderId || "—"}，频道 ${task.channelId || "—"}，排期 ${task.scheduleId || "—"}）的 Telegram 发送结果不确定，频道中可能已经存在该广告。请先人工核对频道；仍要重试并承担重复发布风险吗？`,
+      description: `任务 ${task.id}（订单 ${task.orderNo || "订单编号缺失"}，频道 ${task.channelId || "—"}，排期 ${task.scheduleId || "—"}）的 Telegram 发送结果不确定，频道中可能已经存在该广告。请先人工核对频道；仍要重试并承担重复发布风险吗？`,
       confirmLabel: "确认重试",
     }))) return;
     if (action === "cancel" && !(await confirm({
       title: "确认取消发布任务",
-      description: `即将取消任务 ${task.id}（订单 ${task.orderId || "—"}，频道 ${task.channelId || "—"}，排期 ${task.scheduleId || "—"}）。当前状态：${task.status}；已尝试 ${task.attempts ?? 0} 次。取消后任务将不再按当前队列继续发布。`,
+      description: `即将取消任务 ${task.id}（订单 ${task.orderNo || "订单编号缺失"}，频道 ${task.channelId || "—"}，排期 ${task.scheduleId || "—"}）。当前状态：${task.status}；已尝试 ${task.attempts ?? 0} 次。取消后任务将不再按当前队列继续发布。`,
       confirmLabel: "确认取消任务",
     }))) return;
     setBusy(`${action}:${taskId}`);
@@ -132,7 +170,7 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
       }
       if (!(await confirm({
         title: "确认人工处理到期删除失败",
-        description: `将人工确认订单 ${failure.orderId} 的到期删除失败记录（频道 ${failure.channelId || "—"}，任务 ${failure.taskId || "—"}，状态 ${failure.status}，已尝试 ${failure.attempts} 次）。请确认已核对删除结果并填写处理依据：${note}`,
+        description: `将人工确认订单 ${failure.orderNo || "订单编号缺失"} 的到期删除失败记录（频道 ${failure.channelId || "—"}，任务 ${failure.taskId || "—"}，状态 ${failure.status}，已尝试 ${failure.attempts} 次）。请确认已核对删除结果并填写处理依据：${note}`,
         confirmLabel: "确认人工处理",
       }))) return;
     }
@@ -157,7 +195,7 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
 
   return <>
     <section id="publishes-tasks" className="panel table-panel">
-      <PanelTitle title="发布任务运维" kicker="PRODUCTION QUEUE" />
+      <PanelTitle title="发布任务运维" kicker="PRODUCTION QUEUE" action={<button type="button" className="secondary-button" aria-label="刷新发布任务、运维摘要与补偿记录" aria-busy={refreshingAll} disabled={refreshingAll || summaryLoading || failuresLoading || busy !== null} onClick={() => void refreshAll()}><RefreshCw size={15} className={refreshingAll ? "spin" : ""} />{refreshingAll ? "刷新中…" : "刷新数据"}</button>} />
       {summaryLoading && !summary && <p className="form-message" role="status">正在读取运维摘要…</p>}
       {summaryError && <div className="error-banner" role="alert">运维摘要读取失败：{summaryError} <button type="button" className="secondary-button small" disabled={summaryLoading} onClick={() => void load()}>{summaryLoading ? "读取中…" : "重试读取"}</button></div>}
       {summary && <div className="runtime-list"><Runtime label="异常任务" value={`${abnormalCount} 个`} good={!abnormalCount} /><Runtime label="不确定任务" value={`${summary.taskCounts.uncertain ?? 0} 个`} good={!(summary.taskCounts.uncertain ?? 0)} /><Runtime label="卡住任务" value={`${summary.staleProcessing ?? 0} 个`} good={!summary.staleProcessing} /><Runtime label="未关闭告警" value={`${summary.openAlerts ?? 0} 个`} good={!summary.openAlerts} /></div>}
@@ -171,18 +209,22 @@ export default function PublishOperations({ tasks, onRefresh }: { tasks: Publish
       {failuresError && <div className="error-banner" role="alert">到期删除失败记录读取失败：{failuresError} <button type="button" className="secondary-button small" disabled={failuresLoading} onClick={() => void load()}>{failuresLoading ? "读取中…" : "重试读取"}</button></div>}
       {failures.length ? <div className="record-list">{failures.map((failure) => {
         const note = (notes[failure.id] ?? "").trim();
-        return <div className="record-row expiration-row" key={failure.id}><div><strong>订单 {failure.orderId}</strong><span>{failure.lastError || "到期删除失败"}</span><span>状态：<StatusBadge status={failure.status} /> · 尝试 {failure.attempts} 次 · 下次重试：{taskDate(failure.nextAttemptAt)}</span><small>频道 {failure.channelId || "—"} · 任务 {failure.taskId || "—"} · 首次失败：{taskDate(failure.firstFailedAt)}</small></div><div className="button-row"><input className="review-note" value={notes[failure.id] ?? ""} maxLength={500} onChange={(event) => setNotes({ ...notes, [failure.id]: event.target.value })} placeholder="人工确认备注（至少 8 字，说明核对结论）" aria-label={`订单 ${failure.orderId} 的人工确认备注`} /><button className="secondary-button" disabled={busy !== null || !["pending", "retrying"].includes(failure.status)} onClick={() => void expirationAct(failure, "retry")}>{busy === `retry:${failure.id}` ? "重试中…" : "立即重试"}</button><button className="secondary-button" disabled={busy !== null || !["pending", "retrying"].includes(failure.status) || note.length < 8} onClick={() => void expirationAct(failure, "ack")}>{busy === `ack:${failure.id}` ? "确认中…" : "人工确认"}</button></div></div>;
+        return <div className="record-row expiration-row" key={failure.id}><div><strong>订单 {failure.orderNo || "订单编号缺失"}</strong><span>{failure.lastError || "到期删除失败"}</span><span>状态：<StatusBadge status={failure.status} /> · 尝试 {failure.attempts} 次 · 下次重试：{taskDate(failure.nextAttemptAt)}</span><small>频道 {failure.channelId || "—"} · 任务 {failure.taskId || "—"} · 首次失败：{taskDate(failure.firstFailedAt)}</small></div><div className="button-row"><input className="review-note" value={notes[failure.id] ?? ""} maxLength={500} onChange={(event) => setNotes({ ...notes, [failure.id]: event.target.value })} placeholder="人工确认备注（至少 8 字，说明核对结论）" aria-label={`订单 ${failure.orderNo || "订单编号缺失"} 的人工确认备注`} /><button className="secondary-button" disabled={busy !== null || !["pending", "retrying"].includes(failure.status)} onClick={() => void expirationAct(failure, "retry")}>{busy === `retry:${failure.id}` ? "重试中…" : "立即重试"}</button><button className="secondary-button" disabled={busy !== null || !["pending", "retrying"].includes(failure.status) || note.length < 8} onClick={() => void expirationAct(failure, "ack")}>{busy === `ack:${failure.id}` ? "确认中…" : "人工确认"}</button></div></div>;
       })}</div> : !failuresLoading && !failuresError && <Empty title="暂无到期删除失败" text="Cron 到期删除失败时，记录会自动出现在这里。" />}
     </section>
 
     <section className="panel table-panel">
       <PanelTitle title="任务列表" kicker={`${tasks.length} TASKS`} />
+      {tasksLoadState === "loading" && !tasks.length && <div className="form-message" role="status">正在加载发布任务…</div>}
+      {tasksLoadState === "error" && <div className="error-banner" role="alert">发布任务列表加载失败：{tasksLoadError || "请重试。"} <button type="button" className="secondary-button small" onClick={() => void onRefresh()}>重试</button></div>}
       {tasks.length ? <><BulkActionBar label="全选当前列表中的可重试任务" selectedCount={selectedCount} totalCount={retryableTasks.length} onSelectAll={(selected) => setSelectedTaskIds(selected ? retryableTasks.map((task) => task.id) : [])} actions={[{ label: "批量重试", disabled: busy !== null || selectedCount === 0, onClick: () => void bulkRetry() }]} /><p className="form-message">全选范围：当前列表中状态为失败、不确定、死信或已取消的任务；排队中等不可重试任务不纳入。</p><div className="record-list">{tasks.map((task) => {
         const retryable = retryableStatuses.includes(task.status);
         const actionable = [...retryableStatuses, "queued"].includes(task.status);
         const lastError = task.lastErrorMessage || task.lastErrorCode || "—";
-        return <div className="record-row" key={task.id}><label className="bulk-select"><input type="checkbox" disabled={!retryable} checked={selectedTaskIds.includes(task.id)} onChange={() => setSelectedTaskIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} aria-label={`选择可重试任务 ${task.id}`} /></label><div><strong>订单 {task.orderId || "—"}</strong><span><StatusBadge status={task.status} /> · 尝试 {task.attempts ?? 0}/{task.maxAttempts ?? "—"}</span><span>频道 {task.channelId || "—"} · 排期 {task.scheduleId || "—"}</span><small>任务 {task.id}</small><small>可用时间：{taskDate(task.availableAt)} · 最近错误：{lastError}</small></div><div className="button-row">{actionable && retryable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "retry")}>{busy === `retry:${task.id}` ? "处理中…" : "重试"}</button>}{actionable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "cancel")}>{busy === `cancel:${task.id}` ? "处理中…" : "取消"}</button>}</div></div>;
-      })}</div></> : <Empty title="暂无发布任务" text="订单排期后，发布任务会出现在这里。" />}
+        const order = orders.find((item) => item.id === task.orderId);
+        const schedule = schedules.find((item) => item.id === task.scheduleId);
+        return <div className="record-row" id={`publish-task:${task.id}`} key={task.id}><label className="bulk-select"><input type="checkbox" disabled={!retryable} checked={selectedTaskIds.includes(task.id)} onChange={() => setSelectedTaskIds((current) => current.includes(task.id) ? current.filter((id) => id !== task.id) : [...current, task.id])} aria-label={`选择可重试任务 ${task.id}`} /></label><div><strong>订单 {task.orderNo || "订单编号缺失"}</strong><span>发布任务 <StatusBadge status={task.status} label={task.status === "succeeded" ? "已发布" : undefined} /> · 尝试 {task.attempts ?? 0}/{task.maxAttempts ?? "—"}</span><span>订单进度 {order ? <StatusBadge status={order.status} /> : "—"} · 排期 {schedule ? <StatusBadge status={schedule.status} /> : task.scheduleId || "—"}</span><small>任务 {task.id}</small><small>可用时间：{taskDate(task.availableAt)} · 最近错误：{lastError}</small></div><div className="button-row"><button type="button" className="secondary-button" onClick={() => onNavigate("orders", `order:${task.orderId}`)}>查看订单</button>{schedule && <button type="button" className="secondary-button" onClick={() => onNavigate("schedules", `schedule-row:${schedule.id}`)}>查看排期</button>}{actionable && retryable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "retry")}>{busy === `retry:${task.id}` ? "处理中…" : "重试"}</button>}{actionable && <button className="secondary-button" disabled={busy !== null} onClick={() => void act(task.id, "cancel")}>{busy === `cancel:${task.id}` ? "处理中…" : "取消"}</button>}</div></div>;
+      })}</div></> : tasksLoadState === "loaded" ? <Empty title="暂无发布任务" text="订单排期后，发布任务会出现在这里。" /> : null}
     </section>{dialog}
   </>;
 }

@@ -6,6 +6,14 @@ import { getTelegramWebApp } from "./telegram";
 import type { PlatformAdminAuth, PlatformAdminOverview, PlatformAuditEvent, PlatformUser, PlatformWorkspace, PlatformCheckoutRequest, PlatformSaasSubscription, PlatformSubscriptionAction } from "./lib/api";
 
 type Section = "overview" | "reviews" | "subscriptions" | "directory" | "audit";
+type ResourceKey = "overview" | "audit" | "checkout" | "subscriptions" | "users" | "workspaces";
+type ResourceStatus = "loading" | "loaded" | "error";
+type ResourceState = Record<ResourceKey, { status: ResourceStatus; error: string }>;
+const initialResourceState: ResourceState = {
+  overview: { status: "loading", error: "" }, audit: { status: "loading", error: "" },
+  checkout: { status: "loading", error: "" }, subscriptions: { status: "loading", error: "" },
+  users: { status: "loading", error: "" }, workspaces: { status: "loading", error: "" },
+};
 const SECTIONS: Array<{ id: Section; label: string; icon: typeof Users }> = [
   { id: "overview", label: "概览", icon: LayoutDashboard },
   { id: "reviews", label: "审核", icon: ReceiptText },
@@ -33,6 +41,7 @@ export default function PlatformAdmin() {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [resourceState, setResourceState] = useState<ResourceState>(initialResourceState);
   const [userSearching, setUserSearching] = useState(false);
   const [workspaceSearching, setWorkspaceSearching] = useState(false);
   const [busyUser, setBusyUser] = useState<string | null>(null);
@@ -48,9 +57,15 @@ export default function PlatformAdmin() {
     const requestId = ++userRequestId.current;
     try {
       const result = await getPlatformAdminUsers(query);
-      if (requestId === userRequestId.current) setUsers(result.users);
+      if (requestId === userRequestId.current) {
+        setUsers(result.users);
+        setResourceState((current) => ({ ...current, users: { status: "loaded", error: "" } }));
+      }
     } catch (reason) {
-      if (requestId === userRequestId.current) throw reason;
+      if (requestId === userRequestId.current) {
+        setResourceState((current) => ({ ...current, users: { status: "error", error: reason instanceof Error ? reason.message : "用户列表加载失败" } }));
+        throw reason;
+      }
     }
   }
 
@@ -58,22 +73,34 @@ export default function PlatformAdmin() {
     const requestId = ++workspaceRequestId.current;
     try {
       const result = await getPlatformAdminWorkspaces(query);
-      if (requestId === workspaceRequestId.current) setWorkspaces(result.workspaces);
+      if (requestId === workspaceRequestId.current) {
+        setWorkspaces(result.workspaces);
+        setResourceState((current) => ({ ...current, workspaces: { status: "loaded", error: "" } }));
+      }
     } catch (reason) {
-      if (requestId === workspaceRequestId.current) throw reason;
+      if (requestId === workspaceRequestId.current) {
+        setResourceState((current) => ({ ...current, workspaces: { status: "error", error: reason instanceof Error ? reason.message : "工作空间列表加载失败" } }));
+        throw reason;
+      }
     }
   }
 
   async function loadData(userSearch = userQuery, workspaceSearch = workspaceQuery, checkoutStatus = checkoutFilter, subscriptionsStatus = subscriptionFilter) {
     setError("");
-    const [summary, audit, checkoutQueue, subscriptionQueue] = await Promise.all([
+    setResourceState((current) => Object.fromEntries(Object.keys(current).map((key) => [key, { status: "loading", error: "" }])) as ResourceState);
+    const results = await Promise.allSettled([
       getPlatformAdminOverview(), getPlatformAdminAudit(100), getPlatformAdminCheckoutRequests(checkoutStatus, 100), getPlatformAdminSubscriptions(subscriptionsStatus, 200),
+      loadUsers(userSearch), loadWorkspaces(workspaceSearch),
     ]);
-    setOverview(summary);
-    setEvents(audit.events);
-    setCheckoutRequests(checkoutQueue.requests);
-    setSubscriptions(subscriptionQueue.subscriptions);
-    await Promise.all([loadUsers(userSearch), loadWorkspaces(workspaceSearch)]);
+    const [summary, audit, checkoutQueue, subscriptionQueue] = results;
+    if (summary.status === "fulfilled") setOverview(summary.value);
+    if (audit.status === "fulfilled") setEvents(audit.value.events);
+    if (checkoutQueue.status === "fulfilled") setCheckoutRequests(checkoutQueue.value.requests);
+    if (subscriptionQueue.status === "fulfilled") setSubscriptions(subscriptionQueue.value.subscriptions);
+    const toState = (result: PromiseSettledResult<unknown>) => result.status === "fulfilled"
+      ? { status: "loaded" as const, error: "" }
+      : { status: "error" as const, error: result.reason instanceof Error ? result.reason.message : "数据加载失败" };
+    setResourceState((current) => ({ ...current, overview: toState(summary), audit: toState(audit), checkout: toState(checkoutQueue), subscriptions: toState(subscriptionQueue) }));
   }
 
   useEffect(() => {
@@ -84,7 +111,7 @@ export default function PlatformAdmin() {
         if (!active) return;
         setAuth(identity);
       } catch (reason) {
-        if (active) setAuthError(reason instanceof ApiError ? `[${reason.code}] ${reason.message}` : reason instanceof Error ? reason.message : "平台管理员认证失败");
+        if (active) setAuthError(reason instanceof ApiError ? reason.message : reason instanceof Error ? reason.message : "平台管理员认证失败");
         if (active) setLoading(false);
         return;
       }
@@ -105,7 +132,7 @@ export default function PlatformAdmin() {
       const identity = await authenticatePlatformAdmin();
       setAuth(identity);
     } catch (reason) {
-      setAuthError(reason instanceof ApiError ? `[${reason.code}] ${reason.message}` : reason instanceof Error ? reason.message : "平台管理员认证失败");
+      setAuthError(reason instanceof ApiError ? reason.message : reason instanceof Error ? reason.message : "平台管理员认证失败");
       setLoading(false);
       return;
     }
@@ -131,6 +158,7 @@ export default function PlatformAdmin() {
 
   async function searchUsers() {
     setError("");
+    setResourceState((current) => ({ ...current, users: { status: "loading", error: "" } }));
     setUserSearching(true);
     try { await loadUsers(userQuery); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "用户查询失败"); }
@@ -139,6 +167,7 @@ export default function PlatformAdmin() {
 
   async function searchWorkspaces() {
     setError("");
+    setResourceState((current) => ({ ...current, workspaces: { status: "loading", error: "" } }));
     setWorkspaceSearching(true);
     try { await loadWorkspaces(workspaceQuery); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "工作空间查询失败"); }
@@ -202,10 +231,11 @@ export default function PlatformAdmin() {
     finally { setBusySubscription(null); }
   }
 
-  if (loading) return <div className="platform-admin-state" role="status" aria-live="polite" aria-busy="true"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
+  if (loading) return <div className="center-state platform-admin-loading" role="status" aria-live="polite" aria-busy="true"><div className="loader" /><strong>正在验证平台管理员身份…</strong><span>使用独立管理员会话验证，不继承工作空间角色。</span></div>;
   if (authError || !auth) {
     const replayedRequest = authError.includes("[TELEGRAM_REPLAY]");
-    return <div className="platform-admin-state" role="alert" aria-live="assertive"><ShieldCheck size={22} /><strong>无法验证平台管理员身份</strong><span>{replayedRequest ? "当前登录请求已失效，请返回重新进入管理助手" : authError || "当前独立管理员会话不可用。"}</span>{!replayedRequest && <span>未加载或显示平台管理操作。请返回后从 Telegram 平台管理员入口重新连接。</span>}<div className="platform-admin-state-actions"><button className="secondary-button" disabled={loading} aria-busy={loading} onClick={() => void reconnect()}><RefreshCw size={14} />重新连接</button><button className="primary-button" onClick={returnToTelegram}>返回 Telegram</button></div></div>;
+    const authMessage = authError.includes("[TELEGRAM_EXPIRED]") ? "登录已过期，请重新打开 Mini App。" : authError.replace(/^\[[A-Z0-9_]+\]\s*/, "") || "当前登录不可用，请重新打开 Mini App。";
+    return <div className="platform-admin-state" role="alert" aria-live="assertive"><ShieldCheck size={22} /><strong>无法打开平台管理</strong><span>{replayedRequest ? "登录请求已失效，请重新打开 Mini App。" : authMessage}</span><div className="platform-admin-state-actions"><button className="secondary-button" disabled={loading} aria-busy={loading} onClick={() => void reconnect()}><RefreshCw size={14} />重新连接</button><button className="primary-button" onClick={returnToTelegram}>返回 Telegram</button></div></div>;
   }
 
   const pendingCheckoutCount = checkoutRequests.filter((request) => request.status === "pending").length;
@@ -230,20 +260,23 @@ export default function PlatformAdmin() {
       {error && <div className="error-banner" role="alert" aria-live="assertive">{error}</div>}
       {notice && <div className="platform-notice" role="status" aria-live="polite" aria-atomic="true">{notice}</div>}
       <section id="platform-panel-overview" aria-labelledby="platform-tab-overview" role="tabpanel" tabIndex={0} className={`platform-metrics platform-mobile-section ${activeSection === "overview" ? "is-mobile-active" : ""}`} data-mobile-section="overview">
-        {overview ? <><Metric icon={Users} label="注册用户" value={overview.totalUsers} hint={`${overview.activeUsers} 个可用账户`} /><Metric icon={Building2} label="租户" value={overview.totalTenants} hint="全部 tenant" /><Metric icon={Layers3} label="工作空间" value={overview.totalWorkspaces} hint={`${overview.activeWorkspaces} 个活跃`} /><Metric icon={Activity} label="有效订阅" value={overview.activeSubscriptionsByPlan.reduce((sum, item) => sum + item.count, 0)} hint={overview.activeSubscriptionsByPlan.map((item) => `${item.planCode.toUpperCase()} ${item.count}`).join(" · ") || "暂无有效订阅"} /></> : <Empty text="总览数据暂不可用，请刷新重试。" />}
+        <ResourceFeedback label="总览" state={resourceState.overview} hasData={Boolean(overview)} onRetry={() => void refresh()} />
+        {overview ? <><Metric icon={Users} label="注册用户" value={overview.totalUsers} hint={`${overview.activeUsers} 个可用账户`} /><Metric icon={Building2} label="租户" value={overview.totalTenants} hint="全部 tenant" /><Metric icon={Layers3} label="工作空间" value={overview.totalWorkspaces} hint={`${overview.activeWorkspaces} 个活跃`} /><Metric icon={Activity} label="有效订阅" value={overview.activeSubscriptionsByPlan.reduce((sum, item) => sum + item.count, 0)} hint={overview.activeSubscriptionsByPlan.map((item) => `${item.planCode.toUpperCase()} ${item.count}`).join(" · ") || "暂无有效订阅"} /></> : resourceState.overview.status === "loaded" ? <Empty text="总览数据暂不可用。" /> : null}
       </section>
       <section id="platform-panel-reviews" aria-labelledby="platform-tab-reviews" role="tabpanel" tabIndex={0} className={`panel platform-panel platform-checkout-panel platform-mobile-section ${activeSection === "reviews" ? "is-mobile-active" : ""}`} data-mobile-section="reviews" aria-busy={busyCheckout !== null}>
         <PanelHeading icon={CreditCard} title="订阅付款申请审核" detail={`当前结果 ${checkoutRequests.length} 条（最多 100 条，非全量）`} />
         <div className="platform-checkout-toolbar"><label>申请状态<select aria-label="筛选订阅申请状态" value={checkoutFilter} onChange={(event) => { const status = event.target.value as "pending" | "all"; setCheckoutFilter(status); void loadData(userQuery, workspaceQuery, status).catch((reason) => setError(reason instanceof Error ? reason.message : "申请队列加载失败")); }}><option value="pending">待审核</option><option value="all">全部申请</option></select></label><span>仅通过系统外核账后批准</span></div>
+        <ResourceFeedback label="订阅付款申请" state={resourceState.checkout} hasData={checkoutRequests.length > 0} onRetry={() => void refresh()} />
         {checkoutRequests.length ? <div className="platform-checkout-list">{checkoutRequests.map((request) => <article className="platform-checkout-item" key={request.requestId} aria-busy={busyCheckout === request.requestId}>
           <div className="platform-checkout-head"><div className="platform-row-copy"><strong>{request.planName} · {formatMinor(request.amountMinor, request.currency)}</strong><span>{request.workspaceName ?? request.workspaceId} · {request.tenantName ?? request.tenantId}</span><small>{request.billingPeriod === "yearly" ? "年付" : request.billingPeriod === "lifetime" ? "终身" : "月付"} · 申请人：{request.requesterDisplayName ?? "未知用户"}{request.requesterTelegramUserId ? `（Telegram ID ${request.requesterTelegramUserId}）` : ""} · {formatDate(request.createdAt)}</small><small>付款参考：{request.paymentReference ?? "未提交"} · 凭证记录：{request.hasProof ? "已提交（仅平台管理员可预览）" : "无"}</small>{request.reviewNote && <small>审核备注：{request.reviewNote}</small>}</div><span className={`platform-status ${request.status === "pending" ? "pending" : request.status}`}>{checkoutStatusLabel(request.status)}</span></div>
           {request.hasProof === 1 && <div className="platform-review-actions"><button className="secondary-button small" onClick={() => void previewCheckoutProof(request)}><Eye size={14} />查看付款凭证</button></div>}
           {request.status === "pending" && <><textarea className="platform-checkout-note" aria-label={`审核备注 ${request.requestId}`} value={checkoutNotes[request.requestId] ?? ""} onChange={(event) => setCheckoutNotes((current) => ({ ...current, [request.requestId]: event.target.value }))} maxLength={500} placeholder="必填：记录系统外到账核验依据，或驳回原因（最多 500 字）" /><div className="platform-review-actions"><button className="secondary-button small platform-reject-button" disabled={busyCheckout !== null} onClick={() => void reviewCheckout(request, "rejected")}><XCircle size={14} />驳回</button><button className="secondary-button small platform-approve-button" disabled={busyCheckout !== null} onClick={() => void reviewCheckout(request, "approved")}><CheckCircle2 size={14} />核实到账并开通</button></div></>}
-        </article>)}</div> : <Empty text={checkoutFilter === "pending" ? "当前没有待审核的订阅申请。" : "没有订阅申请记录。"} />}
+        </article>)}</div> : resourceState.checkout.status === "loaded" ? <Empty text={checkoutFilter === "pending" ? "当前没有待审核的订阅申请。" : "没有订阅申请记录。"} /> : null}
       </section>
       <section id="platform-panel-subscriptions" aria-labelledby="platform-tab-subscriptions" role="tabpanel" tabIndex={0} className={`panel platform-panel platform-checkout-panel platform-mobile-section ${activeSection === "subscriptions" ? "is-mobile-active" : ""}`} data-mobile-section="subscriptions" aria-busy={busySubscription !== null}>
         <PanelHeading icon={CalendarPlus} title="订阅生命周期管理" detail={`当前结果 ${subscriptions.length} 条（最多 200 条，非全量）`} />
         <div className="platform-checkout-toolbar"><label>订阅范围<select aria-label="筛选订阅范围" value={subscriptionFilter} onChange={(event) => { const status = event.target.value as "current" | "all"; setSubscriptionFilter(status); void loadData(userQuery, workspaceQuery, checkoutFilter, status).catch((reason) => setError(reason instanceof Error ? reason.message : "订阅列表加载失败")); }}><option value="current">当前订阅</option><option value="all">全部订阅</option></select></label><span>每项操作均需填写原因并写入审计</span></div>
+        <ResourceFeedback label="订阅列表" state={resourceState.subscriptions} hasData={subscriptions.length > 0} onRetry={() => void refresh()} />
         {subscriptions.length ? <div className="platform-checkout-list">{subscriptions.map((subscription) => {
           const status = subscription.status.toLowerCase();
           const canPause = ["active", "trialing", "past_due"].includes(status);
@@ -262,23 +295,26 @@ export default function PlatformAdmin() {
               {status !== "cancelled" && status !== "canceled" && <button className="secondary-button small platform-reject-button" disabled={busy} onClick={() => void manageSubscription(subscription, { action: "cancel" })}><Ban size={14} />立即取消</button>}
             </div></div></details>
           </article>;
-        })}</div> : <Empty text={subscriptionFilter === "current" ? "当前没有可管理的订阅。" : "没有订阅记录。"} />}
+        })}</div> : resourceState.subscriptions.status === "loaded" ? <Empty text={subscriptionFilter === "current" ? "当前没有可管理的订阅。" : "没有订阅记录。"} /> : null}
       </section>
       <section id="platform-panel-directory" aria-labelledby="platform-tab-directory" role="tabpanel" tabIndex={0} className={`platform-admin-grid platform-mobile-section ${activeSection === "directory" ? "is-mobile-active" : ""}`} data-mobile-section="directory">
         <article className="panel platform-panel" aria-busy={userSearching}>
           <PanelHeading icon={Users} title="SaaS 用户" detail={`当前结果 ${users.length} 条（最多 100 条，非全量）`} />
           <div className="platform-search"><input aria-label="搜索用户" value={userQuery} onChange={(event) => setUserQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void searchUsers(); }} placeholder="Telegram ID、用户名或显示名称" /><button className="secondary-button small" disabled={userSearching} aria-busy={userSearching} onClick={() => void searchUsers()}><Search size={14} />搜索</button></div>
-          {users.length ? <div className="platform-list">{users.map((user) => <div className="platform-row" key={user.id} aria-busy={busyUser === user.id}><div className="platform-row-copy"><strong>{user.displayName}</strong><span>{user.username ? `@${user.username.replace(/^@/, "")}` : `Telegram ID ${user.telegramUserId}`}</span><small>注册：{formatDate(user.createdAt)} · 最近登录：{user.lastSeenAt ? formatDate(user.lastSeenAt) : "无记录"}</small></div><div className="platform-row-actions"><span className={`platform-status ${user.status}`}>{user.status === "active" ? "正常" : "已停用"}</span><button className="secondary-button small" disabled={busyUser !== null} onClick={() => void changeStatus(user)}>{user.status === "active" ? <><UserX size={14} />停用</> : <><UserCheck size={14} />恢复</>}</button></div></div>)}</div> : <Empty text="没有匹配的用户。" />}
+          <ResourceFeedback label="用户列表" state={resourceState.users} hasData={users.length > 0} onRetry={() => void refresh()} />
+          {users.length ? <div className="platform-list">{users.map((user) => <div className="platform-row" key={user.id} aria-busy={busyUser === user.id}><div className="platform-row-copy"><strong>{user.displayName}</strong><span>{user.username ? `@${user.username.replace(/^@/, "")}` : `Telegram ID ${user.telegramUserId}`}</span><small>注册：{formatDate(user.createdAt)} · 最近登录：{user.lastSeenAt ? formatDate(user.lastSeenAt) : "无记录"}</small></div><div className="platform-row-actions"><span className={`platform-status ${user.status}`}>{user.status === "active" ? "正常" : "已停用"}</span><button className="secondary-button small" disabled={busyUser !== null} onClick={() => void changeStatus(user)}>{user.status === "active" ? <><UserX size={14} />停用</> : <><UserCheck size={14} />恢复</>}</button></div></div>)}</div> : resourceState.users.status === "loaded" ? <Empty text="没有匹配的用户。" /> : null}
         </article>
         <article className="panel platform-panel" aria-busy={workspaceSearching}>
           <PanelHeading icon={Layers3} title="工作空间" detail={`当前结果 ${workspaces.length} 条（最多 100 条，非全量）`} />
           <div className="platform-search"><input aria-label="搜索工作空间" value={workspaceQuery} onChange={(event) => setWorkspaceQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void searchWorkspaces(); }} placeholder="工作空间或租户名称" /><button className="secondary-button small" disabled={workspaceSearching} aria-busy={workspaceSearching} onClick={() => void searchWorkspaces()}><Search size={14} />搜索</button></div>
-          {workspaces.length ? <div className="platform-list">{workspaces.map((workspace) => <div className="platform-row" key={workspace.workspaceId}><div className="platform-row-copy"><strong>{workspace.workspaceName}</strong><span>{workspace.tenantName} · {workspace.tenantId}</span><small>{workspace.memberCount} 位活跃成员 · {workspace.workspaceStatus === "active" ? "工作空间正常" : workspace.workspaceStatus}</small></div><div className="platform-row-actions"><span className="platform-status">{workspace.planCode?.toUpperCase() ?? "无订阅"}</span><small>{workspace.subscriptionStatus ?? "—"}</small></div></div>)}</div> : <Empty text="没有匹配的工作空间。" />}
+          <ResourceFeedback label="工作空间列表" state={resourceState.workspaces} hasData={workspaces.length > 0} onRetry={() => void refresh()} />
+          {workspaces.length ? <div className="platform-list">{workspaces.map((workspace) => <div className="platform-row" key={workspace.workspaceId}><div className="platform-row-copy"><strong>{workspace.workspaceName}</strong><span>{workspace.tenantName} · {workspace.tenantId}</span><small>{workspace.memberCount} 位活跃成员 · {workspace.workspaceStatus === "active" ? "工作空间正常" : workspace.workspaceStatus}</small></div><div className="platform-row-actions"><span className="platform-status">{workspace.planCode?.toUpperCase() ?? "无订阅"}</span><small>{workspace.subscriptionStatus ?? "—"}</small></div></div>)}</div> : resourceState.workspaces.status === "loaded" ? <Empty text="没有匹配的工作空间。" /> : null}
         </article>
       </section>
       <section id="platform-panel-audit" aria-labelledby="platform-tab-audit" role="tabpanel" tabIndex={0} className={`panel platform-panel platform-audit-panel platform-mobile-section ${activeSection === "audit" ? "is-mobile-active" : ""}`} data-mobile-section="audit">
         <PanelHeading icon={History} title="平台操作审计" detail={`最近 ${events.length} 条（最多 100 条，非全量）`} />
-        {events.length ? <div className="platform-list">{events.map((event) => <div className="platform-row" key={event.id}><div className="platform-row-copy"><strong>{event.action}</strong><span>{event.entityType} · {event.entityId}{event.tenantId ? ` · tenant ${event.tenantId}` : ""}</span><small>操作者 Telegram ID：{event.actorAdminId ?? event.actorUserId ?? "系统"} · {formatDate(event.createdAt)}</small></div><div className="platform-row-copy"><small>变更前：{event.before ?? "—"}</small><small>变更后：{event.after ?? "—"}</small></div></div>)}</div> : <Empty text="平台审计事件会显示在这里。" />}
+        <ResourceFeedback label="平台审计" state={resourceState.audit} hasData={events.length > 0} onRetry={() => void refresh()} />
+        {events.length ? <div className="platform-list">{events.map((event) => <div className="platform-row" key={event.id}><div className="platform-row-copy"><strong>{event.action}</strong><span>{event.entityType} · {event.entityId}{event.tenantId ? ` · tenant ${event.tenantId}` : ""}</span><small>操作者 Telegram ID：{event.actorAdminId ?? event.actorUserId ?? "系统"} · {formatDate(event.createdAt)}</small></div><div className="platform-row-copy"><small>变更前：{event.before ?? "—"}</small><small>变更后：{event.after ?? "—"}</small></div></div>)}</div> : resourceState.audit.status === "loaded" ? <Empty text="平台审计事件会显示在这里。" /> : null}
       </section>
     </main>
     {dialog}
@@ -295,6 +331,11 @@ function Metric({ icon: Icon, label, value, hint }: { icon: typeof Users; label:
   return <article className="platform-metric"><Icon size={18} /><span>{label}</span><strong>{value.toLocaleString()}</strong><small>{hint}</small></article>;
 }
 function Empty({ text }: { text: string }) { return <div className="platform-empty">{text}</div>; }
+function ResourceFeedback({ label, state, hasData, onRetry }: { label: string; state: { status: ResourceStatus; error: string }; hasData: boolean; onRetry: () => void }) {
+  if (state.status === "loaded" || (state.status === "loading" && hasData)) return null;
+  if (state.status === "loading") return <div className="form-message" role="status">正在加载{label}…</div>;
+  return <div className="error-banner" role="alert">{label}加载失败：{state.error || "请重试。"} <button type="button" className="secondary-button small" onClick={onRetry}>重试</button></div>;
+}
 function formatDate(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleString("zh-CN"); }
 function formatMinor(amountMinor: number, currency: string) { return `${(amountMinor / 100).toFixed(2)} ${currency}`; }
 function checkoutStatusLabel(status: string) { return status === "pending" ? "待人工核账" : status === "paid" ? "已批准 / 已入账" : status === "rejected" ? "已驳回" : status === "cancelled" ? "已取消" : status; }

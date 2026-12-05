@@ -17,6 +17,20 @@ export function ConfirmDialog({ open, title, description, confirmLabel = "确认
 
   useEffect(() => {
     if (!open) return;
+    const scrollLockTargets = [document.documentElement, document.body];
+    const scrollLockProperties = ["overflow", "overscroll-behavior"];
+    const previousScrollStyles = scrollLockTargets.flatMap((element) =>
+      scrollLockProperties.map((property) => ({
+        element,
+        property,
+        value: element.style.getPropertyValue(property),
+        priority: element.style.getPropertyPriority(property),
+      })),
+    );
+    for (const element of scrollLockTargets) {
+      element.style.setProperty("overflow", "hidden");
+      element.style.setProperty("overscroll-behavior", "none");
+    }
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const frame = window.requestAnimationFrame(() => cancelButtonRef.current?.focus());
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -37,6 +51,10 @@ export function ConfirmDialog({ open, title, description, confirmLabel = "确认
     return () => {
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", handleKeyDown);
+      for (const { element, property, value, priority } of previousScrollStyles) {
+        if (value) element.style.setProperty(property, value, priority);
+        else element.style.removeProperty(property);
+      }
       if (previouslyFocused?.isConnected) previouslyFocused.focus();
     };
   }, [open]);
