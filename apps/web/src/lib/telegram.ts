@@ -29,11 +29,11 @@ export function triggerTelegramTap() {
   window.Telegram?.WebApp?.HapticFeedback?.impactOccurred?.("light");
 }
 
-export function initializeTelegramWebApp() {
+export function initializeTelegramWebApp(): { available: boolean; initData: string } {
   const webApp = window.Telegram?.WebApp;
   webApp?.ready?.();
   webApp?.expand?.();
-  if (webApp) {
+  if (webApp && typeof document !== "undefined") {
     const syncViewport = () => {
       const root = document.documentElement;
       const height = webApp.viewportStableHeight || webApp.viewportHeight;
@@ -48,5 +48,5 @@ export function initializeTelegramWebApp() {
     webApp.onEvent?.("safeAreaChanged", syncViewport);
     webApp.onEvent?.("contentSafeAreaChanged", syncViewport);
   }
-  return Boolean(webApp);
+  return { available: Boolean(webApp), initData: webApp?.initData ?? "" };
 }
