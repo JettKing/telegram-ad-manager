@@ -1,0 +1,33 @@
+/* Feature-owned rules extracted during ordered legacy CSS cleanup. */
+.schedule-list { margin-top: 14px; }
+.schedule-row { display: flex; align-items: center; gap: 13px; padding: 13px 0; border-top: 1px solid var(--line); }
+.schedule-row > div:nth-child(2) { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 5px; }
+.schedule-row strong { color: #34435a; font-size: 11px; font-weight: 680; }
+.schedule-row-detail > span:first-of-type { color: #7f8b9e; font-size: 10px; line-height: 1.45; }
+.schedule-row-status { color: #7f8b9e; font-size: 10px; line-height: 1.45; }
+.date-box { display: grid; flex: 0 0 44px; width: 44px; height: 40px; place-items: center; border-radius: 13px; background: var(--blue-soft); color: #2877ce; font-size: 10px; font-weight: 740; }
+@media (max-width: 840px) {
+  .schedule-row { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+  .schedule-row > div:nth-child(2) { flex-basis: calc(100% - 56px); }
+}
+
+@media (max-width: 560px) {
+  .schedule-row { align-items: flex-start; }
+}
+.schedule-row-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.schedule-row-detail { gap: 6px !important; }
+.schedule-row-status { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.schedule-row-links .link-button { min-height: 34px; }
+@media (max-width: 600px) {
+  .schedule-row-links { gap: 4px 10px; }
+
+  .schedule-row-links .link-button { min-height: 44px; }
+}
+
+.schedule-preview { grid-column: 1 / -1; padding: 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--blue-soft); }
+.schedule-preview.warning { background: #fff8e8; border-color: #f0d99b; }
+.schedule-preview-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 9px; color: #34435a; font-size: 11px; }
+.schedule-preview-heading span { color: #6f7c90; font-size: 10px; font-weight: 500; }
+.schedule-preview-grid { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 10px; color: #7f8b9e; font-size: 10px; line-height: 1.45; }
+.schedule-preview-grid b { overflow-wrap: anywhere; color: #34435a; font-weight: 650; }
+@media (max-width: 600px) { .schedule-preview-heading { align-items: flex-start; flex-direction: column; gap: 3px; } .schedule-preview-grid { grid-template-columns: 72px minmax(0, 1fr); } }

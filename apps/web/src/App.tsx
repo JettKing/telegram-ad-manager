@@ -1,398 +1,331 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { LucideIcon } from "lucide-react";
-import {
-  Activity,
-  ArrowDownRight,
-  ArrowUpRight,
-  BarChart3,
-  Bell,
-  CalendarDays,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  CircleDollarSign,
-  Clock3,
-  Command,
-  CreditCard,
-  FileImage,
-  Filter,
-  FolderOpen,
-  HelpCircle,
-  LayoutDashboard,
-  LifeBuoy,
-  Menu,
-  Megaphone,
-  MoreHorizontal,
-  PackageCheck,
-  Plus,
-  Radio,
-  Search,
-  Send,
-  Settings2,
-  ShieldCheck,
-  Sparkles,
-  Tag,
-  Users,
-  WalletCards,
-  X,
-  Zap,
-} from "lucide-react";
-import { ApiError, apiConfig, authenticate, getChannels, getCustomers, getHealth, getMedia, getOperationsSummary, getPackages, getPendingPayments, getPendingRefunds, getPublishTasks, getReconciliation, getSchedules, getSubscriptionOverview, getTelegramAlertConfiguration, getWorkspaceMembers, getOrders } from "./lib/api";
-import type { AuthData, Channel, Customer, HealthPayload, MediaAsset, OperationsSummary, Order, Package, Payment, PublishTask, ReconciliationRow, Refund, Schedule, SubscriptionOverview, TelegramAlertConfiguration, WorkspaceMember } from "./lib/api";
-import { initializeTelegramWebApp, triggerTelegramTap } from "./lib/telegram";
+import "./features/overview/styles.css";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRight, CircleDollarSign, Megaphone, Radio, RefreshCw, ShieldCheck, Users } from "lucide-react";
+import type { HealthPayload } from "@tg-ad-manager/contracts";
+import { ApiError, authenticate, getChannels, getCustomers, getHealth, getReadiness, getMedia, getExpirationFailures, getOrders, getPackages, getPendingPayments, getPublishTasks, getSchedules, getWorkspaces, selectWorkspace, getPlatformAdminEntryAccess } from "./lib/api";
+import type { AuthData, Channel, Customer, MediaAsset, Package, Order, Payment, PublishTask, Schedule, WorkspaceOption, HealthReadiness } from "./lib/api";
+import { formatMoney } from "./lib/money";
 import PlatformAdmin from "./features/platform-admin/PlatformAdmin";
+import SubscriptionPage from "./features/workspace/SubscriptionPage";
+import Members from "./features/workspace/Members";
+import Audit from "./features/workspace/Audit";
+import AlertSettings from "./features/workspace/AlertSettings";
+import BulkActionBar from "./shared/ui/BulkActionBar";
+import StatusBadge from "./shared/ui/StatusChip";
+import Orders from "./features/orders/Orders";
+import PublishOperations from "./features/publishing/PublishOperations";
+import Finance from "./features/finance/Finance";
+import PlatformAdminLayout from "./app/layouts/PlatformAdminLayout";
+import WorkspaceLayout from "./app/layouts/WorkspaceLayout";
+import { navigationItemForPage, type WorkspacePage } from "./app/navigation";
+import { canViewWorkspacePage } from "./app/navigation/permissions";
+import { buildWorkspaceHref, readWorkspaceFocus, resolveAppRoute, useAppRouter } from "./app/router";
+import Channels from "./features/channels/Channels";
+import Customers from "./features/customers/Customers";
+import Packages from "./features/packages/Packages";
+import MediaCenter from "./features/media/MediaCenter";
+import Schedules from "./features/schedules/Schedules";
+import Empty from "./shared/feedback/EmptyState";
+import ResourceLoadFeedback from "./shared/feedback/ResourceLoadFeedback";
+import PanelTitle from "./shared/ui/PanelTitle";
+import TableField from "./shared/ui/TableField";
 
-type PageId = "overview" | "orders" | "schedules" | "publishing" | "channels" | "media" | "customers" | "finance" | "subscription" | "settings";
+type Page = WorkspacePage;
+type WorkspaceFocus = "finance-pending" | "media-pending" | "orders-list" | "schedules-calendar" | "publishes-tasks" | "publishes-expiration" | `order:${string}` | `schedule-row:${string}` | `schedule-create:${string}` | `publish-task:${string}`;
 
-type NavItem = { id: PageId; label: string; icon: LucideIcon; badge?: string };
-type NavGroup = { label: string; items: NavItem[] };
-
-const navGroups: NavGroup[] = [
-  { label: "工作台", items: [{ id: "overview", label: "概览", icon: LayoutDashboard }] },
-  {
-    label: "广告运营",
-    items: [
-      { id: "orders", label: "订单", icon: Megaphone },
-      { id: "schedules", label: "发布排期", icon: CalendarDays },
-      { id: "publishing", label: "发布队列", icon: Send },
-    ],
-  },
-  {
-    label: "资源管理",
-    items: [
-      { id: "channels", label: "频道", icon: Radio },
-      { id: "media", label: "素材库", icon: FolderOpen },
-      { id: "customers", label: "客户", icon: Users },
-    ],
-  },
-  {
-    label: "财务与设置",
-    items: [
-      { id: "finance", label: "财务", icon: WalletCards },
-      { id: "subscription", label: "订阅方案", icon: CreditCard },
-      { id: "settings", label: "工作区设置", icon: Settings2 },
-    ],
-  },
-];
-
-const pageMeta: Record<PageId, { eyebrow: string; title: string; description: string }> = {
-  overview: { eyebrow: "工作台 / 2026 年 12 月", title: "运营概览", description: "今天的广告履约进展，一眼掌握。" },
-  orders: { eyebrow: "广告运营 / 订单", title: "订单中心", description: "跟踪每一笔广告订单，从确认到发布完成。" },
-  schedules: { eyebrow: "广告运营 / 发布排期", title: "发布排期", description: "把即将发布的广告排进一个清晰的执行节奏。" },
-  publishing: { eyebrow: "广告运营 / 发布队列", title: "发布队列", description: "监控 Telegram 发布任务与异常重试。" },
-  channels: { eyebrow: "资源管理 / 频道", title: "频道管理", description: "管理已绑定频道与可发布权限。" },
-  media: { eyebrow: "资源管理 / 素材库", title: "素材库", description: "审核、整理并复用所有广告素材。" },
-  customers: { eyebrow: "资源管理 / 客户", title: "客户与合作方", description: "沉淀客户关系，让复购变得更简单。" },
-  finance: { eyebrow: "财务与设置 / 财务", title: "财务工作台", description: "收款、核账与退款都在这里保持清晰。" },
-  subscription: { eyebrow: "财务与设置 / 订阅方案", title: "订阅方案", description: "当前计划、使用额度和团队权益。" },
-  settings: { eyebrow: "财务与设置 / 工作区设置", title: "工作区设置", description: "调整通知、成员和 Telegram 连接。" },
-};
-
-type DashboardOrder = { code: string; title: string; client: string; channel: string; amount: string; status: string; tone: string; time: string };
-type ApiStatus = "checking" | "connected" | "auth-required" | "error";
-
-const statusLabels: Record<string, string> = { draft: "草稿", pending_payment: "待付款", paid: "已付款", pending_review: "待审核", approved: "已通过", scheduled: "已排期", publishing: "发布中", published: "已发布", completed: "已完成", cancelled: "已取消", failed: "失败" };
-const statusTones: Record<string, string> = { draft: "blue", pending_payment: "amber", paid: "green", pending_review: "blue", approved: "violet", scheduled: "amber", publishing: "blue", published: "green", completed: "green", cancelled: "blue", failed: "amber" };
-function formatLiveAmount(order: Order) { return `${order.currency === "CNY" ? "¥" : order.currency} ${(Number(order.receivable_minor || 0) / 10 ** (order.currency_scale || 2)).toLocaleString("zh-CN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`; }
-function liveOrderToDashboard(order: Order): DashboardOrder {
-  let content: Record<string, unknown> = {};
-  try { content = JSON.parse(order.content_json || "{}"); } catch { /* keep safe fallback */ }
-  const title = typeof content.title === "string" ? content.title : `广告订单 ${order.order_no}`;
-  return { code: order.order_no, title, client: order.customer_id.slice(0, 8), channel: order.channel_id.slice(0, 10), amount: formatLiveAmount(order), status: statusLabels[order.status] ?? order.status, tone: statusTones[order.status] ?? "blue", time: new Date(order.updated_at || order.created_at).toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" }) };
-}
+type SetupLoadStatus = "loading" | "loaded" | "error";
+type ProbeLoadStatus = "loading" | "loaded" | "error";
+type SetupLoadState = { channels: SetupLoadStatus; customers: SetupLoadStatus; packages: SetupLoadStatus; orders: SetupLoadStatus; schedules: SetupLoadStatus; tasks: SetupLoadStatus; media: SetupLoadStatus; expirationFailures: SetupLoadStatus; pendingPayments: SetupLoadStatus };
+const initialSetupLoadState: SetupLoadState = { channels: "loading", customers: "loading", packages: "loading", orders: "loading", schedules: "loading", tasks: "loading", media: "loading", expirationFailures: "loading", pendingPayments: "loading" };
+type DataRefreshResult = { ordersRefreshed: boolean; ordersError?: string; tasksRefreshed: boolean; tasksError?: string; superseded?: boolean };
+type SetupLoadErrors = Partial<Record<keyof SetupLoadState, string>>;
+type DataState = { channels: Channel[]; customers: Customer[]; packages: Package[]; orders: Order[]; schedules: Schedule[]; tasks: PublishTask[]; media: MediaAsset[]; expirationFailures: number; pendingPayments: Payment[]; pendingPaymentsError: string | null; setupLoadState: SetupLoadState; setupLoadErrors: SetupLoadErrors };
+const emptyData: DataState = { channels: [], customers: [], packages: [], orders: [], schedules: [], tasks: [], media: [], expirationFailures: 0, pendingPayments: [], pendingPaymentsError: null, setupLoadState: initialSetupLoadState, setupLoadErrors: {} };
+const money = (minor: number, currency = "CNY", scale = 2, network?: string | null) => formatMoney(minor, currency, scale, network);
+function currencyTotals(orders: Order[]): string[] { const totals = new Map<string, { amount: number; currency: string; scale: number; network?: string | null }>(); for (const order of orders) { const key = `${order.currency}:${order.currency_scale}:${order.network ?? ""}`; const current = totals.get(key) ?? { amount: 0, currency: order.currency, scale: order.currency_scale, network: order.network }; current.amount += Number(order.receivable_minor || 0); totals.set(key, current); } return [...totals.values()].map((item) => money(item.amount, item.currency, item.scale, item.network)); }
+const statusText: Record<string, string> = { active: "正常", new: "新客户", normal: "正常", inactive: "已停用", unbound: "已解绑", permission_error: "权限异常", draft: "草稿", pending_payment: "待付款", paid: "已付款", pending_review: "待审核", approved: "已通过", scheduled: "已排期", publishing: "发布中", published: "已发布", completed: "已完成", cancelled: "已取消", failed: "失败", queued: "排队中", processing: "处理中", success: "成功" };
+const orderStatusOptions = ["draft", "pending_payment", "paid", "scheduled", "publishing", "published", "completed", "failed", "cancelled"] as const;
+const paymentMethodText: Record<string, string> = { wechat: "微信", alipay: "支付宝", crypto: "数字货币", bank_transfer: "银行转账（历史记录）", cash: "现金（历史记录）", other: "其他（历史记录）" };
+const readinessBlockerText: Record<string, string> = { database: "数据库连接", database_schema: "生产数据库 schema contract", telegram: "Telegram Bot Token", session_secret: "登录会话密钥", web_app_origin: "Mini App 允许来源", telegram_webhook_secret: "Telegram Webhook Secret", telegram_bot_identity: "Telegram Bot 身份 ID", r2: "付款凭证存储（R2 读写删除权限）" };
 
 function App() {
-  const [page, setPage] = useState<PageId>("overview");
-  const [platformAdminOpen, setPlatformAdminOpen] = useState(() => new URLSearchParams(window.location.search).get("platform-admin") === "1");
-  const [range, setRange] = useState("本月");
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [apiStatus, setApiStatus] = useState<ApiStatus>("checking");
-  const [apiMessage, setApiMessage] = useState("正在检查真实 API…");
-  const [auth, setAuth] = useState<AuthData | null>(null);
-  const [health, setHealth] = useState<HealthPayload | null>(null);
-  const [liveOrders, setLiveOrders] = useState<Order[]>([]);
-  const [liveChannels, setLiveChannels] = useState<Channel[]>([]);
-  const [liveCustomers, setLiveCustomers] = useState<Customer[]>([]);
-  const [liveSchedules, setLiveSchedules] = useState<Schedule[]>([]);
-  const [livePublishTasks, setLivePublishTasks] = useState<PublishTask[]>([]);
-  const [liveMedia, setLiveMedia] = useState<MediaAsset[]>([]);
-  const [livePayments, setLivePayments] = useState<Payment[]>([]);
-  const [liveRefunds, setLiveRefunds] = useState<Refund[]>([]);
-  const [liveReconciliation, setLiveReconciliation] = useState<ReconciliationRow[]>([]);
-  const [liveSubscription, setLiveSubscription] = useState<SubscriptionOverview | null>(null);
-  const [liveOperations, setLiveOperations] = useState<OperationsSummary | null>(null);
-  const [livePackages, setLivePackages] = useState<Package[]>([]);
-  const [liveMembers, setLiveMembers] = useState<WorkspaceMember[]>([]);
-  const [liveAlerts, setLiveAlerts] = useState<TelegramAlertConfiguration | null>(null);
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
-
-  useEffect(() => {
-    if (platformAdminOpen) return;
-    initializeTelegramWebApp();
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const healthResponse = await getHealth(controller.signal);
-        if (!healthResponse.ok) throw new ApiError(healthResponse.error.code, healthResponse.error.message, 503);
-        setHealth(healthResponse.data);
-        try {
-          const session = await authenticate();
-          if (controller.signal.aborted) return;
-          setAuth(session);
-          const results = await Promise.allSettled([getOrders(), getChannels(), getCustomers(), getSchedules(), getPublishTasks(), getMedia(), getPendingPayments(), getPendingRefunds(), getReconciliation(), getSubscriptionOverview(), getOperationsSummary(), getPackages(), getWorkspaceMembers(), getTelegramAlertConfiguration()]);
-          if (controller.signal.aborted) return;
-          const value = <T,>(index: number): T | null => results[index].status === "fulfilled" ? results[index].value as T : null;
-          setLiveOrders(value<{ orders: Order[] }>(0)?.orders ?? []);
-          setLiveChannels(value<{ channels: Channel[] }>(1)?.channels ?? []);
-          setLiveCustomers(value<{ customers: Customer[] }>(2)?.customers ?? []);
-          setLiveSchedules(value<{ schedules: Schedule[] }>(3)?.schedules ?? []);
-          setLivePublishTasks(value<{ tasks: PublishTask[] }>(4)?.tasks ?? []);
-          setLiveMedia(value<{ assets: MediaAsset[] }>(5)?.assets ?? []);
-          setLivePayments(value<{ payments: Payment[] }>(6)?.payments ?? []);
-          setLiveRefunds(value<{ refunds: Refund[] }>(7)?.refunds ?? []);
-          setLiveReconciliation(value<{ orders: ReconciliationRow[] }>(8)?.orders ?? []);
-          setLiveSubscription(value<SubscriptionOverview>(9));
-          setLiveOperations(value<OperationsSummary>(10));
-          setLivePackages(value<{ packages: Package[] }>(11)?.packages ?? []);
-          setLiveMembers(value<{ members: WorkspaceMember[] }>(12)?.members ?? []);
-          setLiveAlerts(value<TelegramAlertConfiguration>(13));
-          setApiStatus("connected");
-          setApiMessage(`已连接 · ${session.workspace.name}`);
-        } catch (error) {
-          if (error instanceof ApiError && error.code === "INIT_DATA_REQUIRED") {
-            setApiStatus("auth-required");
-            setApiMessage("API 在线 · 请在 Telegram Mini App 中登录");
-          } else {
-            setApiStatus("error");
-            setApiMessage(error instanceof Error ? error.message : "业务数据加载失败");
-          }
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          setApiStatus("error");
-          setApiMessage(error instanceof Error ? error.message : "无法连接真实 API");
-        }
-      }
-    })();
-    return () => controller.abort();
-  }, [platformAdminOpen]);
-
-  const meta = pageMeta[page];
-  const activeNav = useMemo(() => navGroups.flatMap((group) => group.items).find((item) => item.id === page), [page]);
-
-  const navigate = (next: PageId) => {
-    triggerTelegramTap();
-    setPage(next);
-    setMobileOpen(false);
-    window.history.replaceState({}, "", next === "overview" ? "/" : `/${next === "settings" ? "workspace/settings" : next}`);
-  };
-
-  const showNotice = (message: string) => {
-    setNotice(message);
-    window.setTimeout(() => setNotice(null), 2600);
-  };
-
-  const openPlatformAdmin = () => {
-    triggerTelegramTap();
-    window.history.pushState({}, "", "/?platform-admin=1");
-    setPlatformAdminOpen(true);
-  };
-
-  const handleMainTouchStart = (event: React.TouchEvent<HTMLElement>) => {
-    const touch = event.touches[0];
-    if (touch) touchStart.current = { x: touch.clientX, y: touch.clientY };
-  };
-  const handleMainTouchEnd = (event: React.TouchEvent<HTMLElement>) => {
-    const start = touchStart.current;
-    const touch = event.changedTouches[0];
-    touchStart.current = null;
-    if (!start || !touch || window.innerWidth > 720 || mobileOpen) return;
-    const horizontal = touch.clientX - start.x;
-    const vertical = Math.abs(touch.clientY - start.y);
-    if (start.x < 28 && horizontal > 72 && vertical < 80) setMobileOpen(true);
-  };
-
-  if (platformAdminOpen) return <PlatformAdmin />;
-
-  return (
-    <div className="app-shell">
-      <div className="ambient ambient-one" />
-      <div className="ambient ambient-two" />
-      <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
-        <div className="brand-row">
-          <div className="brand-mark"><span>tg</span></div>
-          <div className="brand-copy"><strong>TG Ad Manager</strong><span>OPERATIONS OS</span></div>
-          <button className="mobile-close icon-button" aria-label="关闭菜单" onClick={() => setMobileOpen(false)}><X size={18} /></button>
-        </div>
-
-        <button className="workspace-switcher" onClick={() => showNotice("工作区切换器已准备就绪") }>
-          <div className="workspace-avatar">N</div>
-          <div className="workspace-name"><strong>{auth?.workspace.name ?? "Northstar Media"}</strong><span>{auth ? `${auth.role.toUpperCase()} WORKSPACE` : "BUSINESS WORKSPACE"}</span></div>
-          <ChevronDown size={15} />
-        </button>
-
-        <nav className="sidebar-nav" aria-label="主导航">
-          {navGroups.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <span className="nav-group-label">{group.label}</span>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                return <button className={`nav-item ${page === item.id ? "active" : ""}`} key={item.id} onClick={() => navigate(item.id)}>
-                  <Icon size={17} strokeWidth={page === item.id ? 2.25 : 1.8} />
-                  <span>{item.label}</span>
-                  {item.badge && <em>{item.badge}</em>}
-                </button>;
-              })}
-            </div>
-          ))}
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className="upgrade-card">
-            <div className="upgrade-icon"><Sparkles size={15} /></div>
-            <strong>解锁更多增长能力</strong>
-            <span>升级 Business，释放多频道自动化。</span>
-            <button onClick={() => navigate("subscription")}>查看方案 <ArrowUpRight size={13} /></button>
-          </div>
-          <div className="sidebar-links"><button onClick={() => showNotice("帮助中心即将上线")}><HelpCircle size={15} />帮助中心</button><button onClick={() => navigate("settings")}><Settings2 size={15} />设置</button><button onClick={openPlatformAdmin}><ShieldCheck size={15} />平台管理</button></div>
-          <div className="profile-row"><div className="profile-avatar">{auth?.user.displayName.slice(0, 2).toUpperCase() ?? "YL"}</div><div><strong>{auth?.user.displayName ?? "Yuki Lin"}</strong><span>{auth?.role ?? "管理员"}</span></div><MoreHorizontal size={17} /></div>
-        </div>
-      </aside>
-
-      {mobileOpen && <button className="sidebar-scrim" aria-label="关闭导航" onClick={() => setMobileOpen(false)} />}
-
-      <main className="main-area" onTouchStart={handleMainTouchStart} onTouchEnd={handleMainTouchEnd}>
-        <header className="topbar">
-          <button className="mobile-menu icon-button" aria-label="打开菜单" onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
-          <div className="breadcrumb"><span>{auth?.workspace.name ?? "Northstar Media"}</span><ChevronRight size={14} /><strong>{activeNav?.label ?? "概览"}</strong></div>
-          <div className="topbar-actions">
-            <div className={`api-status-chip ${apiStatus}`} title={`${apiConfig.baseUrl} · ${apiMessage}`}><i />{apiStatus === "checking" ? "API 检查中" : apiStatus === "connected" ? "真实数据" : apiStatus === "auth-required" ? "待 Telegram 登录" : "API 异常"}</div>
-            <button className="command-search" onClick={() => showNotice("搜索已聚焦，试试输入订单号") }><Search size={15} /><span>搜索订单、客户或频道…</span><kbd><Command size={11} /> K</kbd></button>
-            <button className="top-icon icon-button" aria-label="通知" onClick={() => showNotice("暂无真实运营提醒数据")}><Bell size={18} /></button>
-            <div className="top-avatar">YL</div>
-          </div>
-        </header>
-
-        <div className="content-wrap">
-          <section className="page-header">
-            <div><span className="eyebrow">{meta.eyebrow}</span><h1>{meta.title}</h1><p>{meta.description}</p></div>
-            <div className="page-actions"><button className="ghost-button" onClick={() => showNotice("筛选条件已打开")}><Filter size={15} />筛选</button><button className="primary-button" onClick={() => setModalOpen(true)}><Plus size={16} />新建订单</button></div>
-          </section>
-
-          {page === "overview" ? <Overview range={range} setRange={setRange} navigate={navigate} showNotice={showNotice} apiStatus={apiStatus} apiMessage={apiMessage} health={health} liveOrders={liveOrders} liveChannels={liveChannels} liveCustomers={liveCustomers} liveSchedules={liveSchedules} livePublishTasks={livePublishTasks} liveOperations={liveOperations} /> : <ModuleView page={page} setModalOpen={setModalOpen} showNotice={showNotice} liveOrders={liveOrders} liveChannels={liveChannels} liveCustomers={liveCustomers} liveSchedules={liveSchedules} livePublishTasks={livePublishTasks} liveMedia={liveMedia} livePayments={livePayments} liveRefunds={liveRefunds} liveReconciliation={liveReconciliation} liveSubscription={liveSubscription} livePackages={livePackages} liveMembers={liveMembers} liveAlerts={liveAlerts} />}
-        </div>
-      </main>
-
-      {!modalOpen && <nav className="mobile-dock" aria-label="移动端快捷导航"><button className={page === "overview" ? "active" : ""} onClick={() => navigate("overview")}><LayoutDashboard size={17} /><span>概览</span></button><button className={page === "orders" ? "active" : ""} onClick={() => navigate("orders")}><Megaphone size={17} /><span>订单</span></button><button className={page === "schedules" ? "active" : ""} onClick={() => navigate("schedules")}><CalendarDays size={17} /><span>排期</span></button><button className={page === "channels" ? "active" : ""} onClick={() => navigate("channels")}><Radio size={17} /><span>频道</span></button><button onClick={() => setMobileOpen(true)}><Menu size={17} /><span>菜单</span></button></nav>}
-
-      {modalOpen && <NewOrderModal onClose={() => setModalOpen(false)} onCreate={() => { setModalOpen(false); showNotice("请先接入真实工作区后再创建订单"); }} />}
-      {notice && <div className="toast"><div className="toast-check"><Check size={14} /></div>{notice}</div>}
-    </div>
-  );
+  const { location } = useAppRouter();
+  const route = resolveAppRoute(location.pathname);
+  return route.surface === "platform-admin"
+    ? <PlatformAdminLayout><PlatformAdmin /></PlatformAdminLayout>
+    : <WorkspaceApp />;
 }
 
-function Overview({ range, setRange, navigate, showNotice, apiStatus, apiMessage, health, liveOrders, liveChannels, liveCustomers, liveSchedules, livePublishTasks, liveOperations }: { range: string; setRange: (value: string) => void; navigate: (page: PageId) => void; showNotice: (message: string) => void; apiStatus: ApiStatus; apiMessage: string; health: HealthPayload | null; liveOrders: Order[]; liveChannels: Channel[]; liveCustomers: Customer[]; liveSchedules: Schedule[]; livePublishTasks: PublishTask[]; liveOperations: OperationsSummary | null }) {
-  const dashboardOrders = liveOrders.map(liveOrderToDashboard);
-  const revenue = liveOrders.reduce((total, order) => total + Number(order.receivable_minor || 0) / 10 ** (order.currency_scale || 2), 0);
-  const revenueLabel = liveOrders.length ? `¥ ${revenue.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}` : "—";
-  const activeChannels = liveChannels.filter((channel) => channel.status === "active").length;
-  const activeOrders = liveOrders.filter((order) => !["completed", "cancelled"].includes(order.status)).length;
+function WorkspaceApp() {
+  const { location, navigate } = useAppRouter();
+  const [page, setPage] = useState<Page>(() => {
+    const route = resolveAppRoute(location.pathname);
+    return route.surface === "workspace" ? route.page : "overview";
+  });
+  const [unknownRoute, setUnknownRoute] = useState(() => {
+    const route = resolveAppRoute(location.pathname);
+    return route.surface === "workspace" ? !route.known : false;
+  });
+  const [auth, setAuth] = useState<AuthData | null>(null);
+  const [canAccessPlatformAdmin, setCanAccessPlatformAdmin] = useState(false);
+  const [health, setHealth] = useState<HealthPayload | null>(null);
+  const [readiness, setReadiness] = useState<HealthReadiness | null>(null);
+  const [healthLoadState, setHealthLoadState] = useState<ProbeLoadStatus>("loading");
+  const [healthLoadError, setHealthLoadError] = useState("");
+  const [readinessLoadState, setReadinessLoadState] = useState<ProbeLoadStatus>("loading");
+  const [readinessLoadError, setReadinessLoadError] = useState("");
+  const [data, setData] = useState<DataState>(emptyData);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [workspaceSwitchError, setWorkspaceSwitchError] = useState("");
+  const [loadDiagnostics, setLoadDiagnostics] = useState<string[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [workspaces, setWorkspaces] = useState<WorkspaceOption[]>([]);
+  const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
+  const [workspaceFocus, setWorkspaceFocus] = useState<WorkspaceFocus | null>(() => readWorkspaceFocus(location.search) as WorkspaceFocus | null);
+  const dataRequestSequence = useRef(0);
+
+  const loadData = useCallback(async (): Promise<DataRefreshResult> => {
+    const requestId = ++dataRequestSequence.current;
+    const canLoadPayments = Boolean(auth && ["owner", "admin", "finance"].includes(auth.role));
+    setRefreshing(true); setError(""); setData((previous) => ({ ...previous, pendingPaymentsError: null, setupLoadState: { ...initialSetupLoadState, pendingPayments: canLoadPayments ? "loading" : "loaded" }, setupLoadErrors: {} }));
+    const requestLabels = ["频道 /api/v1/channels", "客户 /api/v1/customers", "套餐 /api/v1/packages", "订单 /api/v1/orders", "排期 /api/v1/schedules", "发布任务 /api/v1/publish-tasks", "素材 /api/v1/media-assets", "到期删除失败 /api/v1/expiration-failures"];
+    const results = await Promise.allSettled([getChannels(), getCustomers(), getPackages(), getOrders(), getSchedules(), getPublishTasks(), getMedia(), getExpirationFailures()]);
+    const [channels, customers, packages, orders, schedules, tasks, media, expirationFailures] = results;
+    const diagnostics = results.flatMap((result, index) => result.status === "rejected" ? [`${requestLabels[index]}：${result.reason instanceof ApiError ? `[${result.reason.code}] ${result.reason.message}（HTTP ${result.reason.status}）` : result.reason instanceof Error ? result.reason.message : String(result.reason)}`] : []);
+    const loadErrorText = (reason: unknown) => reason instanceof ApiError ? `[${reason.code}] ${reason.message}（HTTP ${reason.status}）` : reason instanceof Error ? reason.message : String(reason);
+    const setupLoadErrors: SetupLoadErrors = {};
+    if (channels.status === "rejected") setupLoadErrors.channels = loadErrorText(channels.reason);
+    if (customers.status === "rejected") setupLoadErrors.customers = loadErrorText(customers.reason);
+    if (packages.status === "rejected") setupLoadErrors.packages = loadErrorText(packages.reason);
+    if (orders.status === "rejected") setupLoadErrors.orders = loadErrorText(orders.reason);
+    if (schedules.status === "rejected") setupLoadErrors.schedules = loadErrorText(schedules.reason);
+    if (tasks.status === "rejected") setupLoadErrors.tasks = loadErrorText(tasks.reason);
+    if (media.status === "rejected") setupLoadErrors.media = loadErrorText(media.reason);
+    if (expirationFailures.status === "rejected") setupLoadErrors.expirationFailures = loadErrorText(expirationFailures.reason);
+    let refreshedPayments: Payment[] | undefined;
+    let pendingPaymentsError: string | null = null;
+    let pendingPaymentsStatus: SetupLoadStatus = "loaded";
+    if (canLoadPayments) {
+      pendingPaymentsStatus = "loading";
+      try { refreshedPayments = (await getPendingPayments()).payments; }
+      catch (reason) {
+        pendingPaymentsError = loadErrorText(reason);
+        pendingPaymentsStatus = "error";
+        diagnostics.push(`财务待审核付款 /api/v1/finance/payments/pending：${pendingPaymentsError}`);
+      }
+    }
+    if (canLoadPayments && !pendingPaymentsError) pendingPaymentsStatus = "loaded";
+    if (pendingPaymentsError) setupLoadErrors.pendingPayments = pendingPaymentsError;
+    if (requestId !== dataRequestSequence.current) return { ordersRefreshed: true, tasksRefreshed: true, superseded: true };
+    setLoadDiagnostics(diagnostics);
+    const failed = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+    if (failed && !(failed.reason instanceof ApiError && failed.reason.code === "MEDIA_NOT_CONFIGURED")) setError(failed.reason instanceof Error ? failed.reason.message : "部分业务数据加载失败");
+    else if (pendingPaymentsError) setError(`财务待审核付款加载失败：${pendingPaymentsError}`);
+    setData((previous) => ({
+      channels: channels.status === "fulfilled" ? channels.value.channels : previous.channels,
+      customers: customers.status === "fulfilled" ? customers.value.customers : previous.customers,
+      packages: packages.status === "fulfilled" ? packages.value.packages : previous.packages,
+      orders: orders.status === "fulfilled" ? orders.value.orders : previous.orders,
+      setupLoadState: {
+        channels: channels.status === "fulfilled" ? "loaded" : "error",
+        customers: customers.status === "fulfilled" ? "loaded" : "error",
+        packages: packages.status === "fulfilled" ? "loaded" : "error",
+        orders: orders.status === "fulfilled" ? "loaded" : "error",
+        schedules: schedules.status === "fulfilled" ? "loaded" : "error",
+        tasks: tasks.status === "fulfilled" ? "loaded" : "error",
+        media: media.status === "fulfilled" ? "loaded" : "error",
+        expirationFailures: expirationFailures.status === "fulfilled" ? "loaded" : "error",
+        pendingPayments: pendingPaymentsStatus,
+      },
+      setupLoadErrors,
+      schedules: schedules.status === "fulfilled" ? schedules.value.schedules : previous.schedules,
+      tasks: tasks.status === "fulfilled" ? tasks.value.tasks : previous.tasks,
+      media: media.status === "fulfilled" ? media.value.assets : previous.media,
+      expirationFailures: expirationFailures.status === "fulfilled" ? expirationFailures.value.failures.length : previous.expirationFailures,
+      pendingPayments: refreshedPayments ?? previous.pendingPayments,
+      pendingPaymentsError: auth && ["owner", "admin", "finance"].includes(auth.role) ? pendingPaymentsError : null,
+    }));
+    setRefreshing(false);
+    return {
+      ordersRefreshed: orders.status === "fulfilled",
+      ordersError: orders.status === "rejected" ? loadErrorText(orders.reason) : undefined,
+      tasksRefreshed: tasks.status === "fulfilled",
+      tasksError: tasks.status === "rejected" ? loadErrorText(tasks.reason) : undefined,
+    };
+  }, [auth]);
+
+  const loadHealthReadiness = useCallback(async (signal?: AbortSignal) => {
+    setHealthLoadState("loading"); setHealthLoadError("");
+    setReadinessLoadState("loading"); setReadinessLoadError("");
+    const [healthResult, readinessResult] = await Promise.allSettled([getHealth(signal), getReadiness(signal)]);
+    if (signal?.aborted) return;
+    if (healthResult.status === "fulfilled" && healthResult.value.ok && healthResult.value.data.ok) {
+      setHealth(healthResult.value.data); setHealthLoadState("loaded");
+    } else {
+      setHealth(null); setHealthLoadState("error");
+      setHealthLoadError(healthResult.status === "rejected" ? (healthResult.reason instanceof Error ? healthResult.reason.message : String(healthResult.reason)) : healthResult.value.ok ? "健康检查未返回有效状态" : healthResult.value.error.message);
+    }
+    if (readinessResult.status === "fulfilled") {
+      setReadiness(readinessResult.value); setReadinessLoadState("loaded");
+    } else {
+      setReadiness(null); setReadinessLoadState("error");
+      setReadinessLoadError(readinessResult.reason instanceof Error ? readinessResult.reason.message : String(readinessResult.reason));
+    }
+  }, []);
+
+  useEffect(() => { const controller = new AbortController(); void loadHealthReadiness(controller.signal); authenticate().then(setAuth).catch((e) => setError(e instanceof ApiError ? `[${e.code}] ${e.message}` : e instanceof Error ? e.message : "Telegram 登录失败")).finally(() => setLoading(false)); return () => controller.abort(); }, [loadHealthReadiness]);
+  useEffect(() => { if (auth) void loadData(); }, [auth, loadData]);
+  useEffect(() => { if (!auth) { setCanAccessPlatformAdmin(false); return; } let active = true; getPlatformAdminEntryAccess().then((result) => { if (active) setCanAccessPlatformAdmin(result.authorized); }).catch(() => { if (active) setCanAccessPlatformAdmin(false); }); return () => { active = false; }; }, [auth?.user.id]);
+  useEffect(() => {
+    if (!auth) return;
+    getWorkspaces().then((result) => setWorkspaces(result.workspaces)).catch(() => setWorkspaces([]));
+  }, [auth?.workspace.id]);
+  useEffect(() => {
+    const next = resolveAppRoute(location.pathname);
+    if (next.surface !== "workspace") return;
+    setPage(next.page);
+    setUnknownRoute(!next.known);
+    setWorkspaceFocus(readWorkspaceFocus(location.search) as WorkspaceFocus | null);
+  }, [location.pathname, location.search]);
+
+  const routeTitle = navigationItemForPage(page).label;
+  useEffect(() => { document.title = `${unknownRoute ? "页面未找到" : routeTitle} · TG Ad Manager`; }, [unknownRoute, routeTitle]);
+  const refreshOverview = async () => { await Promise.all([loadData(), loadHealthReadiness()]); };
+  if (loading) return <div className="center-state" role="status" aria-live="polite"><div className="loader" /><strong>正在连接 TG Ad Manager</strong><span>验证 Telegram 身份并加载工作空间…</span></div>;
+  if (!auth) return <div className="center-state auth-state"><h1>TG Ad Manager</h1><p>{error || "请点击 Telegram 输入框旁的 Open 按钮打开此 Mini App。"}</p><button className="primary-button" onClick={() => window.location.reload()}>重新连接</button></div>;
+
+  const current = navigationItemForPage(page);
+  const choose = (id: Page, focus?: WorkspaceFocus) => {
+    const nextPath = buildWorkspaceHref(id, focus);
+    const changed = page !== id || unknownRoute || workspaceFocus !== (focus ?? null);
+    setPage(id); setUnknownRoute(false); setWorkspaceFocus(focus ?? null);
+    if (`${location.pathname}${location.search}` !== nextPath) navigate(nextPath, { replace: !changed });
+  };
+  const changeWorkspace = async (workspaceId: string) => {
+    if (!auth || workspaceId === auth.workspace.id || switchingWorkspace) return;
+    setSwitchingWorkspace(true); setError(""); setWorkspaceSwitchError("");
+    try { const updated = await selectWorkspace(workspaceId); dataRequestSequence.current += 1; setAuth(updated); setPage("overview"); setUnknownRoute(false); setWorkspaceFocus(null); setWorkspaceSwitchError(""); setData(emptyData); navigate("/", { replace: true }); }
+    catch (reason) { const detail = reason instanceof Error ? reason.message : "请求失败"; setWorkspaceSwitchError(`工作空间切换失败，当前仍为“${auth.workspace.name}”。${detail}`); }
+    finally { setSwitchingWorkspace(false); }
+  };
+  const connectionLabel = readinessLoadState === "loading" ? "基础依赖检查中" : readinessLoadState === "error" ? "基础依赖不可用" : readiness?.ready ? "基础依赖可用" : "基础依赖异常";
+  const connectionReady = readinessLoadState === "loaded" && Boolean(readiness?.ready);
+  return <WorkspaceLayout
+    auth={auth}
+    page={page}
+    pageLabel={current.label}
+    unknownRoute={unknownRoute}
+    connectionLabel={connectionLabel}
+    connectionReady={connectionReady}
+    canAccessPlatformAdmin={canAccessPlatformAdmin}
+    workspaces={workspaces}
+    switchingWorkspace={switchingWorkspace}
+    workspaceSwitchError={workspaceSwitchError}
+    onNavigate={choose}
+    onChangeWorkspace={(workspaceId) => void changeWorkspace(workspaceId)}
+  >
+    <div className="content-wrap"><section className="page-heading"><div><div className="eyebrow">{auth.workspace.name}</div><h1 id="app-page-heading" tabIndex={-1}>{unknownRoute ? "页面未找到" : current.label}</h1><p className={page === "subscription" ? "subscription-page-subtitle" : undefined}>{unknownRoute ? "此地址不属于当前工作空间。使用下方导航返回可访问页面。" : pageSubtitle(page)}</p></div>{page === "overview" && <button type="button" className="secondary-button toolbar-action-button" aria-label="刷新概览数据" aria-busy={refreshing} onClick={() => void refreshOverview()} disabled={refreshing}><RefreshCw size={15} className={refreshing ? "spin" : ""} />刷新数据</button>}</section>{error && <div className="error-banner" role="alert">{error}</div>}{loadDiagnostics.length > 0 && <details className="diagnostics-panel"><summary>接口诊断（{loadDiagnostics.length}）</summary>{loadDiagnostics.map((item) => <div key={item}>{item}</div>)}</details>}{unknownRoute ? <section className="panel route-state"><h2>没有找到这个工作空间页面</h2><p>可能是链接已更改，或该页面不属于当前工作空间。</p><button type="button" className="primary-button" onClick={() => choose("overview")}>返回概览</button></section> : !canViewWorkspacePage(page, auth.role) ? <section className="panel route-state" role="alert"><h2>当前角色无法访问此页面</h2><p>此入口受工作空间角色限制。服务端仍是权限与业务操作的最终授权方。</p><button type="button" className="secondary-button" onClick={() => choose("overview")}>返回概览</button></section> : page === "overview" ? <Overview data={data} health={health} healthLoadState={healthLoadState} healthLoadError={healthLoadError} readiness={readiness} readinessLoadState={readinessLoadState} readinessLoadError={readinessLoadError} onNavigate={choose} onRefresh={refreshOverview} /> : <PageContent key={`${auth.workspace.id}:${page}`} page={page} data={data} auth={auth} onRefresh={async () => { await loadData(); }} onActionRefresh={loadData} focus={workspaceFocus} onNavigate={choose} />}</div>
+  </WorkspaceLayout>;
+}
+
+function pageSubtitle(page: Page) { return ({ overview: "查看真实业务指标、待办事项和系统运行状态", channels: "绑定频道并检查发布权限", customers: "管理广告主、联系人和合作记录", packages: "配置可售广告位和发布规则", orders: "跟踪订单状态、金额和履约进度", schedules: "管理发布排期和任务状态", media: "查看 Telegram Webhook 收集的真实素材", finance: "审核付款并推进订单履约", settings: "配置 Telegram 运维告警接收目标", publishes: "监控发布队列、重试和失败任务", members: "管理成员角色、状态和最近登录", audit: "查询关键业务操作及前后状态", subscription: "查看工作空间订阅计划、权益用量、付款申请和变更历史" } as Record<Page, string>)[page]; }
+function Overview({ data, health, healthLoadState, healthLoadError, readiness, readinessLoadState, readinessLoadError, onNavigate, onRefresh }: { data: DataState; health: HealthPayload | null; healthLoadState: ProbeLoadStatus; healthLoadError: string; readiness: HealthReadiness | null; readinessLoadState: ProbeLoadStatus; readinessLoadError: string; onNavigate: (page: Page, focus?: WorkspaceFocus) => void; onRefresh: () => Promise<void> }) {
+  const ordersLoaded = data.setupLoadState.orders === "loaded";
+  const metricsAvailable = (resource: keyof SetupLoadState) => data.setupLoadState[resource] === "loaded";
+  const revenue = ordersLoaded ? currencyTotals(data.orders) : ["—"];
+  const pending = data.orders.filter((o) => ["draft", "pending_payment", "pending_review", "approved", "scheduled"].includes(o.status)).length;
+  const pendingReviews = data.orders.filter((o) => o.status === "pending_review").length + data.pendingPayments.length;
+  const pendingMedia = data.media.filter((asset) => (asset.review_status || "pending") === "pending").length;
+  const scheduled = data.orders.filter((o) => ["approved", "scheduled"].includes(o.status)).length;
+  const publishIssues = data.tasks.filter((task) => ["failed", "uncertain", "dead_letter"].includes(task.status)).length;
   return <>
-    <div className={`integration-banner ${apiStatus}`}><span className="integration-pulse" /><div><strong>{apiStatus === "connected" ? "已接入真实工作区数据" : apiStatus === "auth-required" ? "真实 API 已连通，等待 Telegram 登录" : apiStatus === "checking" ? "正在检查真实 API" : "真实 API 暂不可用"}</strong><span>{apiMessage}{health ? ` · ${health.service} ${health.version}` : ` · ${apiConfig.baseUrl}`}</span></div><button onClick={() => showNotice(apiStatus === "connected" ? "数据已来自生产 API" : "请从 Telegram Mini App 打开此页面")}>{apiStatus === "connected" ? "已同步" : "查看联调说明"}</button></div>
-    <section className="kpi-grid">
-      <KpiCard label="总收入" value={revenueLabel} change={liveOrders.length ? "实时" : "—"} detail={liveOrders.length ? "来自真实订单" : "暂无真实订单数据"} icon={CircleDollarSign} tone="violet" trend="up" />
-      <KpiCard label="活跃订单" value={liveOrders.length ? String(activeOrders) : "—"} change={liveOrders.length ? "实时" : "—"} detail={liveOrders.length ? "工作区订单" : "暂无真实订单数据"} icon={Megaphone} tone="blue" trend="up" />
-      <KpiCard label="待发布任务" value={livePublishTasks.length ? String(livePublishTasks.filter((task) => !["completed", "cancelled", "published"].includes(task.status)).length) : "—"} change={livePublishTasks.length ? "实时" : "—"} detail={livePublishTasks.length ? "来自真实发布队列" : "暂无真实发布任务数据"} icon={Send} tone="amber" trend="down" />
-      <KpiCard label="客户总数" value={liveCustomers.length ? String(liveCustomers.length) : "—"} change={liveCustomers.length ? "实时" : "—"} detail={liveCustomers.length ? "工作区客户" : "暂无真实客户数据"} icon={Users} tone="green" trend="up" />
-    </section>
-
-    <section className="main-grid">
-      <article className="glass-card revenue-card">
-        <div className="card-heading"><div><span className="card-kicker">REVENUE OVERVIEW</span><h2>收入趋势</h2></div><div className="range-tabs">{["本周", "本月", "本季"].map((item) => <button key={item} className={range === item ? "selected" : ""} onClick={() => setRange(item)}>{item}</button>)}</div></div>
-        <div className="chart-summary"><strong>{revenueLabel}</strong><span>{liveOrders.length ? "LIVE" : "暂无数据"} <em>{liveOrders.length ? "来自真实订单" : "需要登录后加载"}</em></span></div>
-        <div className="chart-empty-state">登录 Telegram Mini App 后，这里只显示真实订单收入趋势。</div>
-      </article>
-
-      <article className="glass-card channel-card">
-        <div className="card-heading"><div><span className="card-kicker">CHANNEL HEALTH</span><h2>频道表现</h2></div><button className="circle-link" onClick={() => navigate("channels")} aria-label="查看全部频道"><ArrowUpRight size={15} /></button></div>
-        <div className="channel-total"><strong>{activeChannels || "—"}</strong><span>{liveChannels.length ? "个活跃频道" : "暂无真实频道数据"}</span><em>{liveChannels.length ? "实时" : "—"}</em></div>
-        <div className="channel-list">{liveChannels.length ? liveChannels.slice(0, 3).map((channel, index) => <ChannelRow key={channel.id} name={channel.title} handle={channel.username ? `@${channel.username.replace(/^@/, "")}` : channel.telegram_chat_id} value={channel.can_post ? "可发布" : "需检查"} percent={channel.can_post ? 100 : 48} color={( ["violet", "blue", "cyan"] as const)[index % 3]} />) : <EmptyData text="登录后加载真实频道数据。" />}</div>
-        <button className="text-link" onClick={() => navigate("channels")}>查看频道分析 <ChevronRight size={14} /></button>
-      </article>
-    </section>
-
-    <section className="lower-grid">
-      <article className="glass-card orders-card">
-        <div className="card-heading"><div><span className="card-kicker">RECENT ORDERS</span><h2>最近订单</h2></div><button className="text-link" onClick={() => navigate("orders")}>查看全部 <ChevronRight size={14} /></button></div>
-        <div className="orders-table"><div className="table-head"><span>订单信息</span><span>客户</span><span>排期</span><span>金额</span><span>状态</span><span /></div>{dashboardOrders.length ? dashboardOrders.slice(0, 5).map((order) => <div className="table-row" key={order.code}><div className="order-title"><div className="order-symbol"><Tag size={14} /></div><div><strong>{order.title}</strong><span>{order.code} · {order.channel}</span></div></div><span className="client-name">{order.client}</span><span className="schedule-time"><Clock3 size={13} />{order.time}</span><strong className="order-amount">{order.amount}</strong><StatusBadge label={order.status} tone={order.tone} /><button className="row-menu" onClick={() => showNotice(`${order.code} 更多操作已打开`)} aria-label="更多操作"><MoreHorizontal size={17} /></button></div>) : <EmptyData text="暂无真实订单数据。登录 Telegram Mini App 后加载。" />}</div>
-      </article>
-
-      <article className="glass-card queue-card">
-        <div className="card-heading"><div><span className="card-kicker">UP NEXT</span><h2>发布队列</h2></div><button className="circle-link" onClick={() => navigate("publishing")} aria-label="查看发布队列"><ArrowUpRight size={15} /></button></div>
-        <div className="queue-date"><CalendarDays size={15} /><strong>{liveSchedules.length ? "真实排期" : "暂无真实排期"}</strong><span>{liveSchedules.length ? `${liveSchedules.length} 个任务` : "—"}</span></div>
-        <div className="queue-list">{livePublishTasks.length ? livePublishTasks.slice(0, 3).map((task) => <QueueItem key={task.id} time={new Date(task.availableAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} title={task.orderNo ?? `订单 ${task.orderId.slice(0, 8)}`} channel={task.channelId} tone={task.status === "failed" ? "amber" : "blue"} state={task.status} />) : <EmptyData text="暂无真实发布任务数据。" />}</div>
-        <button className="queue-add" onClick={() => navigate("schedules")}><Plus size={14} />查看排期</button>
-      </article>
-    </section>
-
-    <section className="bottom-grid">
-      <article className="glass-card checklist-card"><div className="card-heading"><div><span className="card-kicker">OPERATIONS HEALTH</span><h2>运营待办</h2></div><span className="completion">{liveOperations ? `${liveOperations.openAlerts} 个提醒` : "—"}</span></div><div className="checklist">{liveOperations ? <><CheckItem done={liveOperations.staleProcessing === 0} text={`处理中任务 ${liveOperations.staleProcessing} 个`} tone="blue" /><CheckItem done={liveOperations.openAlerts === 0} text={`开放提醒 ${liveOperations.openAlerts} 个`} tone="amber" /><CheckItem done={Boolean(liveOperations.latestCron?.status === "ok" || liveOperations.latestCron?.status === "success")} text={`最近任务：${liveOperations.latestCron?.status ?? "暂无"}`} /></> : <EmptyData text="暂无运营汇总数据。" />}</div></article>
-      <article className="glass-card insight-card"><div className="insight-orb"><Zap size={18} /></div><div><span className="card-kicker">SMART INSIGHT</span><h2>暂无运营洞察</h2><p>登录并加载真实工作区数据后，这里才会显示基于实际业务数据的建议。</p></div></article>
-    </section>
+    <div className="status-banner"><div className="status-icon"><ShieldCheck size={19} /></div><div className="status-message"><strong>{readinessLoadState === "loading" ? "正在检查基础依赖" : readinessLoadState === "error" ? "基础依赖检查不可用" : readiness?.ready ? "基础依赖检查通过" : "基础依赖检查未通过"}</strong><span>{readinessLoadState === "error" ? `readiness 请求失败：${readinessLoadError || "暂时无法读取检查结果。"} 不要据此判断生产链路已验收。` : readinessLoadState === "loading" ? "正在读取 readiness 探测结果；不要据此判断生产链路已验收。" : readiness?.blocking.length ? `阻塞项：${readiness.blocking.map((item) => readinessBlockerText[item] ?? item).join("、")}` : "已探测 D1 可查询，并检查 Telegram Token 与 R2 binding 存在；不代表 Telegram 实际发送、R2 读写或生产恢复演练已验收。"}</span></div><span className="live-chip">{readinessLoadState === "loaded" && readiness?.ready ? "READY" : readinessLoadState === "error" ? "ERROR" : "CHECK"}</span></div>
+    <FirstOrderChecklist data={data} onNavigate={onNavigate} />
+    <section className="metric-grid"><Metric label="活跃频道" value={metricsAvailable("channels") ? String(data.channels.filter((c) => c.status === "active").length) : "—"} hint={metricsAvailable("channels") ? `${data.channels.length} 个已绑定` : "频道数据尚不可用"} icon={Radio} onClick={() => onNavigate("channels")} /><Metric label="客户总数" value={metricsAvailable("customers") ? String(data.customers.length) : "—"} hint={metricsAvailable("customers") ? "真实 CRM 数据" : "客户数据尚不可用"} icon={Users} onClick={() => onNavigate("customers")} /><Metric label="待处理订单" value={ordersLoaded ? String(pending) : "—"} hint={ordersLoaded ? `${data.orders.length} 笔订单` : "订单数据尚不可用"} icon={Megaphone} /><Metric label="订单总额" value={revenue} hint="按币种/资产分别合计" icon={CircleDollarSign} /></section>
+    <section className="panel todo-panel"><PanelTitle title="今日待办" kicker="OPERATIONS QUEUE" /><div className="todo-grid"><TodoItem label="待审核付款" value={ordersLoaded && metricsAvailable("pendingPayments") ? pendingReviews : "—"} hint="付款和订单审核" tone={!ordersLoaded || !metricsAvailable("pendingPayments") ? "attention" : pendingReviews ? "attention" : "good"} onClick={() => onNavigate("finance", "finance-pending")} /><TodoItem label="待审核素材" value={metricsAvailable("media") ? pendingMedia : "—"} hint="素材中心" tone={!metricsAvailable("media") ? "attention" : pendingMedia ? "attention" : "good"} onClick={() => onNavigate("media", "media-pending")} /><TodoItem label="待排期订单" value={ordersLoaded ? scheduled : "—"} hint="进入排期日历" tone={!ordersLoaded ? "attention" : scheduled ? "attention" : "good"} onClick={() => onNavigate("schedules", "schedules-calendar")} /><TodoItem label="发布异常" value={metricsAvailable("tasks") ? publishIssues : "—"} hint="失败 / 不确定任务" tone={!metricsAvailable("tasks") ? "attention" : publishIssues ? "danger" : "good"} onClick={() => onNavigate("publishes", "publishes-tasks")} /><TodoItem label="到期删除失败" value={metricsAvailable("expirationFailures") ? data.expirationFailures : "—"} hint="发布任务运维" tone={!metricsAvailable("expirationFailures") ? "attention" : data.expirationFailures ? "danger" : "good"} onClick={() => onNavigate("publishes", "publishes-expiration")} /></div></section>
+    <section className="dashboard-grid"><article className="panel"><PanelTitle title="订单履约" kicker="REAL-TIME" /><div className="progress-list"><Progress label="已发布" value={data.orders.filter((o) => o.status === "published").length} total={Math.max(data.orders.length, 1)} tone="green" /><Progress label="待付款 / 审核" value={data.orders.filter((o) => ["pending_payment", "pending_review"].includes(o.status)).length} total={Math.max(data.orders.length, 1)} tone="orange" /><Progress label="排期中" value={data.orders.filter((o) => ["approved", "scheduled", "publishing"].includes(o.status)).length} total={Math.max(data.orders.length, 1)} tone="blue" /></div><button className="link-button" onClick={() => onNavigate("orders", "orders-list")}>查看全部订单 <ChevronRight size={15} /></button></article><article className="panel"><PanelTitle title="系统状态" kicker="PRODUCTION" /><div className="runtime-list"><Runtime label="API readiness" value={readinessLoadState === "loading" ? "检查中" : readinessLoadState === "error" ? "暂不可用" : readiness?.ready ? "已就绪" : "已阻塞"} good={readinessLoadState === "loaded" && Boolean(readiness?.ready)} /><Runtime label="Telegram Bot Token" value={healthLoadState === "loading" ? "检查中" : healthLoadState === "error" ? "暂不可用" : health?.dependencies.telegram === "configured" ? "已配置" : health?.dependencies.telegram === "not_configured" ? "未配置" : "暂不可用"} good={healthLoadState === "loaded" && health?.dependencies.telegram === "configured"} /><Runtime label="数据库探测" value={readinessLoadState === "loading" ? "检查中" : readinessLoadState === "error" ? "暂不可用" : readiness?.blocking.includes("database") ? "不可用" : "可连接"} good={readinessLoadState === "loaded" && Boolean(readiness && !readiness.blocking.includes("database"))} /><Runtime label="自动发布队列" value={`${data.tasks.length} 个任务`} /></div>{readinessLoadState === "error" && <div className="error-banner" role="alert">readiness 检查不可用：{readinessLoadError || "暂时无法取得依赖检查结果；不要据此判断已验收。"}</div>}{healthLoadState === "error" && <div className="error-banner" role="alert">健康检查不可用：{healthLoadError || "暂时无法确认 Telegram Token 状态。"}</div>}</article></section>
+    <section className="panel table-panel"><PanelTitle title="最近订单" kicker="WORKSPACE ACTIVITY" />{data.orders.length ? <OrderTable orders={data.orders.slice(0, 5)} /> : data.setupLoadState.orders === "loading" ? <div className="form-message" role="status">正在加载最近订单…</div> : data.setupLoadState.orders === "error" ? <div className="error-banner" role="alert">最近订单加载失败：{data.setupLoadErrors.orders || "请重试。"} <button type="button" className="secondary-button small" onClick={() => void onRefresh()}>重试</button></div> : <Empty title="还没有订单" text="先绑定频道、创建客户和广告套餐，即可创建第一笔真实订单。" action="去绑定频道" onClick={() => onNavigate("channels")} />}</section>
   </>;
 }
 
-function KpiCard({ label, value, change, detail, icon: Icon, tone, trend }: { label: string; value: string; change: string; detail: string; icon: LucideIcon; tone: string; trend: "up" | "down" }) {
-  return <article className="kpi-card"><div className={`kpi-icon ${tone}`}><Icon size={18} /></div><div className="kpi-label">{label}<span className={`trend ${trend}`}><ArrowUpRight size={12} />{change}</span></div><strong className="kpi-value">{value}</strong><span className="kpi-detail">{detail}</span></article>;
-}
-
-function ChannelRow({ name, handle, value, percent, color }: { name: string; handle: string; value: string; percent: number; color: string }) {
-  return <div className="channel-row"><div className="channel-info"><div className={`channel-dot ${color}`}><Radio size={13} /></div><div><strong>{name}</strong><span>{handle}</span></div><b>{value}</b></div><div className="progress-track"><span className={color} style={{ width: `${percent}%` }} /></div></div>;
-}
-
-function StatusBadge({ label, tone }: { label: string; tone: string }) { return <span className={`status-badge ${tone}`}><i />{label}</span>; }
-function QueueItem({ time, title, channel, tone, state }: { time: string; title: string; channel: string; tone: string; state: string }) { return <div className="queue-item"><span className="queue-time">{time}</span><div className={`queue-line ${tone}`} /><div className="queue-detail"><strong>{title}</strong><span>{channel}</span></div><StatusBadge label={state} tone={tone} /></div>; }
-function CheckItem({ done, text, tone = "green" }: { done?: boolean; text: string; tone?: string }) { return <div className={`check-item ${done ? "done" : ""}`}><span className={`check-box ${tone}`}>{done && <Check size={12} />}</span><span>{text}</span>{!done && <MoreHorizontal size={16} />}</div>; }
-
-function EmptyData({ text }: { text: string }) { return <div className="empty-data">{text}</div>; }
-
-function ModuleView({ page, setModalOpen, showNotice, liveOrders, liveChannels, liveCustomers, liveSchedules, livePublishTasks, liveMedia, livePayments, liveRefunds, liveReconciliation, liveSubscription, livePackages, liveMembers, liveAlerts }: { page: PageId; setModalOpen: (open: boolean) => void; showNotice: (message: string) => void; liveOrders: Order[]; liveChannels: Channel[]; liveCustomers: Customer[]; liveSchedules: Schedule[]; livePublishTasks: PublishTask[]; liveMedia: MediaAsset[]; livePayments: Payment[]; liveRefunds: Refund[]; liveReconciliation: ReconciliationRow[]; liveSubscription: SubscriptionOverview | null; livePackages: Package[]; liveMembers: WorkspaceMember[]; liveAlerts: TelegramAlertConfiguration | null }) {
-  if (page === "overview") return null;
-  const orderRows = liveOrders.map(liveOrderToDashboard).map((order) => ({ title: order.title, sub: `${order.code} · ${order.client}`, value: order.amount, status: order.status, tone: order.tone }));
-  const channelRows = liveChannels.map((channel) => ({ title: channel.title, sub: channel.username ? `@${channel.username.replace(/^@/, "")}` : channel.telegram_chat_id, value: channel.can_post ? "可发布" : "需检查", status: channel.status, tone: channel.can_post ? "green" : "amber" }));
-  const customerRows = liveCustomers.map((customer) => ({ title: customer.name, sub: customer.updated_at ? `最近更新 ${new Date(customer.updated_at).toLocaleDateString("zh-CN")}` : "", value: "—", status: customer.status, tone: customer.status === "active" ? "green" : "blue" }));
-  const scheduleRows = liveSchedules.map((schedule) => ({ title: schedule.orderNo ?? `订单 ${schedule.orderId.slice(0, 8)}`, sub: `${schedule.scheduleType} · ${new Date(schedule.startAt).toLocaleString("zh-CN")}`, value: schedule.timezone, status: schedule.status, tone: "blue" }));
-  const publishingRows = livePublishTasks.map((task) => ({ title: task.orderNo ?? `订单 ${task.orderId.slice(0, 8)}`, sub: `${task.channelId} · ${new Date(task.availableAt).toLocaleString("zh-CN")}`, value: `${task.attempts}/${task.maxAttempts}`, status: task.status, tone: task.status === "failed" ? "amber" : "green" }));
-  const mediaRows = liveMedia.map((asset) => ({ title: asset.file_name ?? asset.id, sub: `${asset.media_type} · ${asset.file_size ? `${Math.round(asset.file_size / 1024)} KB` : "大小未知"}`, value: asset.review_status ?? "未审核", status: asset.review_status ?? "待审核", tone: asset.review_status === "approved" ? "green" : "amber" }));
-  const financeRows = [...livePayments.map((payment) => ({ title: payment.order_no ?? `订单 ${payment.order_id.slice(0, 8)}`, sub: `收款 · ${payment.method}`, value: `${payment.currency ?? ""} ${(payment.amount_minor / 10 ** (payment.amount_scale ?? 2)).toLocaleString("zh-CN")}`, status: payment.status, tone: payment.status === "approved" ? "green" : "amber" })), ...liveRefunds.map((refund) => ({ title: refund.order_no ?? `订单 ${refund.order_id.slice(0, 8)}`, sub: `退款 · ${refund.reason}`, value: `-${refund.currency ?? ""} ${(refund.amount_minor / 10 ** (refund.amount_scale ?? 2)).toLocaleString("zh-CN")}`, status: refund.status, tone: "blue" })), ...liveReconciliation.map((row) => ({ title: row.orderNo, sub: `核账 · ${row.paymentStatus}`, value: `${row.currency} ${(row.dueMinor / 10 ** row.amountScale).toLocaleString("zh-CN")}`, status: row.status, tone: "violet" }))];
-  const subscriptionRows = liveSubscription ? [{ title: liveSubscription.subscription.name, sub: `${liveSubscription.subscription.status} · ${liveSubscription.periodKey}`, value: `${liveSubscription.entitlements.length} 项权益`, status: liveSubscription.subscription.status, tone: "green" }, ...liveSubscription.entitlements.map((item) => ({ title: item.entitlement_key, sub: `已使用 ${item.usedValue}`, value: item.limit_value === null ? "不限" : String(item.limit_value), status: item.enabled ? "启用" : "停用", tone: item.enabled ? "blue" : "amber" }))] : livePackages.map((item) => ({ title: item.name, sub: item.description ?? item.ad_type, value: `${item.currency} ${(item.price_minor / 10 ** item.currency_scale).toLocaleString("zh-CN")}`, status: item.is_enabled ? "启用" : "停用", tone: item.is_enabled ? "green" : "amber" }));
-  const settingsRows = [...liveMembers.map((member) => ({ title: member.displayName, sub: `${member.role} · ${member.username ? `@${member.username}` : member.telegramUserId}`, value: member.status, status: member.status, tone: member.status === "active" ? "green" : "amber" })), ...(liveAlerts ? [{ title: "Telegram 通知", sub: liveAlerts.destinations.map((item) => item.maskedDestination).join("、") || "暂无通知目标", value: liveAlerts.configured ? "已配置" : "未配置", status: liveAlerts.configured ? "正常" : "待配置", tone: liveAlerts.configured ? "green" : "amber" }] : [])];
-  const moduleMeta: Record<Exclude<PageId, "overview">, { icon: LucideIcon; label: string; rows: typeof orderRows }> = {
-    orders: { icon: Megaphone, label: "真实订单", rows: orderRows },
-    schedules: { icon: CalendarDays, label: "真实排期", rows: scheduleRows },
-    publishing: { icon: Send, label: "真实发布任务", rows: publishingRows },
-    channels: { icon: Radio, label: "真实频道", rows: channelRows },
-    media: { icon: FileImage, label: "真实素材", rows: mediaRows },
-    customers: { icon: Users, label: "真实客户", rows: customerRows },
-    finance: { icon: WalletCards, label: "真实财务数据", rows: financeRows },
-    subscription: { icon: CreditCard, label: "真实订阅数据", rows: subscriptionRows },
-    settings: { icon: Settings2, label: "真实设置数据", rows: settingsRows },
+function FirstOrderChecklist({ data, onNavigate }: { data: DataState; onNavigate: (page: Page, focus?: WorkspaceFocus) => void }) {
+  if (data.setupLoadState.orders === "loaded" && data.orders.length > 0) return null;
+  const steps = [
+    { resource: "channels" as const, label: "绑定并验证频道", page: "channels" as const, action: "前往频道", ready: data.channels.some((channel) => channel.status === "active" && channel.can_post === 1), readyText: "已有可发布频道；安排排期前还需检查删除权限。", missingText: "绑定频道并完成 Bot 发布权限检查。" },
+    { resource: "customers" as const, label: "准备客户", page: "customers" as const, action: "前往客户", ready: data.customers.some((customer) => customer.status === "normal" || customer.status === "active"), readyText: "已有可用于新订单的客户。", missingText: "新增或恢复一位可用于新订单的客户。" },
+    { resource: "packages" as const, label: "准备在售套餐", page: "packages" as const, action: "前往套餐", ready: data.packages.some((item) => item.is_enabled === 1), readyText: "已有在售套餐可供新订单选择。", missingText: "创建一个套餐，或恢复已停售套餐。" },
+  ];
+  const stepState = (step: typeof steps[number]) => {
+    const loadState = data.setupLoadState[step.resource];
+    if (loadState !== "loaded") return loadState;
+    return step.ready ? "ready" : "missing";
   };
-  const copy = moduleMeta[page];
-  const Icon = copy.icon;
-  return <section className="module-layout"><div className="module-summary glass-card"><div className={`module-icon ${page}`}><Icon size={20} /></div><div><span className="card-kicker">{page.toUpperCase()} / OVERVIEW</span><strong>{copy.rows.length || "—"}</strong><span>{copy.label}</span></div><div className="module-summary-action"><button className="ghost-button" onClick={() => showNotice("筛选条件已打开")}><Filter size={15} />筛选</button><button className="primary-button" onClick={() => setModalOpen(true)}><Plus size={16} />新建</button></div></div><div className="module-list glass-card"><div className="module-list-head"><div><span className="card-kicker">WORKSPACE DATA</span><h2>最近记录</h2></div><button className="ghost-button" onClick={() => showNotice("请先登录 Telegram Mini App") }><Activity size={15} />刷新数据</button></div>{copy.rows.length ? <div className="module-rows">{copy.rows.map((row) => <div className="module-row" key={row.title}><div className="module-row-icon"><Icon size={16} /></div><div className="module-row-copy"><strong>{row.title}</strong><span>{row.sub}</span></div><b>{row.value}</b><StatusBadge label={row.status} tone={row.tone} /><button className="row-menu" onClick={() => showNotice(`${row.title} 更多操作已打开`)}><MoreHorizontal size={17} /></button></div>)}</div> : <EmptyData text={`暂无${copy.label}。请从 Telegram Mini App 登录后加载真实数据。`} />}</div></section>;
+  const readyCount = steps.filter((step) => stepState(step) === "ready").length;
+  const firstOrderResources = [data.setupLoadState.channels, data.setupLoadState.customers, data.setupLoadState.packages, data.setupLoadState.orders];
+  const isChecking = firstOrderResources.some((state) => state === "loading");
+  const hasError = firstOrderResources.some((state) => state === "error");
+  const nextStep = steps.find((step) => stepState(step) === "missing");
+  const statusLabel = { loading: "检查中", loaded: "已读取", error: "检查失败" } as const;
+  const stateLabel = { loading: "正在读取当前工作空间数据…", error: "无法读取状态，请点击页面顶部“刷新数据”重试。", missing: "尚未准备", ready: "已就绪" } as const;
+  const stateClass = { loading: "is-loading", error: "is-error", missing: "is-missing", ready: "is-ready" } as const;
+  const firstOrderState = data.setupLoadState.orders;
+  const primaryLabel = isChecking ? "正在检查…" : hasError ? "请先刷新数据重试" : nextStep?.action ?? "前往创建广告订单";
+  const progressLabel = isChecking ? "正在检查准备情况" : hasError ? "检查失败，请刷新数据" : `${readyCount} / 3 项已就绪`;
+  const primaryTarget: Page = nextStep?.page ?? "orders";
+
+  return <section className="panel first-order-checklist" aria-labelledby="first-order-checklist-title">
+    <div className="first-order-header">
+      <div className="first-order-copy"><div className="panel-kicker">START HERE</div><h2 id="first-order-checklist-title">准备创建第一笔广告订单</h2><p>先完成 3 项必需准备，再进入订单页。素材是可选项，也可以稍后再审核。</p></div>
+      <span className="first-order-progress">{progressLabel}</span>
+    </div>
+    {firstOrderState !== "loaded" && <p className={`first-order-notice ${firstOrderState === "error" ? "is-error" : "is-loading"}`} role={firstOrderState === "error" ? "alert" : "status"}>{firstOrderState === "error" ? "订单列表加载失败，暂时无法确认是否已有订单；请先刷新数据，避免重复创建。" : "正在确认当前工作空间是否已有订单…"}</p>}
+    <ol className="first-order-steps">
+      {steps.map((step, index) => {
+        const state = stepState(step);
+        const detail = state === "ready" ? step.readyText : state === "missing" ? step.missingText : stateLabel[state];
+        return <li className={`first-order-step ${stateClass[state]}`} key={step.resource}>
+          <span className="first-order-step-number" aria-hidden="true">{state === "ready" ? "✓" : index + 1}</span>
+          <div className="first-order-step-content"><div className="first-order-step-heading"><strong>{step.label}</strong><span className={`first-order-step-status ${stateClass[state]}`}>{state === "loading" || state === "error" ? statusLabel[state] : stateLabel[state]}</span></div><p>{detail}</p></div>
+          <button type="button" className="first-order-step-link" onClick={() => onNavigate(step.page)}>{step.action}<ChevronRight size={15} /></button>
+        </li>;
+      })}
+    </ol>
+    <div className="first-order-footer">
+      <span className="first-order-footnote">此清单检查基础资料；订阅额度及最终条件仍会在创建订单时由系统校验。</span>
+      <div className="first-order-actions"><button type="button" className="first-order-optional-link" onClick={() => onNavigate("media")}>有广告素材？前往审核（可选）<ChevronRight size={14} /></button><button type="button" className="primary-button" onClick={() => onNavigate(primaryTarget)} disabled={isChecking || hasError}>{primaryLabel}<ChevronRight size={15} /></button></div>
+  </div>
+</section>;
+}
+function Metric({ label, value, hint, icon: Icon, onClick }: { label: string; value: string | string[]; hint: string; icon: typeof Radio; onClick?: () => void }) {
+  const displayedValue = Array.isArray(value) && value.length > 1
+    ? <div className="metric-value-list" role="list" aria-label="订单总额按币种和网络分别汇总">{value.map((item, index) => <div className="metric-value-line" role="listitem" key={`${item}-${index}`}>{item}</div>)}</div>
+    : <div className="metric-value">{Array.isArray(value) ? value[0] ?? "—" : value}</div>;
+  const content = <><div className="metric-icon"><Icon size={18} /></div><div className="metric-label">{label}</div>{displayedValue}<div className="metric-hint">{hint}</div></>;
+  return onClick ? <button className="metric-card" onClick={onClick}>{content}</button> : <div className="metric-card metric-card-static">{content}</div>;
+}
+function TodoItem({ label, value, hint, tone, onClick }: { label: string; value: number | string; hint: string; tone: "good" | "attention" | "danger"; onClick: () => void }) { return <button className={`todo-item ${tone}`} onClick={onClick}><span className="todo-item-label">{label}</span><strong>{value}</strong><span className="todo-item-hint">{hint}</span><ChevronRight size={15} /></button>; }
+function OrderMobileTab({ active, label, count, onClick }: { active: boolean; label: string; count?: number; onClick: () => void }) { return <button type="button" role="tab" aria-selected={active} className={`orders-mobile-tab ${active ? "active" : ""}`} onClick={onClick}><span>{label}</span>{typeof count === "number" && <small>{count}</small>}</button>; }
+function Progress({ label, value, total, tone }: { label: string; value: number; total: number; tone: string }) { const percent = Math.min(100, Math.round(value / total * 100)); return <div className="progress-row"><div><span>{label}</span><strong>{value}</strong></div><div className="progress-track"><span className={`progress-fill ${tone}`} style={{ width: `${percent}%` }} /></div></div>; }
+function Runtime({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div className="runtime-row"><span>{label}</span><span className={`state-chip ${good ? "good" : ""}`}><span className="mini-dot" />{value}</span></div>; }
+
+function PageContent({ page, data, auth, onRefresh, onActionRefresh, focus, onNavigate }: { page: Page; data: DataState; auth: AuthData; onRefresh: () => Promise<void>; onActionRefresh: () => Promise<DataRefreshResult>; focus: WorkspaceFocus | null; onNavigate: (page: Page, focus?: WorkspaceFocus) => void }) {
+  useEffect(() => { if (!focus) return; const timer = window.setTimeout(() => document.getElementById(focus.startsWith("schedule-create:") ? "schedules-create" : focus)?.scrollIntoView({ behavior: "smooth", block: "start" }), 0); return () => window.clearTimeout(timer); }, [focus]);
+  if (page === "channels") return <Channels channels={data.channels} loadState={data.setupLoadState.channels} loadError={data.setupLoadErrors.channels ?? ""} onRefresh={onRefresh} />;
+  if (page === "customers") return <Customers customers={data.customers} loadState={data.setupLoadState.customers} loadError={data.setupLoadErrors.customers ?? ""} onRefresh={onRefresh} />;
+  if (page === "packages") return <Packages packages={data.packages} loadState={data.setupLoadState.packages} loadError={data.setupLoadErrors.packages ?? ""} onRefresh={onRefresh} />;
+  if (page === "orders") return <Orders data={data} auth={auth} ordersLoadState={data.setupLoadState.orders} ordersLoadError={data.setupLoadErrors.orders ?? ""} resourceLoadState={{ channels: data.setupLoadState.channels, customers: data.setupLoadState.customers, packages: data.setupLoadState.packages, media: data.setupLoadState.media }} resourceLoadErrors={{ channels: data.setupLoadErrors.channels, customers: data.setupLoadErrors.customers, packages: data.setupLoadErrors.packages, media: data.setupLoadErrors.media }} onRefresh={onRefresh} onActionRefresh={onActionRefresh} focus={focus} onNavigate={onNavigate} />;
+  if (page === "finance") return <Finance payments={data.pendingPayments} paymentsLoading={data.setupLoadState.pendingPayments === "loading"} paymentsError={data.pendingPaymentsError} orders={data.orders} auth={auth} onRefresh={onRefresh} />;
+  if (page === "settings") return <AlertSettings />;
+  if (page === "schedules") return <Schedules schedules={data.schedules} loadState={data.setupLoadState.schedules} loadError={data.setupLoadErrors.schedules ?? ""} data={data} onRefresh={onRefresh} focus={focus} onNavigate={onNavigate} />;
+  if (page === "media") return <MediaCenter assets={data.media} loadState={data.setupLoadState.media} loadError={data.setupLoadErrors.media ?? ""} onRefresh={onRefresh} />;
+  if (page === "members") return <Members />;
+  if (page === "audit") return <Audit />;
+  if (page === "subscription") return <SubscriptionPage auth={auth} />;
+  return <PublishOperations tasks={data.tasks} tasksLoadState={data.setupLoadState.tasks} tasksLoadError={data.setupLoadErrors.tasks ?? ""} orders={data.orders} schedules={data.schedules} onNavigate={onNavigate} onRefresh={onRefresh} onRefreshData={onActionRefresh} />;
 }
 
-function NewOrderModal({ onClose, onCreate }: { onClose: () => void; onCreate: () => void }) {
-  const [step, setStep] = useState(1);
-  const modalTouchStart = useRef<number | null>(null);
-  const [dragY, setDragY] = useState(0);
-  const onModalTouchStart = (event: React.TouchEvent<HTMLElement>) => { modalTouchStart.current = event.touches[0]?.clientY ?? null; };
-  const onModalTouchMove = (event: React.TouchEvent<HTMLElement>) => { if (modalTouchStart.current === null) return; const delta = (event.touches[0]?.clientY ?? 0) - modalTouchStart.current; if (delta > 0) setDragY(Math.min(delta, 150)); };
-  const onModalTouchEnd = () => { if (dragY > 86) onClose(); else setDragY(0); modalTouchStart.current = null; };
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="order-modal" style={{ transform: `translateY(${dragY}px)` }} onTouchStart={onModalTouchStart} onTouchMove={onModalTouchMove} onTouchEnd={onModalTouchEnd} role="dialog" aria-modal="true" aria-labelledby="new-order-title"><div className="modal-grabber" aria-hidden="true" /><div className="modal-head"><div><span className="card-kicker">CREATE ORDER / {step} OF 2</span><h2 id="new-order-title">新建广告订单</h2><p>先记录合作信息，稍后可以继续补充素材与排期。</p></div><button className="icon-button" onClick={onClose} aria-label="关闭"><X size={19} /></button></div><div className="modal-progress"><span className={step >= 1 ? "done" : ""} /><span className={step >= 2 ? "done" : ""} /></div>{step === 1 ? <div className="form-stack"><label>客户名称<input placeholder="搜索或选择客户" autoFocus /></label><label>广告标题<input placeholder="输入广告标题" /></label><div className="form-two"><label>投放频道<select defaultValue=""><option value="" disabled>选择频道</option></select></label><label>订单金额<div className="money-input"><span>¥</span><input placeholder="0.00" /></div></label></div><label>备注 <textarea placeholder="补充此次合作的特殊要求（选填）" /></label></div> : <div className="confirm-step"><div className="confirm-icon"><PackageCheck size={28} /></div><strong>订单信息已准备好</strong><p>创建后将生成订单草稿，你可以从订单中心继续添加素材、设置排期并发送给客户确认。</p><div className="confirm-preview"><span>广告标题</span><strong>请先填写真实订单信息</strong><span>投放频道</span><strong>登录后从真实频道列表选择</strong></div></div>}<div className="modal-actions"><button className="ghost-button" onClick={step === 1 ? onClose : () => setStep(1)}>{step === 1 ? "取消" : "上一步"}</button><button className="primary-button" onClick={step === 1 ? () => setStep(2) : onCreate}>{step === 1 ? "继续" : "创建订单草稿"}<ChevronRight size={15} /></button></div></section></div>;
-}
+function Records({ title, records, empty }: { title: string; records: Record<string, unknown>[]; empty: string }) { return <section className="panel table-panel"><PanelTitle title={title} kicker={`${records.length} RECORDS`} />{records.length ? <div className="record-list">{records.map((record, index) => <div className="record-row" key={String(record.id ?? index)}><div><strong>{String(record.file_name ?? record.order_no ?? record.orderNo ?? "记录")}</strong><span>{String(record.media_type ?? record.status ?? "已入库")}</span></div><StatusBadge status={String(record.status ?? "")} label={statusText[String(record.status)] || String(record.status ?? "已就绪")} /></div>)}</div> : <Empty title="暂无数据" text={empty} />}</section>; }
+function OrderTable({ orders }: { orders: Order[] }) { return <div className="data-table overview-order-table" role="table" aria-label="最近订单"><div className="table-head" role="row">{["订单号", "状态", "应收金额", "更新时间"].map((label) => <span role="columnheader" key={label}>{label}</span>)}</div>{orders.map((o) => <div className="table-row" role="row" key={o.id}><TableField label="订单号" className="table-row-title" header><strong>{o.order_no}</strong></TableField><TableField label="状态"><StatusBadge status={o.status} /></TableField><TableField label="应收金额">{money(o.receivable_minor, o.currency, o.currency_scale, o.network)}</TableField><TableField label="更新时间">{new Date(o.updated_at).toLocaleDateString("zh-CN")}</TableField></div>)}</div>; }
 
 export default App;

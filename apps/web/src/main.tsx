@@ -1,12 +1,19 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import "./styles/tokens.css";
+import "./styles/reset.css";
+import "./styles/global.css";
+import "./shared/ui/components.css";
 import App from "./App";
-import "./styles.css";
-import "./integration.css";
-import "./mobile.css";
+import { initializeTelegramWebApp } from "./telegram";
+import { AppRouterProvider } from "./app/providers/AppRouterProvider";
+
+initializeTelegramWebApp();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    <AppRouterProvider>
+      <App />
+    </AppRouterProvider>
   </React.StrictMode>,
 );

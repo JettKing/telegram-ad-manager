@@ -1,0 +1,28 @@
+:root {
+  --tam-color-ink: #263332;
+  --tam-color-muted: #74807b;
+  --tam-color-canvas: #eef2fb;
+  --tam-color-surface: rgba(255, 255, 255, .72);
+  --tam-color-surface-soft: rgba(248, 250, 255, .62);
+  --tam-color-line: rgba(123, 137, 181, .18);
+  --tam-color-primary: #6f63d8;
+  --tam-color-primary-strong: #344943;
+  --tam-color-danger: #b83d4b;
+  --tam-color-warning: #a96512;
+  --tam-color-success: #16875d;
+  --tam-space-1: 4px;
+  --tam-space-2: 8px;
+  --tam-space-3: 12px;
+  --tam-space-4: 16px;
+  --tam-space-5: 20px;
+  --tam-space-6: 24px;
+  --tam-radius-sm: 6px;
+  --tam-radius-control: 8px;
+  --tam-radius-card: 18px;
+  --tam-radius-sheet: 22px;
+  --tam-touch-target: 44px;
+  --tam-focus-ring: 0 0 0 3px rgba(66, 102, 92, .2);
+  --tam-shadow-card: 0 16px 42px rgba(82, 91, 145, .10), inset 0 1px 0 rgba(255, 255, 255, .78);
+  --tam-shadow-sheet: 0 -18px 55px rgba(59, 67, 120, .18);
+  --tam-motion-standard: 160ms cubic-bezier(.2, .75, .25, 1);
+}
