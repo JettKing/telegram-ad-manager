@@ -34,30 +34,6 @@ function inactiveCustomerDb(production: boolean) {
   return { db, queries };
 }
 
-function retiredPackageDb(production: boolean, currency: string, network: string) {
-  const queries: string[] = [];
-  const db = {
-    prepare(query: string) {
-      queries.push(query);
-      return {
-        bind() {
-          return {
-            async first<T>() {
-              if (query.includes(production ? "FROM ad_customers" : "FROM customers")) return { id: "customer-1", status: "active", display_name: "Customer" } as T;
-              if (query.includes("FROM ad_packages")) return { id: "package-1", name: `Legacy ${currency}-${network}`, price_minor: 100, discount_price_minor: null, currency, currency_scale: currency === "TON" ? 9 : 6, network, status: "active", is_enabled: 1 } as T;
-              if (query.includes("FROM telegram_channels")) return { id: "channel-1" } as T;
-              return null;
-            },
-            async run() { return { meta: { changes: 1 } }; },
-            async all<T>() { return { results: [] as T[] }; },
-          };
-        },
-      };
-    },
-  } as unknown as D1Like;
-  return { db, queries };
-}
-
 function statementDb(updateChanges = 1) {
   const statements: Array<{ query: string; values: unknown[] }> = [];
   const db = {
@@ -125,20 +101,6 @@ describe("customer, package and channel state safety", () => {
       .rejects.toMatchObject({ code: "CUSTOMER_INACTIVE" });
     expect(production.queries).toHaveLength(1);
     expect(production.queries[0]).toContain("tenant_id = ? AND workspace_id = ?");
-  });
-
-  it("blocks retired TON currency and USDT-TON network packages from new orders or being re-enabled", async () => {
-    for (const [production, Repository] of [[false, D1BusinessRepository], [true, ProductionBusinessRepository]] as const) {
-      for (const [currency, network, errorCode] of [["TON", "TON", "RETIRED_CURRENCY"], ["USDT", "TON", "RETIRED_ASSET_NETWORK"]] as const) {
-        const { db, queries } = retiredPackageDb(production, currency, network);
-        const repository = new Repository(db);
-        await expect(repository.createOrder(scope, "actor-1", orderInput, "2026-11-29T00:00:00.000Z"))
-          .rejects.toMatchObject({ code: errorCode });
-        expect(queries.some((query) => query.includes("INSERT INTO ad_orders"))).toBe(false);
-        await expect(repository.setPackageEnabled(scope, "package-1", true, "2026-11-29T00:00:00.000Z"))
-          .rejects.toMatchObject({ code: errorCode });
-      }
-    }
   });
 
   it("keeps package price and availability writes scoped to the package, never mutating order snapshots", async () => {

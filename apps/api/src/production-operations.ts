@@ -53,13 +53,6 @@ function validateUncertainCheckpoint(raw: string | undefined): string {
 export class ProductionOperationsRepository {
   constructor(private readonly db: D1Like) {}
 
-  async listActiveTelegramNotificationDestinations(scope: { tenantId: string; workspaceId: string }): Promise<Array<{ destinationRef: string; updatedAt: string }>> {
-    const statement = this.db.prepare("SELECT destination_ref, updated_at FROM ops_notification_channels WHERE tenant_id = ? AND workspace_id = ? AND channel_type = 'telegram' AND status = 'active' ORDER BY updated_at DESC").bind(scope.tenantId, scope.workspaceId);
-    if (!statement.all) throw new Error("NOTIFICATION_CHANNEL_QUERY_UNAVAILABLE");
-    const result = await statement.all<{ destination_ref: string; updated_at: string }>();
-    return result.results.map((row) => ({ destinationRef: row.destination_ref, updatedAt: row.updated_at }));
-  }
-
   async summary(scope: { tenantId: string; workspaceId: string }, now: string): Promise<OperationsSummary> {
     const counts = await all<{ status: string; count: number }>(this.db, "SELECT status, COUNT(*) AS count FROM publish_tasks WHERE tenant_id = ? AND workspace_id = ? GROUP BY status", scope.tenantId, scope.workspaceId);
     const stale = await this.db.prepare("SELECT COUNT(*) AS count FROM publish_tasks WHERE tenant_id = ? AND workspace_id = ? AND status = 'processing' AND updated_at <= datetime(?, '-15 minutes')").bind(scope.tenantId, scope.workspaceId, now).first<{ count: number }>();

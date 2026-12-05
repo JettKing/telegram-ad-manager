@@ -191,21 +191,15 @@ export class D1BusinessRepository {
   }
 
   async setPackageEnabled(scope: { tenantId: string; workspaceId: string }, packageId: string, enabled: boolean, now: string): Promise<boolean> {
-    if (enabled) {
-      const packageRow = await this.db.prepare("SELECT currency, network FROM ad_packages WHERE id = ? AND tenant_id = ? AND workspace_id = ? LIMIT 1").bind(packageId, scope.tenantId, scope.workspaceId).first<{ currency: string; network: string | null }>();
-      if (!packageRow) return false;
-      if (packageRow.currency === "TON") throw new BusinessValidationError("RETIRED_CURRENCY", "旧 TON 币种套餐不能恢复销售；请改用 CNY、USD 或 USDT");
-      if (packageRow.currency === "USDT" && packageRow.network === "TON") throw new BusinessValidationError("RETIRED_ASSET_NETWORK", "USDT 仅支持 TRON 网络，旧 TON 网络套餐不能恢复销售");
-    }
     const result = await this.db.prepare("UPDATE ad_packages SET is_enabled = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ?").bind(enabled ? 1 : 0, now, packageId, scope.tenantId, scope.workspaceId).run();
     return (result.meta?.changes ?? 0) > 0;
   }
 
-  private async assertOrderReferences(scope: { tenantId: string; workspaceId: string }, input: CreateOrderInput, content: OrderContent): Promise<{ amountMinor: number; currency: string; currencyScale: number; network: string | null }> {
+  private async assertOrderReferences(scope: { tenantId: string; workspaceId: string }, input: CreateOrderInput, content: OrderContent): Promise<{ amountMinor: number; currency: AssetCode; currencyScale: number; network: string | null }> {
     const customer = await this.db.prepare("SELECT id, status FROM customers WHERE id = ? AND tenant_id = ? AND workspace_id = ? LIMIT 1").bind(input.customerId, scope.tenantId, scope.workspaceId).first<{ id: string; status: string }>();
     if (!customer) throw new BusinessValidationError("CUSTOMER_NOT_FOUND", "客户不存在或不属于当前工作空间");
     if (customer.status === "inactive" || customer.status === "archived") throw new BusinessValidationError("CUSTOMER_INACTIVE", "该客户已停用，不能创建新订单；历史订单记录仍保留");
-    const packageRow = await this.db.prepare("SELECT id, price_minor, discount_price_minor, currency, currency_scale, network FROM ad_packages WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND is_enabled = 1 LIMIT 1").bind(input.packageId, scope.tenantId, scope.workspaceId).first<{ id: string; price_minor: number; discount_price_minor?: number; currency: string; currency_scale: number; network: string | null }>();
+    const packageRow = await this.db.prepare("SELECT id, price_minor, discount_price_minor, currency, currency_scale, network FROM ad_packages WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND is_enabled = 1 LIMIT 1").bind(input.packageId, scope.tenantId, scope.workspaceId).first<{ id: string; price_minor: number; discount_price_minor?: number; currency: AssetCode; currency_scale: number; network: string | null }>();
     if (!packageRow) throw new BusinessValidationError("PACKAGE_NOT_FOUND", "套餐不存在、已停用或不属于当前工作空间");
     const channel = await this.db.prepare("SELECT id FROM telegram_channels WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'active' LIMIT 1").bind(input.channelId, scope.tenantId, scope.workspaceId).first<{ id: string }>();
     if (!channel) throw new BusinessValidationError("CHANNEL_NOT_READY", "频道不存在、未验证或不属于当前工作空间");
@@ -219,8 +213,6 @@ export class D1BusinessRepository {
   async createOrder(scope: { tenantId: string; workspaceId: string }, actorUserId: string, input: CreateOrderInput, now: string): Promise<{ orderId: string; orderNo: string; receivableMinor: number }> {
     const content = parseOrderContent(input.content);
     const refs = await this.assertOrderReferences(scope, input, { ...content, assetIds: content.assetIds });
-    if (refs.currency === "TON") throw new BusinessValidationError("RETIRED_CURRENCY", "TON 已停止用于新订单；请使用 CNY、USD 或 USDT 套餐");
-    if (refs.currency === "USDT" && refs.network === "TON") throw new BusinessValidationError("RETIRED_ASSET_NETWORK", "USDT 新订单仅支持 TRON 网络");
     const discountMinor = input.discountMinor === undefined ? 0 : integer(input.discountMinor, "discountMinor");
     if (discountMinor > refs.amountMinor) throw new BusinessValidationError("DISCOUNT_EXCEEDS_AMOUNT", "折扣金额不能高于应收金额");
     const orderId = crypto.randomUUID();

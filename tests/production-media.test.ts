@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { D1MediaRepository, parseTelegramMediaUpdate } from "../apps/api/src/media";
-import { executeProductionMediaCleanup, getProductionMediaCleanupGovernanceReport, previewProductionMediaCleanup, ProductionMediaRepository } from "../apps/api/src/production-media";
+import { ProductionMediaRepository } from "../apps/api/src/production-media";
 
 const base = {
   update_id: 29,
@@ -40,82 +40,6 @@ function dbForScope(scopeCount: number, queries: string[] = []) {
 }
 
 describe("production media ownership and safety", () => {
-  it("reports cleanup preview without bypassing payment-proof and active-media-group exclusions", async () => {
-    const queries: string[] = [];
-    const db = {
-      prepare(query: string) {
-        queries.push(query);
-        return { bind() { return { async first<T>() { return { count: 1 } as T; } }; } };
-      },
-    } as never;
-
-    await expect(previewProductionMediaCleanup(db, "2026-12-03T00:00:00.000Z")).resolves.toEqual({ markEligible: 1, dueCandidates: 1, dueWithR2Objects: 1 });
-    expect(queries[0]).toContain("payment_submissions");
-    expect(queries[0]).toContain("mg.state IN ('collecting', 'settling', 'pending_confirmation')");
-  });
-
-  it("identifies only unreferenced historical creatives and empty completed groups", async () => {
-    const queries: string[] = [];
-    const db = {
-      prepare(query: string) {
-        queries.push(query);
-        return { bind() { return { async first<T>() { return { count: queries.length === 1 ? 2 : 1 } as T; } }; } };
-      },
-    } as never;
-
-    await expect(getProductionMediaCleanupGovernanceReport(db)).resolves.toMatchObject({ orphanCreatives: 2, orphanCompletedMediaGroups: 1, r2OrphanScan: { supported: false } });
-    expect(queries[0]).toContain("NOT EXISTS (SELECT 1 FROM creative_media cm");
-    expect(queries[0]).toContain("NOT EXISTS (SELECT 1 FROM ad_orders o");
-    expect(queries[0]).toContain("NOT EXISTS (SELECT 1 FROM audit_logs a");
-    expect(queries[1]).toContain("mg.state = 'completed'");
-    expect(queries[1]).toContain("NOT EXISTS (SELECT 1 FROM media_group_items");
-  });
-
-  it("deletes an expired candidate from R2 before deleting its D1 row", async () => {
-    const events: string[] = [];
-    const db = {
-      prepare(query: string) {
-        return {
-          bind() {
-            return {
-              async all<T>() { return { results: [{ id: "asset-expired", review_status: "rejected", storage_object_key: "media/asset-expired" }] as T[] }; },
-              async run() {
-                if (query.startsWith("DELETE FROM creative_media")) events.push("d1-delete");
-                return { meta: { changes: query.startsWith("DELETE FROM creative_media") ? 1 : 0 } };
-              },
-            };
-          },
-        };
-      },
-    } as never;
-    const bucket = { async delete(key: string) { events.push(`r2-delete:${key}`); } };
-
-    await expect(executeProductionMediaCleanup(db, bucket, "2026-12-03T00:00:00.000Z")).resolves.toMatchObject({ scanned: 1, deleted: 1, failed: 0 });
-    expect(events).toEqual(["r2-delete:media/asset-expired", "d1-delete"]);
-  });
-
-  it("keeps the D1 row when R2 deletion fails", async () => {
-    const queries: string[] = [];
-    const db = {
-      prepare(query: string) {
-        queries.push(query);
-        return {
-          bind() {
-            return {
-              async all<T>() { return { results: [{ id: "asset-r2-failure", review_status: "rejected", storage_object_key: "media/asset-r2-failure" }] as T[] }; },
-              async run() { return { meta: { changes: 0 } }; },
-            };
-          },
-        };
-      },
-    } as never;
-    const bucket = { async delete() { throw new Error("simulated R2 delete failure"); } };
-
-    await expect(executeProductionMediaCleanup(db, bucket, "2026-12-03T00:00:00.000Z")).resolves.toMatchObject({ scanned: 1, deleted: 0, failed: 1 });
-    expect(queries.some((query) => query.startsWith("DELETE FROM creative_media"))).toBe(false);
-    expect(queries.some((query) => query.includes("SET cleanup_error"))).toBe(true);
-  });
-
   it("rejects ambiguous user membership without falling back to an arbitrary workspace", async () => {
     const queries: string[] = [];
     const repository = new ProductionMediaRepository(dbForScope(2, queries));

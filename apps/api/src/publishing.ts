@@ -19,8 +19,8 @@ export interface PublishContent {
 
 export interface PublishedMessageProgress { messageId: number; contentKey: string }
 
-interface ScheduleRow { id: string; order_id: string; order_no?: string; channel_id: string; schedule_type: ScheduleType; planned_at: string; paused_at?: string; cancelled_at?: string; created_at: string; updated_at: string }
-interface TaskRow { id: string; order_id: string; order_no?: string; schedule_id?: string; idempotency_key: string; status: PublishTaskStatus; attempts: number; max_attempts: number; next_attempt_at?: string; last_error_code?: string; last_error_message?: string; created_at: string; updated_at: string }
+interface ScheduleRow { id: string; order_id: string; channel_id: string; schedule_type: ScheduleType; planned_at: string; paused_at?: string; cancelled_at?: string; created_at: string; updated_at: string }
+interface TaskRow { id: string; order_id: string; schedule_id?: string; idempotency_key: string; status: PublishTaskStatus; attempts: number; max_attempts: number; next_attempt_at?: string; last_error_code?: string; last_error_message?: string; created_at: string; updated_at: string }
 interface PayloadRow { task_id: string; order_id: string; channel_id: string; telegram_chat_id: string; content_json: string; planned_at: string; status: string }
 export interface AssetRow { id: string; media_type: "text" | "photo" | "video" | "animation" | "document" | "album"; file_id?: string; caption?: string; sort_order: number }
 interface ExpirationRow { order_id: string; telegram_chat_id: string; telegram_message_id: number; planned_end_at: string }
@@ -91,14 +91,14 @@ export class D1PublishRepository {
   }
 
   async listSchedules(tenantId: string, workspaceId: string): Promise<ScheduleRow[]> {
-    return all<ScheduleRow>(this.db, `SELECT s.id, s.order_id, o.order_no, s.channel_id, s.schedule_type, s.planned_at, s.paused_at, s.cancelled_at, s.created_at, s.updated_at
-      FROM ad_schedules s JOIN ad_orders o ON o.id = s.order_id AND o.tenant_id = s.tenant_id
+    return all<ScheduleRow>(this.db, `SELECT s.id, s.order_id, s.channel_id, s.schedule_type, s.planned_at, s.paused_at, s.cancelled_at, s.created_at, s.updated_at
+      FROM ad_schedules s JOIN ad_orders o ON o.id = s.order_id
       WHERE s.tenant_id = ? AND o.workspace_id = ? ORDER BY s.planned_at ASC LIMIT 200`, tenantId, workspaceId);
   }
 
   async listTasks(tenantId: string, workspaceId: string): Promise<TaskRow[]> {
-    return all<TaskRow>(this.db, `SELECT t.id, t.order_id, o.order_no, t.schedule_id, t.idempotency_key, t.status, t.attempts, t.max_attempts, t.next_attempt_at, t.last_error_code, t.last_error_message, t.created_at, t.updated_at
-      FROM ad_publish_tasks t JOIN ad_orders o ON o.id = t.order_id AND o.tenant_id = t.tenant_id
+    return all<TaskRow>(this.db, `SELECT t.id, t.order_id, t.schedule_id, t.idempotency_key, t.status, t.attempts, t.max_attempts, t.next_attempt_at, t.last_error_code, t.last_error_message, t.created_at, t.updated_at
+      FROM ad_publish_tasks t JOIN ad_orders o ON o.id = t.order_id
       WHERE t.tenant_id = ? AND o.workspace_id = ? ORDER BY t.created_at DESC LIMIT 200`, tenantId, workspaceId);
   }
 

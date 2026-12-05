@@ -1,13 +1,13 @@
 export const ASSETS = [
   { code: "CNY", label: "CNY", scale: 2, networks: [] as string[] },
   { code: "USD", label: "USD", scale: 2, networks: [] as string[] },
-  { code: "USDT", label: "USDT", scale: 6, networks: ["TRON"] },
+  { code: "TON", label: "TON", scale: 9, networks: ["TON"] },
+  { code: "USDT", label: "USDT", scale: 6, networks: ["TON", "TRON"] },
 ] as const;
 export type AssetCode = (typeof ASSETS)[number]["code"];
 export function assetScale(currency?: string, storedScale?: number): number {
   if (Number.isInteger(storedScale) && storedScale! >= 0 && storedScale! <= 12) return storedScale!;
-  // TON is no longer selectable; retain its precision for historical orders and packages.
-  return ASSETS.find((asset) => asset.code === currency)?.scale ?? (currency === "TON" ? 9 : 2);
+  return ASSETS.find((asset) => asset.code === currency)?.scale ?? 2;
 }
 export function parseAtomicAmount(input: string, scale: number): number {
   const value = input.trim();

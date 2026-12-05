@@ -99,42 +99,4 @@ describe("payment proof upload compensation", () => {
     expect(await response.json()).toMatchObject({ ok: false, error: { code: "PAYMENT_PROOF_UPLOAD_RATE_LIMITED" } });
     expect(events).toEqual([]);
   });
-
-  it("lists ready payment proof uploads only for the authenticated workspace", async () => {
-    const statements: string[] = [];
-    let proofBindings: unknown[] = [];
-    const proofRows = [{ id: "proof-1", file_name: "receipt.png", mime_type: "image/png", file_size: 128, created_at: "2026-12-04T00:00:00.000Z" }];
-    const db = {
-      prepare(query: string) {
-        statements.push(query);
-        return {
-          bind(...values: unknown[]) {
-            if (query.includes("FROM payment_proof_uploads")) proofBindings = values;
-            return {
-              async first<T>() {
-                if (query.includes("SELECT us.id AS sessionId")) return {
-                  sessionId: "session-1", expiresAt: "2027-01-01T00:00:00.000Z", userId: identity.userId,
-                  telegramUserId: identity.telegramUserId, tenantId: identity.tenantId, workspaceId: identity.workspaceId, role: identity.role,
-                } as T;
-                return null;
-              },
-              async all<T>() { return { results: proofRows as unknown as T[] }; },
-              async run() { return { meta: { changes: 1 } }; },
-            };
-          },
-        };
-      },
-    } as unknown as D1Like;
-    const token = (await issueProductionPlatformSession(db, identity, "session-secret")).token;
-    const response = await app.request("/api/v1/payments/proofs", {
-      headers: { Authorization: `Bearer ${token}` },
-    }, {
-      DB: db, D1_SCHEMA_CONTRACT: "production-0026", SESSION_SECRET: "session-secret",
-    } as never);
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ ok: true, data: { proofs: proofRows } });
-    expect(statements.some((query) => query.includes("tenant_id = ? AND workspace_id = ? AND status = 'ready'"))).toBe(true);
-    expect(proofBindings).toEqual([identity.tenantId, identity.workspaceId]);
-  });
 });

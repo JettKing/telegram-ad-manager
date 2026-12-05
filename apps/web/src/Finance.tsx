@@ -1,12 +1,11 @@
-import "./styles.css";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity } from "lucide-react";
-import { ConfirmDialog, useConfirmDialog } from "../../shared/feedback/ConfirmDialog";
-import BulkActionBar from "../../shared/ui/BulkActionBar";
-import { assetScale, formatMoney, parseAtomicAmount } from "../../lib/money";
-import { disburseRefund, downloadPaymentProof, getPendingRefunds, getReconciliation, reviewPayment, reviewRefund } from "../../lib/api";
-import type { AuthData, Order, Payment, ReconciliationRow, Refund } from "../../lib/api";
-import StatusBadge from "../../shared/ui/StatusChip";
+import { ConfirmDialog, useConfirmDialog } from "./ConfirmDialog";
+import BulkActionBar from "./BulkActionBar";
+import { assetScale, formatMoney, parseAtomicAmount } from "./lib/money";
+import { disburseRefund, downloadPaymentProof, getPendingRefunds, getReconciliation, reviewPayment, reviewRefund } from "./lib/api";
+import type { AuthData, Order, Payment, ReconciliationRow, Refund } from "./lib/api";
+import StatusBadge from "./StatusBadge";
 
 const money = (minor: number, currency = "CNY", scale = 2, network?: string | null) => formatMoney(minor, currency, scale, network);
 const paymentMethodText: Record<string, string> = { wechat: "微信", alipay: "支付宝", crypto: "数字货币", bank_transfer: "银行转账（历史记录）", cash: "现金（历史记录）", other: "其他（历史记录）" };
@@ -16,59 +15,8 @@ function LongValue({ value, limit = 18 }: { value: string; limit?: number }) {
   const display = value.length > limit ? `${value.slice(0, limit)}…` : value;
   return <span title={value} aria-label={value} data-full-value={value}>{display}</span>;
 }
-function PaymentTransactionReference({ value }: { value: string }) {
-  const valueId = useId();
-  const [expanded, setExpanded] = useState(false);
-  const [copyFallback, setCopyFallback] = useState(false);
-  const [copyStatus, setCopyStatus] = useState("");
-  const isExpanded = expanded || copyFallback;
 
-  const copyValue = async () => {
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
-      await navigator.clipboard.writeText(value);
-      setCopyFallback(false);
-      setCopyStatus("已复制完整交易号。");
-    } catch {
-      setExpanded(true);
-      setCopyFallback(true);
-      setCopyStatus("无法自动复制。完整交易号已显示，请选中下方文本后复制。");
-    }
-  };
-
-  const toggleExpanded = () => {
-    if (isExpanded) {
-      setExpanded(false);
-      setCopyFallback(false);
-    } else {
-      setExpanded(true);
-    }
-  };
-
-  return <span className="finance-transaction-reference">
-    {!isExpanded && <span>{value.length > 18 ? `${value.slice(0, 18)}…` : value}</span>}
-    <span className="finance-transaction-value" id={valueId} hidden={!isExpanded}>{value}</span>
-    <button type="button" className="secondary-button small" aria-expanded={isExpanded} aria-controls={valueId} onClick={toggleExpanded}>{isExpanded ? "收起完整交易号" : "显示完整交易号"}</button>
-    <button type="button" className="secondary-button small" aria-label="复制完整交易号" onClick={() => void copyValue()}>复制交易号</button>
-    {copyFallback && <input className="finance-transaction-value" type="text" readOnly value={value} aria-label="可选择并复制的完整交易号" onFocus={(event) => event.currentTarget.select()} />}
-    <span role="status" aria-live="polite">{copyStatus}</span>
-  </span>;
-}
-function formatPaymentTime(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "时间未知" : date.toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-}
-function sortPendingPayments(payments: Payment[]) {
-  return [...payments].sort((a, b) => {
-    const aTime = Date.parse(a.created_at);
-    const bTime = Date.parse(b.created_at);
-    if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) return aTime - bTime;
-    if (Number.isFinite(aTime) !== Number.isFinite(bTime)) return Number.isFinite(aTime) ? -1 : 1;
-    return a.id.localeCompare(b.id);
-  });
-}
-
-export default function Finance({ payments, paymentsLoading, paymentsError, orders, auth, onRefresh }: { payments: Payment[]; paymentsLoading: boolean; paymentsError: string | null; orders: Order[]; auth: AuthData; onRefresh: () => Promise<void> }) {
+export default function Finance({ payments, paymentsError, orders, auth, onRefresh }: { payments: Payment[]; paymentsError: string | null; orders: Order[]; auth: AuthData; onRefresh: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [selectedPaymentIds, setSelectedPaymentIds] = useState<string[]>([]);
   const { confirm, dialog } = useConfirmDialog();
@@ -78,13 +26,10 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
   const [refunds, setRefunds] = useState<Refund[]>([]);
   const [reconciliation, setReconciliation] = useState<ReconciliationRow[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [refundReviewNotes, setRefundReviewNotes] = useState<Record<string, string>>({});
-  const [disbursementTransactionRefs, setDisbursementTransactionRefs] = useState<Record<string, string>>({});
   const [actualRefundAmounts, setActualRefundAmounts] = useState<Record<string, string>>({});
   const [disbursementMethods, setDisbursementMethods] = useState<Record<string, string>>({});
   const [proofBusy, setProofBusy] = useState<string | null>(null);
   const [confirmRefund, setConfirmRefund] = useState<{ refund: Refund; method: string; transactionRef: string; actualAmountMinor: number } | null>(null);
-  const pendingPayments = sortPendingPayments(payments);
 
   const togglePayment = (id: string) => setSelectedPaymentIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   const loadFinance = async () => {
@@ -147,7 +92,7 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
     const note = notes[payment.id]?.trim();
     if (status === "rejected" && !note) { setMessage("驳回付款必须填写原因"); return; }
     const summary = [
-      `订单：${payment.order_no || "订单编号缺失"}`,
+      `订单：${payment.order_id}`,
       `付款金额：${money(payment.amount_minor, payment.currency, payment.amount_scale, payment.network)}`,
       `付款方式：${paymentMethodText[payment.method] ?? payment.method}`,
       payment.transaction_ref ? `交易号：${payment.transaction_ref}` : "交易号：未提供",
@@ -166,10 +111,10 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
   };
 
   const reviewRefundAction = async (refund: Refund, status: "approved" | "rejected") => {
-    const note = status === "rejected" ? refundReviewNotes[refund.id]?.trim() : undefined;
+    const note = notes[refund.id]?.trim();
     if (status === "rejected" && !note) { setMessage("驳回退款必须填写原因"); return; }
     const summary = [
-      `订单：${refund.order_no || "订单编号缺失"}`,
+      `订单：${refund.order_id}`,
       `申请退款金额：${money(refund.amount_minor, refund.currency, refund.amount_scale, refund.network)}`,
       `退款原因：${refund.reason}`,
       status === "rejected" ? `驳回原因：${note}` : "批准仅代表退款申请审核通过；实际转账仍须在系统外完成并另行登记出款。",
@@ -178,12 +123,7 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
     setBusy(true);
     setMessage("");
     try {
-      await reviewRefund(refund.id, { status, note });
-      setRefundReviewNotes((current) => {
-        const next = { ...current };
-        delete next[refund.id];
-        return next;
-      });
+      await reviewRefund(refund.id, { status, note: note || undefined });
       setMessage(status === "approved" ? "退款申请已批准；实际退款后还需登记出款" : "退款已驳回");
       await refreshAfterAction();
     } catch (e) {
@@ -194,7 +134,7 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
   const disburseRefundAction = async (refund: Refund) => {
     const method = disbursementMethods[refund.id];
     if (!method) { setMessage("请明确选择实际退款出款方式"); return; }
-    const transactionRef = disbursementTransactionRefs[refund.id]?.trim();
+    const transactionRef = notes[refund.id]?.trim();
     if (!transactionRef) { setMessage("请填写实际出款流水号或链上交易哈希"); return; }
     let actualAmountMinor: number;
     try {
@@ -214,11 +154,6 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
     setMessage("");
     try {
       await disburseRefund(refund.id, { method, transactionRef, actualAmountMinor });
-      setDisbursementTransactionRefs((current) => {
-        const next = { ...current };
-        delete next[refund.id];
-        return next;
-      });
       setMessage("实际退款已登记并记账");
       await refreshAfterAction();
     } catch (e) {
@@ -242,25 +177,24 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
     <section id="finance-pending" className="panel table-panel">
       <PanelTitle title="Finance 待审核付款" kicker={`${payments.length} PENDING`} />
       {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
-      {paymentsError && !paymentsLoading && payments.length > 0 && <div className="error-banner" role="alert">待审核付款刷新失败，当前仍显示上次成功读取的数据：{paymentsError}</div>}
       {payments.length ? <>
-        <BulkActionBar label="全选当前付款" selectedCount={selectedPaymentIds.filter((id) => pendingPayments.some((payment) => payment.id === id)).length} totalCount={pendingPayments.length} onSelectAll={(selected) => setSelectedPaymentIds(selected ? pendingPayments.map((payment) => payment.id) : [])} actions={[{ label: "批量批准", disabled: busy || !selectedPaymentIds.some((id) => pendingPayments.some((payment) => payment.id === id)), onClick: () => void bulkReview("approved") }, { label: "批量驳回", disabled: busy || !selectedPaymentIds.some((id) => pendingPayments.some((payment) => payment.id === id)), onClick: () => void bulkReview("rejected") }]} />
-        <div className="data-table finance-table finance-pending-table">
+        <BulkActionBar label="全选当前付款" selectedCount={selectedPaymentIds.filter((id) => payments.some((payment) => payment.id === id)).length} totalCount={payments.length} onSelectAll={(selected) => setSelectedPaymentIds(selected ? payments.map((payment) => payment.id) : [])} actions={[{ label: "批量批准", disabled: busy || !selectedPaymentIds.some((id) => payments.some((payment) => payment.id === id)), onClick: () => void bulkReview("approved") }, { label: "批量驳回", disabled: busy || !selectedPaymentIds.some((id) => payments.some((payment) => payment.id === id)), onClick: () => void bulkReview("rejected") }]} />
+        <div className="data-table finance-table">
           <div className="table-head"><span>选择</span><span>订单</span><span>金额</span><span>方式 / 交易号</span><span>凭证</span><span>审核</span></div>
-          {pendingPayments.map((payment) => <div className="table-row" key={payment.id}>
+          {payments.map((payment) => <div className="table-row" key={payment.id}>
             <label className="bulk-select" data-label="选择"><input type="checkbox" checked={selectedPaymentIds.includes(payment.id)} onChange={() => togglePayment(payment.id)} aria-label={`选择付款 ${payment.id}`} /></label>
-            <strong data-label="订单"><LongValue value={payment.order_no || "订单编号缺失"} limit={80} /><small className="finance-payment-time">提交于 {formatPaymentTime(payment.created_at)}</small></strong>
+            <strong data-label="订单"><LongValue value={payment.order_id.slice(0, 8)} /></strong>
             <span data-label="金额">{money(payment.amount_minor, payment.currency, payment.amount_scale, payment.network)}</span>
-            <span data-label="方式 / 交易号">{paymentMethodText[payment.method] ?? payment.method}{payment.transaction_ref && <> · <PaymentTransactionReference value={payment.transaction_ref} /></>}</span>
+            <span data-label="方式 / 交易号">{paymentMethodText[payment.method] ?? payment.method}{payment.transaction_ref && <> · <LongValue value={payment.transaction_ref} /></>}</span>
             <span data-label="凭证">{payment.proof_asset_id ? <button className="link-button" onClick={() => void openProof(payment.proof_asset_id!)} disabled={proofBusy !== null}>{proofBusy === payment.proof_asset_id ? "打开中…" : "查看凭证"}</button> : "未提供"}</span>
             <span className="row-actions" data-label="审核">
-              <label className="finance-field"><input className="review-note" type="text" value={notes[payment.id] ?? ""} onChange={(e) => setNotes({ ...notes, [payment.id]: e.target.value })} placeholder="驳回原因" aria-label={`付款 ${payment.id} 驳回原因`} /></label>
+              <label className="finance-field"><span>驳回原因</span><input className="review-note" type="text" value={notes[payment.id] ?? ""} onChange={(e) => setNotes({ ...notes, [payment.id]: e.target.value })} placeholder="驳回原因" aria-label={`付款 ${payment.id} 驳回原因`} /></label>
               <button className="secondary-button small" onClick={() => void review(payment, "approved")} disabled={busy}>批准</button>
               <button className="secondary-button small" onClick={() => void review(payment, "rejected")} disabled={busy}>驳回</button>
             </span>
           </div>)}
         </div>
-      </> : paymentsLoading ? <div className="form-message" role="status">正在加载待审核付款…</div> : paymentsError ? <div className="error-banner" role="alert">待审核付款无法加载：{paymentsError} <button type="button" className="secondary-button small" onClick={() => void onRefresh()}>重试</button></div> : <Empty title="暂无待审核付款" text="客户提交付款后，记录会出现在这里。" />}
+      </> : paymentsError ? <div className="error-banner" role="alert">待审核付款无法加载：{paymentsError}</div> : <Empty title="暂无待审核付款" text="客户提交付款后，记录会出现在这里。" />}
     </section>
 
     <section className="panel table-panel">
@@ -268,20 +202,20 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
       {financeLoading ? <div className="form-message" role="status">正在加载退款与对账数据…</div> : financeLoadError ? <div className="error-banner" role="alert">待审核退款无法加载：{financeLoadError}</div> : refunds.length ? <div className="data-table finance-table">
         <div className="table-head"><span>订单</span><span>金额</span><span>原因</span><span>申请时间</span><span>审核 / 出款</span></div>
         {refunds.map((refund) => <div className="table-row" key={refund.id}>
-          <strong data-label="订单"><LongValue value={refund.order_no || "订单编号缺失"} limit={80} /></strong>
+          <strong data-label="订单"><LongValue value={refund.order_id.slice(0, 8)} /></strong>
           <span data-label="金额">{money(refund.amount_minor, refund.currency, refund.amount_scale, refund.network)}</span>
           <span data-label="原因">{refund.reason}<small className="form-message">{money(refund.amount_minor, refund.currency, refund.amount_scale, refund.network)} · 原收款 {refund.payment_submission_id ? <LongValue value={refund.payment_submission_id.slice(0, 8)} /> : "历史退款未关联"} · {refund.disbursement_legacy_inferred ? "迁移前历史退款 · 待银行流水人工核对" : refund.status === "approved" ? "已批准 · 待实际转账" : "待审核"}</small></span>
           <span data-label="申请时间">{new Date(refund.created_at).toLocaleString("zh-CN")}</span>
           <span className="row-actions" data-label="审核 / 出款">
             {refund.status === "pending_review" ? <>
-              <label className="finance-field"><span>驳回原因</span><input className="review-note" type="text" value={refundReviewNotes[refund.id] ?? ""} onChange={(e) => setRefundReviewNotes((current) => ({ ...current, [refund.id]: e.target.value }))} placeholder="驳回原因" aria-label={`退款 ${refund.id} 驳回原因`} /></label>
+              <label className="finance-field"><span>驳回原因</span><input className="review-note" type="text" value={notes[refund.id] ?? ""} onChange={(e) => setNotes({ ...notes, [refund.id]: e.target.value })} placeholder="驳回原因" aria-label={`退款 ${refund.id} 驳回原因`} /></label>
               <button className="secondary-button small" onClick={() => void reviewRefundAction(refund, "approved")} disabled={busy}>批准申请</button>
               <button className="secondary-button small" onClick={() => void reviewRefundAction(refund, "rejected")} disabled={busy}>驳回申请</button>
             </> : refund.disbursement_legacy_inferred ? <small className="form-message">历史批准记录无法证明真实转账，须先人工核对银行流水；系统已禁止重复登记。</small> : <>
               <label className="finance-field"><span>实际退款出款方式</span><select aria-label="实际退款出款方式" value={disbursementMethods[refund.id] ?? ""} onChange={(e) => setDisbursementMethods({ ...disbursementMethods, [refund.id]: e.target.value })}><option value="">选择出款方式 *</option><option value="wechat">微信</option><option value="alipay">支付宝</option><option value="crypto">数字货币</option></select></label>
               <label className="finance-field"><span>实际退回数量（{refund.currency}{refund.network ? ` · ${refund.network}` : ""}）</span><input className="review-note" type="text" inputMode="decimal" value={actualRefundAmounts[refund.id] ?? ""} onChange={(e) => setActualRefundAmounts({ ...actualRefundAmounts, [refund.id]: e.target.value })} placeholder="实际退回数量 *" aria-label={`退款 ${refund.id} 实际退回数量，${refund.currency}${refund.network ? `，${refund.network}` : ""}`} /></label>
-              <label className="finance-field"><span>实际交易流水号或链上交易哈希</span><input className="review-note" type="text" value={disbursementTransactionRefs[refund.id] ?? ""} onChange={(e) => setDisbursementTransactionRefs((current) => ({ ...current, [refund.id]: e.target.value }))} placeholder="实际交易流水号或链上交易哈希（必填）" aria-label={`退款 ${refund.id} 实际交易流水号或链上交易哈希`} /></label>
-              <button className="primary-button small" onClick={() => void disburseRefundAction(refund)} disabled={busy || !disbursementMethods[refund.id] || !actualRefundAmounts[refund.id]?.trim() || !disbursementTransactionRefs[refund.id]?.trim()}>我已实际退款，登记出款</button>
+              <label className="finance-field"><span>实际交易流水号或链上交易哈希</span><input className="review-note" type="text" value={notes[refund.id] ?? ""} onChange={(e) => setNotes({ ...notes, [refund.id]: e.target.value })} placeholder="实际交易流水号或链上交易哈希（必填）" aria-label={`退款 ${refund.id} 实际交易流水号或链上交易哈希`} /></label>
+              <button className="primary-button small" onClick={() => void disburseRefundAction(refund)} disabled={busy || !disbursementMethods[refund.id] || !actualRefundAmounts[refund.id]?.trim() || !notes[refund.id]?.trim()}>我已实际退款，登记出款</button>
             </>}
           </span>
         </div>)}
@@ -303,7 +237,7 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
       </div> : <Empty title="暂无待对账订单" text="当前没有需要核对的订单。订单产生付款或退款记录后会显示在这里。" />}
     </section>
 
-    <ConfirmDialog open={Boolean(confirmRefund)} title="确认登记实际退款" description={confirmRefund ? `订单：${confirmRefund.refund.order_no || "订单编号缺失"}；申请批准金额：${money(confirmRefund.refund.amount_minor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；实际出款金额：${money(confirmRefund.actualAmountMinor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；金额差（实际出款 − 批准金额）：${money(confirmRefund.actualAmountMinor - confirmRefund.refund.amount_minor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；出款方式：${paymentMethodText[confirmRefund.method] ?? confirmRefund.method}；交易号：${confirmRefund.transactionRef}。必须先完成系统外退款，否则请取消。` : ""} confirmLabel="已完成退款并登记" onCancel={() => setConfirmRefund(null)} onConfirm={() => void confirmDisbursement()} />
+    <ConfirmDialog open={Boolean(confirmRefund)} title="确认登记实际退款" description={confirmRefund ? `订单：${confirmRefund.refund.order_id}；申请批准金额：${money(confirmRefund.refund.amount_minor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；实际出款金额：${money(confirmRefund.actualAmountMinor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；金额差（实际出款 − 批准金额）：${money(confirmRefund.actualAmountMinor - confirmRefund.refund.amount_minor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；出款方式：${paymentMethodText[confirmRefund.method] ?? confirmRefund.method}；交易号：${confirmRefund.transactionRef}。必须先完成系统外退款，否则请取消。` : ""} confirmLabel="已完成退款并登记" onCancel={() => setConfirmRefund(null)} onConfirm={() => void confirmDisbursement()} />
     {dialog}
   </>;
 }

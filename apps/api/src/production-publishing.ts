@@ -109,19 +109,6 @@ function text(value: unknown, field: string, max = 80): string {
   return value.trim();
 }
 
-const DEFAULT_PRODUCTION_SCHEDULE_TIMEZONE = "Asia/Shanghai";
-
-function parseProductionScheduleTimezone(value: unknown): string {
-  if (value === undefined) return DEFAULT_PRODUCTION_SCHEDULE_TIMEZONE;
-  const timezone = text(value, "timezone");
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
-  } catch {
-    throw new BusinessValidationError("INVALID_TIMEZONE", "生产排期 timezone 必须是有效的 IANA 时区");
-  }
-  return timezone;
-}
-
 export function parseProductionScheduleInput(value: unknown, now = new Date()): ProductionScheduleInput {
   const input = object(value);
   const scheduleType = input?.scheduleType;
@@ -133,7 +120,7 @@ export function parseProductionScheduleInput(value: unknown, now = new Date()): 
   const endTime = Date.parse(endAt);
   if (!Number.isFinite(startTime) || startTime < now.getTime() - 60_000) throw new BusinessValidationError("INVALID_START_AT", "生产排期 startAt 必须是有效且未过期的时间");
   if (!Number.isFinite(endTime) || endTime <= startTime) throw new BusinessValidationError("INVALID_END_AT", "生产排期 endAt 必须晚于 startAt");
-  const timezone = parseProductionScheduleTimezone(input?.timezone);
+  const timezone = typeof input?.timezone === "string" && input.timezone.trim() ? input.timezone.trim() : "Asia/Shanghai";
   const idempotencyKey = input?.idempotencyKey === undefined ? undefined : text(input.idempotencyKey, "idempotency_key", 120);
   const intervalMinutes = input?.intervalMinutes === undefined ? 0 : Number(input.intervalMinutes);
   if (!Number.isInteger(intervalMinutes) || intervalMinutes < 0) throw new BusinessValidationError("INVALID_INTERVAL_MINUTES", "intervalMinutes 必须是非负整数");
@@ -155,11 +142,11 @@ export class ProductionPublishRepository {
   constructor(private readonly db: D1Like) {}
 
   async listSchedules(tenantId: string, workspaceId: string): Promise<Array<Record<string, unknown>>> {
-    return all<Record<string, unknown>>(this.db, `SELECT s.id, s.order_id AS orderId, o.order_no AS orderNo, s.channel_id AS channelId, s.schedule_type AS scheduleType, s.start_at AS startAt, s.end_at AS endAt, s.timezone, s.repeat_until AS repeatUntil, s.interval_minutes AS intervalMinutes, s.occurrence_limit AS occurrenceLimit, s.status, s.created_at AS createdAt, s.updated_at AS updatedAt FROM ad_schedules s JOIN ad_orders o ON o.id = s.order_id AND o.tenant_id = s.tenant_id AND o.workspace_id = s.workspace_id WHERE s.tenant_id = ? AND s.workspace_id = ? ORDER BY s.start_at DESC LIMIT 200`, tenantId, workspaceId);
+    return all<Record<string, unknown>>(this.db, `SELECT id, order_id, channel_id, schedule_type AS scheduleType, start_at AS startAt, end_at AS endAt, timezone, repeat_until AS repeatUntil, interval_minutes AS intervalMinutes, occurrence_limit AS occurrenceLimit, status, created_at AS createdAt, updated_at AS updatedAt FROM ad_schedules WHERE tenant_id = ? AND workspace_id = ? ORDER BY start_at DESC LIMIT 200`, tenantId, workspaceId);
   }
 
   async listTasks(tenantId: string, workspaceId: string): Promise<Array<Record<string, unknown>>> {
-    return all<Record<string, unknown>>(this.db, `SELECT t.id, t.order_id AS orderId, o.order_no AS orderNo, t.schedule_id AS scheduleId, t.channel_id AS channelId, t.status, t.attempts, t.max_attempts AS maxAttempts, t.available_at AS availableAt, t.locked_at AS lockedAt, t.completed_at AS completedAt, t.telegram_message_ids_json AS telegramMessageIdsJson, t.last_error_code AS lastErrorCode, t.last_error_message AS lastErrorMessage, t.created_at AS createdAt, t.updated_at AS updatedAt FROM publish_tasks t JOIN ad_orders o ON o.id = t.order_id AND o.tenant_id = t.tenant_id AND o.workspace_id = t.workspace_id WHERE t.tenant_id = ? AND t.workspace_id = ? ORDER BY t.created_at DESC LIMIT 200`, tenantId, workspaceId);
+    return all<Record<string, unknown>>(this.db, `SELECT id, order_id, schedule_id, channel_id, status, attempts, max_attempts AS maxAttempts, available_at AS availableAt, locked_at AS lockedAt, completed_at AS completedAt, telegram_message_ids_json AS telegramMessageIdsJson, last_error_code AS lastErrorCode, last_error_message AS lastErrorMessage, created_at AS createdAt, updated_at AS updatedAt FROM publish_tasks WHERE tenant_id = ? AND workspace_id = ? ORDER BY created_at DESC LIMIT 200`, tenantId, workspaceId);
   }
 
   private async getOrder(scope: { tenantId: string; workspaceId: string }, orderId: string): Promise<{ id: string; status: string; channel_id: string }> {
@@ -342,7 +329,7 @@ export class ProductionPublishRepository {
     await this.db.prepare("INSERT INTO publish_task_logs (id, tenant_id, task_id, attempt, status, message, duration_ms, created_at) SELECT ?, tenant_id, id, attempts, ?, ?, NULL, ? FROM publish_tasks WHERE id = ?").bind(crypto.randomUUID(), result, JSON.stringify({ expiration: true, error: errorMessage ?? null }), now, expiration.task_id).run();
   }
 
-  async listExpirationFailures(scope: { tenantId: string; workspaceId: string }): Promise<Array<Record<string, unknown>>> { return all<Record<string, unknown>>(this.db, "SELECT f.id, f.order_id AS orderId, o.order_no AS orderNo, f.task_id AS taskId, f.channel_id AS channelId, f.telegram_chat_id AS telegramChatId, f.status, f.attempts, f.next_attempt_at AS nextAttemptAt, f.last_error AS lastError, f.first_failed_at AS firstFailedAt, f.last_attempt_at AS lastAttemptAt, f.resolved_at AS resolvedAt, f.resolution_note AS resolutionNote FROM publish_expiration_failures f JOIN ad_orders o ON o.id = f.order_id AND o.tenant_id = f.tenant_id AND o.workspace_id = f.workspace_id WHERE f.tenant_id = ? AND f.workspace_id = ? ORDER BY CASE f.status WHEN 'pending' THEN 0 WHEN 'retrying' THEN 1 ELSE 2 END, f.first_failed_at DESC LIMIT 200", scope.tenantId, scope.workspaceId); }
+  async listExpirationFailures(scope: { tenantId: string; workspaceId: string }): Promise<Array<Record<string, unknown>>> { return all<Record<string, unknown>>(this.db, "SELECT id, order_id AS orderId, task_id AS taskId, channel_id AS channelId, telegram_chat_id AS telegramChatId, status, attempts, next_attempt_at AS nextAttemptAt, last_error AS lastError, first_failed_at AS firstFailedAt, last_attempt_at AS lastAttemptAt, resolved_at AS resolvedAt, resolution_note AS resolutionNote FROM publish_expiration_failures WHERE tenant_id = ? AND workspace_id = ? ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'retrying' THEN 1 ELSE 2 END, first_failed_at DESC LIMIT 200", scope.tenantId, scope.workspaceId); }
 
   async retryExpirationFailure(scope: { tenantId: string; workspaceId: string }, failureId: string, now: string): Promise<void> { const row = await this.db.prepare("SELECT id FROM publish_expiration_failures WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status IN ('pending', 'retrying') LIMIT 1").bind(failureId, scope.tenantId, scope.workspaceId).first<{ id: string }>(); if (!row) throw new BusinessValidationError("EXPIRATION_FAILURE_NOT_FOUND", "到期删除失败记录不存在或不可重试"); await this.db.prepare("UPDATE publish_expiration_failures SET next_attempt_at = ?, updated_at = ? WHERE id = ?").bind(now, now, failureId).run(); }
 
