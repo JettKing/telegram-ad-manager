@@ -52,9 +52,9 @@ const navGroups: NavGroup[] = [
   {
     label: "广告运营",
     items: [
-      { id: "orders", label: "订单", icon: Megaphone, badge: "12" },
+      { id: "orders", label: "订单", icon: Megaphone },
       { id: "schedules", label: "发布排期", icon: CalendarDays },
-      { id: "publishing", label: "发布队列", icon: Send, badge: "3" },
+      { id: "publishing", label: "发布队列", icon: Send },
     ],
   },
   {
@@ -247,7 +247,7 @@ function App() {
           <div className="topbar-actions">
             <div className={`api-status-chip ${apiStatus}`} title={`${apiConfig.baseUrl} · ${apiMessage}`}><i />{apiStatus === "checking" ? "API 检查中" : apiStatus === "connected" ? "真实数据" : apiStatus === "auth-required" ? "待 Telegram 登录" : "API 异常"}</div>
             <button className="command-search" onClick={() => showNotice("搜索已聚焦，试试输入订单号") }><Search size={15} /><span>搜索订单、客户或频道…</span><kbd><Command size={11} /> K</kbd></button>
-            <button className="top-icon icon-button" aria-label="通知" onClick={() => showNotice("你有 3 条新的运营提醒")}><Bell size={18} /><i /></button>
+            <button className="top-icon icon-button" aria-label="通知" onClick={() => showNotice("暂无真实运营提醒数据")}><Bell size={18} /></button>
             <div className="top-avatar">YL</div>
           </div>
         </header>
