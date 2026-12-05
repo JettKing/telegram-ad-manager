@@ -37,8 +37,8 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { ApiError, apiConfig, authenticate, getChannels, getCustomers, getHealth, getOrders } from "./lib/api";
-import type { AuthData, Channel, Customer, HealthPayload, Order } from "./lib/api";
+import { ApiError, apiConfig, authenticate, getChannels, getCustomers, getHealth, getMedia, getOperationsSummary, getPackages, getPendingPayments, getPendingRefunds, getPublishTasks, getReconciliation, getSchedules, getSubscriptionOverview, getTelegramAlertConfiguration, getWorkspaceMembers, getOrders } from "./lib/api";
+import type { AuthData, Channel, Customer, HealthPayload, MediaAsset, OperationsSummary, Order, Package, Payment, PublishTask, ReconciliationRow, Refund, Schedule, SubscriptionOverview, TelegramAlertConfiguration, WorkspaceMember } from "./lib/api";
 import { initializeTelegramWebApp, triggerTelegramTap } from "./lib/telegram";
 import PlatformAdmin from "./features/platform-admin/PlatformAdmin";
 
@@ -115,6 +115,17 @@ function App() {
   const [liveOrders, setLiveOrders] = useState<Order[]>([]);
   const [liveChannels, setLiveChannels] = useState<Channel[]>([]);
   const [liveCustomers, setLiveCustomers] = useState<Customer[]>([]);
+  const [liveSchedules, setLiveSchedules] = useState<Schedule[]>([]);
+  const [livePublishTasks, setLivePublishTasks] = useState<PublishTask[]>([]);
+  const [liveMedia, setLiveMedia] = useState<MediaAsset[]>([]);
+  const [livePayments, setLivePayments] = useState<Payment[]>([]);
+  const [liveRefunds, setLiveRefunds] = useState<Refund[]>([]);
+  const [liveReconciliation, setLiveReconciliation] = useState<ReconciliationRow[]>([]);
+  const [liveSubscription, setLiveSubscription] = useState<SubscriptionOverview | null>(null);
+  const [liveOperations, setLiveOperations] = useState<OperationsSummary | null>(null);
+  const [livePackages, setLivePackages] = useState<Package[]>([]);
+  const [liveMembers, setLiveMembers] = useState<WorkspaceMember[]>([]);
+  const [liveAlerts, setLiveAlerts] = useState<TelegramAlertConfiguration | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -130,11 +141,23 @@ function App() {
           const session = await authenticate();
           if (controller.signal.aborted) return;
           setAuth(session);
-          const [orderResponse, channelResponse, customerResponse] = await Promise.all([getOrders(), getChannels(), getCustomers()]);
+          const results = await Promise.allSettled([getOrders(), getChannels(), getCustomers(), getSchedules(), getPublishTasks(), getMedia(), getPendingPayments(), getPendingRefunds(), getReconciliation(), getSubscriptionOverview(), getOperationsSummary(), getPackages(), getWorkspaceMembers(), getTelegramAlertConfiguration()]);
           if (controller.signal.aborted) return;
-          setLiveOrders(orderResponse.orders);
-          setLiveChannels(channelResponse.channels);
-          setLiveCustomers(customerResponse.customers);
+          const value = <T,>(index: number): T | null => results[index].status === "fulfilled" ? results[index].value as T : null;
+          setLiveOrders(value<{ orders: Order[] }>(0)?.orders ?? []);
+          setLiveChannels(value<{ channels: Channel[] }>(1)?.channels ?? []);
+          setLiveCustomers(value<{ customers: Customer[] }>(2)?.customers ?? []);
+          setLiveSchedules(value<{ schedules: Schedule[] }>(3)?.schedules ?? []);
+          setLivePublishTasks(value<{ tasks: PublishTask[] }>(4)?.tasks ?? []);
+          setLiveMedia(value<{ assets: MediaAsset[] }>(5)?.assets ?? []);
+          setLivePayments(value<{ payments: Payment[] }>(6)?.payments ?? []);
+          setLiveRefunds(value<{ refunds: Refund[] }>(7)?.refunds ?? []);
+          setLiveReconciliation(value<{ orders: ReconciliationRow[] }>(8)?.orders ?? []);
+          setLiveSubscription(value<SubscriptionOverview>(9));
+          setLiveOperations(value<OperationsSummary>(10));
+          setLivePackages(value<{ packages: Package[] }>(11)?.packages ?? []);
+          setLiveMembers(value<{ members: WorkspaceMember[] }>(12)?.members ?? []);
+          setLiveAlerts(value<TelegramAlertConfiguration>(13));
           setApiStatus("connected");
           setApiMessage(`已连接 · ${session.workspace.name}`);
         } catch (error) {
@@ -258,7 +281,7 @@ function App() {
             <div className="page-actions"><button className="ghost-button" onClick={() => showNotice("筛选条件已打开")}><Filter size={15} />筛选</button><button className="primary-button" onClick={() => setModalOpen(true)}><Plus size={16} />新建订单</button></div>
           </section>
 
-          {page === "overview" ? <Overview range={range} setRange={setRange} navigate={navigate} showNotice={showNotice} apiStatus={apiStatus} apiMessage={apiMessage} health={health} liveOrders={liveOrders} liveChannels={liveChannels} liveCustomers={liveCustomers} /> : <ModuleView page={page} setModalOpen={setModalOpen} showNotice={showNotice} liveOrders={liveOrders} liveChannels={liveChannels} liveCustomers={liveCustomers} />}
+          {page === "overview" ? <Overview range={range} setRange={setRange} navigate={navigate} showNotice={showNotice} apiStatus={apiStatus} apiMessage={apiMessage} health={health} liveOrders={liveOrders} liveChannels={liveChannels} liveCustomers={liveCustomers} liveSchedules={liveSchedules} livePublishTasks={livePublishTasks} liveOperations={liveOperations} /> : <ModuleView page={page} setModalOpen={setModalOpen} showNotice={showNotice} liveOrders={liveOrders} liveChannels={liveChannels} liveCustomers={liveCustomers} liveSchedules={liveSchedules} livePublishTasks={livePublishTasks} liveMedia={liveMedia} livePayments={livePayments} liveRefunds={liveRefunds} liveReconciliation={liveReconciliation} liveSubscription={liveSubscription} livePackages={livePackages} liveMembers={liveMembers} liveAlerts={liveAlerts} />}
         </div>
       </main>
 
@@ -270,7 +293,7 @@ function App() {
   );
 }
 
-function Overview({ range, setRange, navigate, showNotice, apiStatus, apiMessage, health, liveOrders, liveChannels, liveCustomers }: { range: string; setRange: (value: string) => void; navigate: (page: PageId) => void; showNotice: (message: string) => void; apiStatus: ApiStatus; apiMessage: string; health: HealthPayload | null; liveOrders: Order[]; liveChannels: Channel[]; liveCustomers: Customer[] }) {
+function Overview({ range, setRange, navigate, showNotice, apiStatus, apiMessage, health, liveOrders, liveChannels, liveCustomers, liveSchedules, livePublishTasks, liveOperations }: { range: string; setRange: (value: string) => void; navigate: (page: PageId) => void; showNotice: (message: string) => void; apiStatus: ApiStatus; apiMessage: string; health: HealthPayload | null; liveOrders: Order[]; liveChannels: Channel[]; liveCustomers: Customer[]; liveSchedules: Schedule[]; livePublishTasks: PublishTask[]; liveOperations: OperationsSummary | null }) {
   const dashboardOrders = liveOrders.map(liveOrderToDashboard);
   const revenue = liveOrders.reduce((total, order) => total + Number(order.receivable_minor || 0) / 10 ** (order.currency_scale || 2), 0);
   const revenueLabel = liveOrders.length ? `¥ ${revenue.toLocaleString("zh-CN", { maximumFractionDigits: 0 })}` : "—";
@@ -281,7 +304,7 @@ function Overview({ range, setRange, navigate, showNotice, apiStatus, apiMessage
     <section className="kpi-grid">
       <KpiCard label="总收入" value={revenueLabel} change={liveOrders.length ? "实时" : "—"} detail={liveOrders.length ? "来自真实订单" : "暂无真实订单数据"} icon={CircleDollarSign} tone="violet" trend="up" />
       <KpiCard label="活跃订单" value={liveOrders.length ? String(activeOrders) : "—"} change={liveOrders.length ? "实时" : "—"} detail={liveOrders.length ? "工作区订单" : "暂无真实订单数据"} icon={Megaphone} tone="blue" trend="up" />
-      <KpiCard label="待发布任务" value="—" change="—" detail="暂无真实发布任务数据" icon={Send} tone="amber" trend="down" />
+      <KpiCard label="待发布任务" value={livePublishTasks.length ? String(livePublishTasks.filter((task) => !["completed", "cancelled", "published"].includes(task.status)).length) : "—"} change={livePublishTasks.length ? "实时" : "—"} detail={livePublishTasks.length ? "来自真实发布队列" : "暂无真实发布任务数据"} icon={Send} tone="amber" trend="down" />
       <KpiCard label="客户总数" value={liveCustomers.length ? String(liveCustomers.length) : "—"} change={liveCustomers.length ? "实时" : "—"} detail={liveCustomers.length ? "工作区客户" : "暂无真实客户数据"} icon={Users} tone="green" trend="up" />
     </section>
 
@@ -308,14 +331,14 @@ function Overview({ range, setRange, navigate, showNotice, apiStatus, apiMessage
 
       <article className="glass-card queue-card">
         <div className="card-heading"><div><span className="card-kicker">UP NEXT</span><h2>发布队列</h2></div><button className="circle-link" onClick={() => navigate("publishing")} aria-label="查看发布队列"><ArrowUpRight size={15} /></button></div>
-        <div className="queue-date"><CalendarDays size={15} /><strong>暂无真实排期</strong><span>—</span></div>
-        <div className="queue-list"><EmptyData text="发布任务接口数据将在登录后显示。" /></div>
+        <div className="queue-date"><CalendarDays size={15} /><strong>{liveSchedules.length ? "真实排期" : "暂无真实排期"}</strong><span>{liveSchedules.length ? `${liveSchedules.length} 个任务` : "—"}</span></div>
+        <div className="queue-list">{livePublishTasks.length ? livePublishTasks.slice(0, 3).map((task) => <QueueItem key={task.id} time={new Date(task.availableAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} title={task.orderNo ?? `订单 ${task.orderId.slice(0, 8)}`} channel={task.channelId} tone={task.status === "failed" ? "amber" : "blue"} state={task.status} />) : <EmptyData text="暂无真实发布任务数据。" />}</div>
         <button className="queue-add" onClick={() => navigate("schedules")}><Plus size={14} />查看排期</button>
       </article>
     </section>
 
     <section className="bottom-grid">
-      <article className="glass-card checklist-card"><div className="card-heading"><div><span className="card-kicker">DAILY CHECKLIST</span><h2>今日待办</h2></div><span className="completion">—</span></div><div className="checklist"><EmptyData text="暂无真实待办数据。" /></div></article>
+      <article className="glass-card checklist-card"><div className="card-heading"><div><span className="card-kicker">OPERATIONS HEALTH</span><h2>运营待办</h2></div><span className="completion">{liveOperations ? `${liveOperations.openAlerts} 个提醒` : "—"}</span></div><div className="checklist">{liveOperations ? <><CheckItem done={liveOperations.staleProcessing === 0} text={`处理中任务 ${liveOperations.staleProcessing} 个`} tone="blue" /><CheckItem done={liveOperations.openAlerts === 0} text={`开放提醒 ${liveOperations.openAlerts} 个`} tone="amber" /><CheckItem done={Boolean(liveOperations.latestCron?.status === "ok" || liveOperations.latestCron?.status === "success")} text={`最近任务：${liveOperations.latestCron?.status ?? "暂无"}`} /></> : <EmptyData text="暂无运营汇总数据。" />}</div></article>
       <article className="glass-card insight-card"><div className="insight-orb"><Zap size={18} /></div><div><span className="card-kicker">SMART INSIGHT</span><h2>暂无运营洞察</h2><p>登录并加载真实工作区数据后，这里才会显示基于实际业务数据的建议。</p></div></article>
     </section>
   </>;
@@ -335,21 +358,27 @@ function CheckItem({ done, text, tone = "green" }: { done?: boolean; text: strin
 
 function EmptyData({ text }: { text: string }) { return <div className="empty-data">{text}</div>; }
 
-function ModuleView({ page, setModalOpen, showNotice, liveOrders, liveChannels, liveCustomers }: { page: PageId; setModalOpen: (open: boolean) => void; showNotice: (message: string) => void; liveOrders: Order[]; liveChannels: Channel[]; liveCustomers: Customer[] }) {
+function ModuleView({ page, setModalOpen, showNotice, liveOrders, liveChannels, liveCustomers, liveSchedules, livePublishTasks, liveMedia, livePayments, liveRefunds, liveReconciliation, liveSubscription, livePackages, liveMembers, liveAlerts }: { page: PageId; setModalOpen: (open: boolean) => void; showNotice: (message: string) => void; liveOrders: Order[]; liveChannels: Channel[]; liveCustomers: Customer[]; liveSchedules: Schedule[]; livePublishTasks: PublishTask[]; liveMedia: MediaAsset[]; livePayments: Payment[]; liveRefunds: Refund[]; liveReconciliation: ReconciliationRow[]; liveSubscription: SubscriptionOverview | null; livePackages: Package[]; liveMembers: WorkspaceMember[]; liveAlerts: TelegramAlertConfiguration | null }) {
   if (page === "overview") return null;
   const orderRows = liveOrders.map(liveOrderToDashboard).map((order) => ({ title: order.title, sub: `${order.code} · ${order.client}`, value: order.amount, status: order.status, tone: order.tone }));
   const channelRows = liveChannels.map((channel) => ({ title: channel.title, sub: channel.username ? `@${channel.username.replace(/^@/, "")}` : channel.telegram_chat_id, value: channel.can_post ? "可发布" : "需检查", status: channel.status, tone: channel.can_post ? "green" : "amber" }));
   const customerRows = liveCustomers.map((customer) => ({ title: customer.name, sub: customer.updated_at ? `最近更新 ${new Date(customer.updated_at).toLocaleDateString("zh-CN")}` : "", value: "—", status: customer.status, tone: customer.status === "active" ? "green" : "blue" }));
+  const scheduleRows = liveSchedules.map((schedule) => ({ title: schedule.orderNo ?? `订单 ${schedule.orderId.slice(0, 8)}`, sub: `${schedule.scheduleType} · ${new Date(schedule.startAt).toLocaleString("zh-CN")}`, value: schedule.timezone, status: schedule.status, tone: "blue" }));
+  const publishingRows = livePublishTasks.map((task) => ({ title: task.orderNo ?? `订单 ${task.orderId.slice(0, 8)}`, sub: `${task.channelId} · ${new Date(task.availableAt).toLocaleString("zh-CN")}`, value: `${task.attempts}/${task.maxAttempts}`, status: task.status, tone: task.status === "failed" ? "amber" : "green" }));
+  const mediaRows = liveMedia.map((asset) => ({ title: asset.file_name ?? asset.id, sub: `${asset.media_type} · ${asset.file_size ? `${Math.round(asset.file_size / 1024)} KB` : "大小未知"}`, value: asset.review_status ?? "未审核", status: asset.review_status ?? "待审核", tone: asset.review_status === "approved" ? "green" : "amber" }));
+  const financeRows = [...livePayments.map((payment) => ({ title: payment.order_no ?? `订单 ${payment.order_id.slice(0, 8)}`, sub: `收款 · ${payment.method}`, value: `${payment.currency ?? ""} ${(payment.amount_minor / 10 ** (payment.amount_scale ?? 2)).toLocaleString("zh-CN")}`, status: payment.status, tone: payment.status === "approved" ? "green" : "amber" })), ...liveRefunds.map((refund) => ({ title: refund.order_no ?? `订单 ${refund.order_id.slice(0, 8)}`, sub: `退款 · ${refund.reason}`, value: `-${refund.currency ?? ""} ${(refund.amount_minor / 10 ** (refund.amount_scale ?? 2)).toLocaleString("zh-CN")}`, status: refund.status, tone: "blue" })), ...liveReconciliation.map((row) => ({ title: row.orderNo, sub: `核账 · ${row.paymentStatus}`, value: `${row.currency} ${(row.dueMinor / 10 ** row.amountScale).toLocaleString("zh-CN")}`, status: row.status, tone: "violet" }))];
+  const subscriptionRows = liveSubscription ? [{ title: liveSubscription.subscription.name, sub: `${liveSubscription.subscription.status} · ${liveSubscription.periodKey}`, value: `${liveSubscription.entitlements.length} 项权益`, status: liveSubscription.subscription.status, tone: "green" }, ...liveSubscription.entitlements.map((item) => ({ title: item.entitlement_key, sub: `已使用 ${item.usedValue}`, value: item.limit_value === null ? "不限" : String(item.limit_value), status: item.enabled ? "启用" : "停用", tone: item.enabled ? "blue" : "amber" }))] : livePackages.map((item) => ({ title: item.name, sub: item.description ?? item.ad_type, value: `${item.currency} ${(item.price_minor / 10 ** item.currency_scale).toLocaleString("zh-CN")}`, status: item.is_enabled ? "启用" : "停用", tone: item.is_enabled ? "green" : "amber" }));
+  const settingsRows = [...liveMembers.map((member) => ({ title: member.displayName, sub: `${member.role} · ${member.username ? `@${member.username}` : member.telegramUserId}`, value: member.status, status: member.status, tone: member.status === "active" ? "green" : "amber" })), ...(liveAlerts ? [{ title: "Telegram 通知", sub: liveAlerts.destinations.map((item) => item.maskedDestination).join("、") || "暂无通知目标", value: liveAlerts.configured ? "已配置" : "未配置", status: liveAlerts.configured ? "正常" : "待配置", tone: liveAlerts.configured ? "green" : "amber" }] : [])];
   const moduleMeta: Record<Exclude<PageId, "overview">, { icon: LucideIcon; label: string; rows: typeof orderRows }> = {
     orders: { icon: Megaphone, label: "真实订单", rows: orderRows },
-    schedules: { icon: CalendarDays, label: "真实排期", rows: [] },
-    publishing: { icon: Send, label: "真实发布任务", rows: [] },
+    schedules: { icon: CalendarDays, label: "真实排期", rows: scheduleRows },
+    publishing: { icon: Send, label: "真实发布任务", rows: publishingRows },
     channels: { icon: Radio, label: "真实频道", rows: channelRows },
-    media: { icon: FileImage, label: "真实素材", rows: [] },
+    media: { icon: FileImage, label: "真实素材", rows: mediaRows },
     customers: { icon: Users, label: "真实客户", rows: customerRows },
-    finance: { icon: WalletCards, label: "真实财务数据", rows: [] },
-    subscription: { icon: CreditCard, label: "真实订阅数据", rows: [] },
-    settings: { icon: Settings2, label: "真实设置数据", rows: [] },
+    finance: { icon: WalletCards, label: "真实财务数据", rows: financeRows },
+    subscription: { icon: CreditCard, label: "真实订阅数据", rows: subscriptionRows },
+    settings: { icon: Settings2, label: "真实设置数据", rows: settingsRows },
   };
   const copy = moduleMeta[page];
   const Icon = copy.icon;
