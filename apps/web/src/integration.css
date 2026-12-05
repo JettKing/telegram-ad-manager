@@ -9,3 +9,7 @@
 .integration-banner.error { border-color: rgba(224,116,132,.2); background: rgba(255,245,247,.55); }.integration-banner.error .integration-pulse { background: #e37b8d; box-shadow: 0 0 0 4px rgba(224,116,132,.13); }
 .api-status-chip { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid rgba(124,133,181,.13); border-radius: 8px; background: rgba(255,255,255,.48); color: #969db2; font: 600 8px 'DM Mono', monospace; white-space: nowrap; }.api-status-chip i { width: 5px; height: 5px; border-radius: 50%; background: #aab1c1; }.api-status-chip.connected { border-color: rgba(59,185,138,.2); color: #35a77e; }.api-status-chip.connected i { background: #3bb98a; }.api-status-chip.auth-required { border-color: rgba(241,170,91,.2); color: #d8964c; }.api-status-chip.auth-required i { background: #e6a153; }.api-status-chip.error { border-color: rgba(224,116,132,.2); color: #d97889; }.api-status-chip.error i { background: #e37b8d; }
 @media (max-width: 720px) { .integration-banner { align-items: flex-start; }.integration-banner button { display: none; }.api-status-chip { display: none; } }
+
+.empty-data, .chart-empty-state { display: flex; min-height: 82px; align-items: center; justify-content: center; padding: 18px; border: 1px dashed rgba(119, 102, 242, .18); border-radius: 12px; background: rgba(248, 247, 255, .52); color: #9aa1b5; font-size: 10px; line-height: 1.6; text-align: center; }
+.chart-empty-state { min-height: 230px; margin-top: 18px; }
+.queue-list .empty-data, .checklist .empty-data { min-height: 100px; width: 100%; }
