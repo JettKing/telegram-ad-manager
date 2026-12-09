@@ -320,6 +320,16 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .finance-table .row-actions { display: flex; gap: 6px; }
 .finance-table .row-actions .secondary-button { white-space: nowrap; }
 .finance-payment-time { display: block; margin-top: 4px; color: var(--text-muted); font-size: var(--text-caption); font-weight: 500; white-space: nowrap; }
+.reconciliation-table { display: grid; gap: 10px; margin-top: 15px; }
+.reconciliation-row { padding: 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
+.reconciliation-order { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
+.reconciliation-label, .reconciliation-field > span { color: var(--text-muted); font-size: var(--text-caption); font-weight: 700; }
+.reconciliation-order strong { min-width: 0; overflow: hidden; color: var(--ink); font-size: 12px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.reconciliation-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
+.reconciliation-field { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 14px; min-height: 46px; padding: 10px 0; }
+.reconciliation-field strong { min-width: 0; color: var(--ink-soft); font-size: 11px; font-weight: 650; text-align: right; overflow-wrap: anywhere; }
+.reconciliation-status { grid-column: 1 / -1; padding-bottom: 0; }
+.reconciliation-status .status-badge { flex: 0 0 auto; }
 .center-state { display: flex; min-height: 100vh; min-height: 100dvh; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: var(--canvas); color: #6c7b90; font-size: 12px; }
 .center-state .brand-mark { margin-bottom: 7px; }
 .center-state h1 { font-size: 25px; }

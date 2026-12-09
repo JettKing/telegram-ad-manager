@@ -289,16 +289,20 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
 
     <section className="panel table-panel">
       <PanelTitle title="财务对账" kicker={`${reconciliation.length} ORDERS`} />
-      {financeLoading ? <div className="form-message" role="status">正在加载对账数据…</div> : financeLoadError ? <div className="error-banner" role="alert">财务对账无法加载：{financeLoadError}</div> : reconciliation.length ? <div className="data-table finance-table">
-        <div className="table-head"><span>订单</span><span>应收</span><span>已收</span><span>实际已退</span><span>历史待核对</span><span>状态</span></div>
-        {reconciliation.map((row) => <div className="table-row" key={row.orderId}>
-          <strong data-label="订单">{row.orderNo}</strong>
-          <span data-label="应收">{money(row.dueMinor, row.currency, row.amountScale, row.network)}</span>
-          <span data-label="已收">{money(row.approvedPaymentMinor, row.currency, row.amountScale, row.network)}</span>
-          <span data-label="实际已退">{money(row.disbursedRefundMinor, row.currency, row.amountScale, row.network)}</span>
-          <span data-label="历史待核对">{money(row.legacyRefundMinor, row.currency, row.amountScale, row.network)}</span>
-          <span data-label="状态"><StatusBadge status={row.paymentStatus} tone={row.approvedPaymentMinor - row.disbursedRefundMinor === row.dueMinor ? "success" : undefined} /></span>
-        </div>)}
+      {financeLoading ? <div className="form-message" role="status">正在加载对账数据…</div> : financeLoadError ? <div className="error-banner" role="alert">财务对账无法加载：{financeLoadError}</div> : reconciliation.length ? <div className="reconciliation-table">
+        {reconciliation.map((row) => <article className="reconciliation-row" key={row.orderId}>
+          <div className="reconciliation-order">
+            <span className="reconciliation-label">订单</span>
+            <strong>{row.orderNo}</strong>
+          </div>
+          <div className="reconciliation-metrics">
+            <div className="reconciliation-field"><span>应收</span><strong>{money(row.dueMinor, row.currency, row.amountScale, row.network)}</strong></div>
+            <div className="reconciliation-field"><span>已收</span><strong>{money(row.approvedPaymentMinor, row.currency, row.amountScale, row.network)}</strong></div>
+            <div className="reconciliation-field"><span>实际已退</span><strong>{money(row.disbursedRefundMinor, row.currency, row.amountScale, row.network)}</strong></div>
+            <div className="reconciliation-field"><span>历史待核对</span><strong>{money(row.legacyRefundMinor, row.currency, row.amountScale, row.network)}</strong></div>
+            <div className="reconciliation-field reconciliation-status"><span>状态</span><StatusBadge status={row.paymentStatus} tone={row.approvedPaymentMinor - row.disbursedRefundMinor === row.dueMinor ? "success" : undefined} /></div>
+          </div>
+        </article>)}
       </div> : <Empty title="暂无待对账订单" text="当前没有需要核对的订单。订单产生付款或退款记录后会显示在这里。" />}
     </section>
 
