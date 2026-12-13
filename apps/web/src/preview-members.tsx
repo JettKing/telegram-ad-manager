@@ -51,12 +51,12 @@ createRoot(document.getElementById("root")!).render(
   <div className="app-shell">
     <main className="main-content">
       <header className="topbar">
-        <div className="breadcrumb"><span>运营工作台</span><span>›</span><strong>团队与权限</strong></div>
+        <div className="breadcrumb"><span>运营工作台</span><span>›</span><strong>成员管理</strong></div>
         <div className="topbar-actions"><div className="connection-pill"><span className="status-dot online" /><span className="connection-label">基础依赖可用</span></div><div className="profile-chip">张</div></div>
       </header>
       <div className="content-wrap">
         <section className="page-heading">
-          <div><div className="eyebrow">内容增长工作室</div><h1>团队与权限</h1><p>管理工作空间成员、邀请和访问权限</p></div>
+          <div><div className="eyebrow">内容增长工作室</div><h1>成员管理</h1><p>管理工作空间成员、邀请和访问权限</p></div>
         </section>
         <Members role="owner" currentUserId="u-owner" workspaceName="内容增长工作室" />
       </div>

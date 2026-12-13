@@ -28,7 +28,7 @@ const navGroups: NavGroup[] = [
   { label: "订单处理", items: [
     { id: "orders", label: "广告订单", icon: Megaphone }, { id: "finance", label: "财务审核", icon: CircleDollarSign }, { id: "schedules", label: "排期日历", icon: CalendarDays }, { id: "publishes", label: "发布任务", icon: Send },
   ] },
-  { label: "团队管理", items: [{ id: "members", label: "团队与权限", icon: Users }, { id: "subscription", label: "订阅权益", icon: CircleDollarSign }] },
+  { label: "团队管理", items: [{ id: "members", label: "成员管理", icon: Users }, { id: "subscription", label: "订阅权益", icon: CircleDollarSign }] },
   { label: "系统设置", items: [{ id: "settings", label: "告警配置", icon: Bell }, { id: "audit", label: "操作审计", icon: ClipboardList }] },
 ];
 const nav = navGroups.flatMap((group) => group.items);
