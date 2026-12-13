@@ -417,6 +417,32 @@ app.get("/api/v1/workspace/members", requireAuth("workspace:manage"), async (con
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
+app.get("/api/v1/workspace/members/:userId/avatar", requireAuth("workspace:read"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env) || !env.TELEGRAM_BOT_TOKEN) return context.json(failure("MEMBER_AVATAR_NOT_CONFIGURED", "成员头像上下文尚未配置", requestId(context)), 503);
+  try {
+    const repository = new ProductionAdminRepository(env.DB);
+    const telegramUserId = await repository.memberTelegramUserId({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, context.req.param("userId"));
+    if (!telegramUserId) return context.json(failure("MEMBER_NOT_FOUND", "成员不存在或不属于当前工作空间", requestId(context)), 404);
+    const apiBase = env.TELEGRAM_API_BASE_URL ?? "https://api.telegram.org";
+    const cacheKey = `telegram-avatars/${telegramUserId}.jpg`;
+    const cached = env.R2_BUCKET?.get ? await env.R2_BUCKET.get(cacheKey) : null;
+    if (cached?.body) return new Response(cached.body, { headers: { "Content-Type": cached.httpMetadata?.contentType ?? "image/jpeg", "Cache-Control": "private, max-age=3600" } });
+    const photosResponse = await fetch(`${apiBase}/bot${env.TELEGRAM_BOT_TOKEN}/getUserProfilePhotos`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ user_id: Number(telegramUserId), limit: 1 }) });
+    const photosPayload = await photosResponse.json() as { ok?: boolean; result?: { photos?: Array<Array<{ file_id: string }>> } };
+    const photo = photosPayload.ok ? photosPayload.result?.photos?.[0]?.at(-1) : undefined;
+    if (!photo?.file_id) return context.json(failure("MEMBER_AVATAR_NOT_FOUND", "该 Telegram 用户没有可用头像", requestId(context)), 404);
+    const fileResponse = await fetch(`${apiBase}/bot${env.TELEGRAM_BOT_TOKEN}/getFile`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ file_id: photo.file_id }) });
+    const filePayload = await fileResponse.json() as { ok?: boolean; result?: { file_path?: string } };
+    if (!filePayload.ok || !filePayload.result?.file_path) return context.json(failure("MEMBER_AVATAR_LOOKUP_FAILED", "Telegram 头像文件读取失败", requestId(context)), 502);
+    const content = await fetch(`${apiBase}/file/bot${env.TELEGRAM_BOT_TOKEN}/${filePayload.result.file_path}`);
+    if (!content.ok) return context.json(failure("MEMBER_AVATAR_DOWNLOAD_FAILED", "Telegram 头像下载失败", requestId(context)), 502);
+    const bytes = await content.arrayBuffer();
+    if (env.R2_BUCKET?.put) await env.R2_BUCKET.put(cacheKey, bytes, { httpMetadata: { contentType: content.headers.get("content-type") ?? "image/jpeg" }, customMetadata: { purpose: "telegram_member_avatar" } });
+    return new Response(bytes, { headers: { "Content-Type": content.headers.get("content-type") ?? "image/jpeg", "Cache-Control": "private, max-age=3600" } });
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
 app.get("/api/v1/workspace/member-invitations", requireAuth("workspace:manage"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("MEMBERS_NOT_CONFIGURED", "生产成员管理上下文尚未配置", requestId(context)), 503);

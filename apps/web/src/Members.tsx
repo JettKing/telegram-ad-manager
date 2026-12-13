@@ -6,6 +6,7 @@ import {
   acceptMemberInvitation,
   cancelMemberInvitation,
   createMemberInvitation,
+  fetchMemberAvatar,
   getIncomingInvitations,
   getMemberInvitations,
   getSubscriptionOverview,
@@ -163,6 +164,7 @@ export default function Members({ role, currentUserId, workspaceName }: { role: 
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
   const [busyInvitationId, setBusyInvitationId] = useState<string | null>(null);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [avatarUrls, setAvatarUrls] = useState<Record<string, string>>({});
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteTelegramId, setInviteTelegramId] = useState("");
@@ -209,6 +211,26 @@ export default function Members({ role, currentUserId, workspaceName }: { role: 
   useEffect(() => {
     void load();
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const objectUrls: string[] = [];
+    void Promise.all(members.map(async (member) => {
+      try {
+        const blob = await fetchMemberAvatar(member.userId);
+        if (!blob || cancelled) return;
+        const url = URL.createObjectURL(blob);
+        objectUrls.push(url);
+        setAvatarUrls((current) => ({ ...current, [member.userId]: url }));
+      } catch {
+        // A missing Telegram profile photo falls back to the member initial.
+      }
+    }));
+    return () => {
+      cancelled = true;
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [members]);
 
   const activeCount = members.filter((member) => member.status === "active").length;
   const quotaFull = quotaKnown && quotaLimit !== null && activeCount >= quotaLimit;
@@ -480,7 +502,7 @@ export default function Members({ role, currentUserId, workspaceName }: { role: 
                   return (
                     <article className={`member-card${member.status === "suspended" ? " is-suspended" : ""}`} key={member.userId}>
                       <div className="member-card-head">
-                        <span className="member-avatar" aria-hidden="true">{avatarText(member.displayName)}</span>
+                        <span className="member-avatar" aria-hidden="true">{avatarUrls[member.userId] ? <img src={avatarUrls[member.userId]} alt="" /> : avatarText(member.displayName)}</span>
                         <div className="member-identity">
                           <div className="member-name-line">
                             <strong>{member.displayName}</strong>

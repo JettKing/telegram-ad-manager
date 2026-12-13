@@ -23,6 +23,11 @@ export class ProductionAdminRepository {
     return all<WorkspaceMember>(this.db, `SELECT u.id AS userId, u.telegram_user_id AS telegramUserId, u.telegram_username AS username, u.display_name AS displayName, wm.role, wm.status, wm.created_at AS joinedAt, (SELECT MAX(last_seen_at) FROM user_sessions us WHERE us.user_id = u.id AND us.tenant_id = wm.tenant_id) AS lastSeenAt FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.tenant_id = ? AND wm.workspace_id = ? ORDER BY wm.created_at ASC`, scope.tenantId, scope.workspaceId);
   }
 
+  async memberTelegramUserId(scope: Scope, userId: string): Promise<string | null> {
+    const row = await this.db.prepare("SELECT u.telegram_user_id AS telegramUserId FROM workspace_members wm JOIN users u ON u.id = wm.user_id WHERE wm.tenant_id = ? AND wm.workspace_id = ? AND wm.user_id = ? LIMIT 1").bind(scope.tenantId, scope.workspaceId, userId).first<{ telegramUserId: string }>();
+    return row?.telegramUserId ?? null;
+  }
+
   async createMemberInvitation(scope: Scope, actorUserId: string, actorRole: Role, telegramUserId: string, role: Role, maxMembers: number | null, now: string): Promise<{ invitationId: string; status: "pending"; expiresAt: string }> {
     if (!/^\d{1,20}$/.test(telegramUserId)) throw new BusinessValidationError("INVALID_TELEGRAM_USER_ID", "Telegram 用户 ID 格式不正确");
     if (!roles.has(role) || role === "owner") throw new BusinessValidationError("INVALID_MEMBER_ROLE", "邀请成员不能被授予 owner 角色");

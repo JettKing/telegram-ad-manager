@@ -73,6 +73,14 @@ export async function selectWorkspace(workspaceId: string): Promise<AuthData> {
   return updated;
 }
 export const getWorkspaceMembers = () => request<{ members: WorkspaceMember[] }>("/api/v1/workspace/members");
+export async function fetchMemberAvatar(userId: string): Promise<Blob | null> {
+  const token = sessionToken();
+  const response = await fetch(`${API_BASE_URL}/api/v1/workspace/members/${encodeURIComponent(userId)}/avatar`, { headers: { Accept: "image/*", ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+  if (response.status === 404) return null;
+  clearSessionIfUnauthorized(response);
+  if (!response.ok) throw new ApiError("MEMBER_AVATAR_FAILED", "成员头像加载失败", response.status);
+  return response.blob();
+}
 export const updateWorkspaceMember = (userId: string, input: { role?: string; status?: string }) => request<{ updated: boolean }>(`/api/v1/workspace/members/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(input) });
 export const removeWorkspaceMember = (userId: string) => request<{ removed: boolean }>(`/api/v1/workspace/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
 export const getMemberInvitations = () => request<{ invitations: WorkspaceMemberInvitation[] }>("/api/v1/workspace/member-invitations");
