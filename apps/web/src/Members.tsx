@@ -32,7 +32,7 @@ const ROLE_META: Record<Role, { label: string; description: string; permissions:
   viewer: { label: "只读成员", description: "只能查看业务数据，不能创建或修改任何内容。", permissions: ["只读"] },
 };
 
-const STATUS_LABEL: Record<string, string> = { active: "正常", suspended: "已暂停" };
+const STATUS_LABEL: Record<string, string> = { active: "正常", suspended: "暂停" };
 
 function roleMeta(role: string) {
   return ROLE_META[role as Role] ?? { label: role, description: "", permissions: [] };
@@ -466,7 +466,7 @@ export default function Members({ role, currentUserId, workspaceName }: { role: 
                 <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索姓名、用户名或 Telegram ID" aria-label="搜索成员" />
               </label>
               <div className="members-filters" role="group" aria-label="按成员状态筛选">
-                {([["all", "全部"], ["active", "正常"], ["suspended", "已暂停"]] as const).map(([value, label]) => (
+                {([["all", "全部"], ["active", "正常"], ["suspended", "暂停"]] as const).map(([value, label]) => (
                   <button type="button" key={value} aria-pressed={statusFilter === value} className={statusFilter === value ? "is-active" : ""} onClick={() => setStatusFilter(value)}>
                     {label}
                   </button>
@@ -504,17 +504,17 @@ export default function Members({ role, currentUserId, workspaceName }: { role: 
                       <div className="member-card-head">
                         <span className="member-avatar" aria-hidden="true">{avatarUrls[member.userId] ? <img src={avatarUrls[member.userId]} alt="" /> : avatarText(member.displayName)}</span>
                         <div className="member-identity">
-                          <div className="member-name-line">
-                            <strong>{member.displayName}</strong>
+                          <div className="member-name-line"><strong>{member.displayName}</strong></div>
+                          <div className="member-meta-line">
+                            {isOwner && <Crown size={14} className="member-crown" aria-label="工作空间所有者徽标" />}
                             {isSelf && <span className="member-you">你</span>}
-                            {isOwner && <Crown size={14} className="member-crown" aria-label="工作空间所有者" />}
+                            <span className="member-handle">{member.username ? `@${member.username.replace(/^@/, "")}` : `Telegram ID ${member.telegramUserId}`}</span>
+                            <span className={`member-status-pill ${member.status === "active" ? "is-active" : "is-suspended"}`}>
+                              <span className="member-status-dot" aria-hidden="true" />
+                              {STATUS_LABEL[member.status] ?? member.status}
+                            </span>
                           </div>
-                          <span className="member-handle">{member.username ? `@${member.username.replace(/^@/, "")}` : `Telegram ID ${member.telegramUserId}`}</span>
                         </div>
-                        <span className={`member-status-pill ${member.status === "active" ? "is-active" : "is-suspended"}`}>
-                          <span className="member-status-dot" aria-hidden="true" />
-                          {STATUS_LABEL[member.status] ?? member.status}
-                        </span>
                       </div>
                       <dl className="member-facts">
                         <div><dt>角色</dt><dd><span className={`member-role-pill role-${member.role}`}>{meta.label}</span></dd></div>

@@ -1879,7 +1879,9 @@ input, select, textarea { border-color: rgba(31,48,75,.14); background-color: rg
 .member-name-line strong { color: #182235; font-size: 15px; font-weight: 720; overflow-wrap: anywhere; }
 .member-you { padding: 1px 6px; border-radius: 999px; background: #eaf3ff; color: #0b62c4; font-size: 10px; font-weight: 700; }
 .member-crown { flex: 0 0 auto; color: #b7791f; }
-.member-handle { display: block; margin-top: 3px; overflow: hidden; color: #7b8798; font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.member-meta-line { display: flex; align-items: center; min-width: 0; max-width: 100%; gap: 6px; margin-top: 3px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.member-meta-line::-webkit-scrollbar { display: none; }
+.member-handle { display: block; min-width: 0; overflow: hidden; color: #7b8798; font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
 .member-status-pill { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; padding: 4px 8px; border-radius: 999px; font-size: 10px; font-weight: 680; line-height: 1.4; }
 .member-status-pill.is-active { background: var(--green-soft); color: var(--green); }
 .member-status-pill.is-suspended { background: #f0f2f6; color: #7b8798; }
@@ -2149,7 +2151,6 @@ input, select, textarea { border-color: rgba(31,48,75,.14); background-color: rg
 @media (max-width: 759px) {
   .member-card-head { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: start; column-gap: 11px; row-gap: 6px; min-width: 0; }
   .member-card-head .member-identity { grid-column: 2; grid-row: 1; min-width: 0; }
-  .member-card-head > .member-status-pill { grid-column: 2; grid-row: 2; justify-self: start; }
   .member-card-actions { min-width: 0; }
   .member-card-actions .secondary-button { min-width: 0; }
 }
