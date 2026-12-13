@@ -48,6 +48,19 @@ const statusText: Record<string, string> = { active: "正常", new: "新客户",
 const orderStatusOptions = ["draft", "pending_payment", "paid", "scheduled", "publishing", "published", "completed", "failed", "cancelled"] as const;
 const paymentMethodText: Record<string, string> = { wechat: "微信", alipay: "支付宝", crypto: "数字货币", bank_transfer: "银行转账（历史记录）", cash: "现金（历史记录）", other: "其他（历史记录）" };
 const readinessBlockerText: Record<string, string> = { database: "数据库连接", database_schema: "生产数据库 schema contract", telegram: "Telegram Bot Token", session_secret: "登录会话密钥", web_app_origin: "Mini App 允许来源", telegram_webhook_secret: "Telegram Webhook Secret", telegram_bot_identity: "Telegram Bot 身份 ID", r2: "付款凭证存储（R2 读写删除权限）" };
+type TelegramWebAppUser = { id?: number; photo_url?: string };
+type TelegramWebAppWindow = Window & { Telegram?: { WebApp?: { initDataUnsafe?: { user?: TelegramWebAppUser } } } };
+function telegramProfilePhotoUrl(telegramUserId: string): string | undefined {
+  const user = (window as TelegramWebAppWindow).Telegram?.WebApp?.initDataUnsafe?.user;
+  if (!user?.photo_url || (user.id != null && String(user.id) !== telegramUserId)) return undefined;
+  return user.photo_url;
+}
+function ProfileChip({ user }: { user: AuthData["user"] }) {
+  const photoUrl = telegramProfilePhotoUrl(user.telegramUserId);
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => setImageFailed(false), [photoUrl]);
+  return <div className="profile-chip" aria-label={`当前用户：${user.displayName}`}>{photoUrl && !imageFailed ? <img src={photoUrl} alt="" onError={() => setImageFailed(true)} /> : user.displayName.slice(0, 1)}</div>;
+}
 
 function App() {
   const route = window.location.pathname.replace(/\/+$/g, "") || "/";
@@ -268,7 +281,7 @@ function WorkspaceApp() {
           <div className="topbar-brand" aria-label="TG Ad Manager"><span className="brand-name">TG Ad Manager</span></div>
           <div className="breadcrumb"><span>运营工作台</span><ChevronRight size={15} /><strong>{unknownRoute ? "页面未找到" : current.label}</strong></div>
         </div>
-        <div className="topbar-actions"><div className="connection-pill" aria-label={readinessLoadState === "loading" ? "基础依赖检查中" : readinessLoadState === "error" ? "基础依赖检查不可用" : readiness?.ready ? "基础依赖可用" : "基础依赖异常"} title={readinessLoadState === "loading" ? "基础依赖检查中" : readinessLoadState === "error" ? "基础依赖检查不可用" : readiness?.ready ? "基础依赖可用" : "基础依赖异常"}><span className={`status-dot ${readinessLoadState === "loaded" && readiness?.ready ? "online" : ""}`} aria-hidden="true" /><span className="connection-label">{readinessLoadState === "loading" ? "基础依赖检查中" : readinessLoadState === "error" ? "基础依赖不可用" : readiness?.ready ? "基础依赖可用" : "基础依赖异常"}</span></div><div className="profile-chip" aria-label={`当前用户：${auth.user.displayName}`}>{auth.user.displayName.slice(0, 1)}</div></div>
+        <div className="topbar-actions"><div className="connection-pill" aria-label={readinessLoadState === "loading" ? "基础依赖检查中" : readinessLoadState === "error" ? "基础依赖检查不可用" : readiness?.ready ? "基础依赖可用" : "基础依赖异常"} title={readinessLoadState === "loading" ? "基础依赖检查中" : readinessLoadState === "error" ? "基础依赖检查不可用" : readiness?.ready ? "基础依赖可用" : "基础依赖异常"}><span className={`status-dot ${readinessLoadState === "loaded" && readiness?.ready ? "online" : ""}`} aria-hidden="true" /><span className="connection-label">{readinessLoadState === "loading" ? "基础依赖检查中" : readinessLoadState === "error" ? "基础依赖不可用" : readiness?.ready ? "基础依赖可用" : "基础依赖异常"}</span></div><ProfileChip user={auth.user} /></div>
       </header>
       {mobileOpen && <button type="button" className="glass-nav-backdrop" onClick={() => setMobileOpen(false)} aria-label="关闭工作空间菜单" />}
       <section id="workspace-navigation" ref={navigationRef} className={`glass-navigation ${mobileOpen ? "is-open" : ""}`} role="dialog" aria-modal="true" aria-labelledby="workspace-navigation-title" aria-hidden={!mobileOpen}>

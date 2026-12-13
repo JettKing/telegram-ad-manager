@@ -104,7 +104,8 @@ h1, h2, h3, p { margin: 0; }
 .connection-pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.72); color: #69768a; font-size: 10px; }
 .status-dot, .mini-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #aeb8c6; }
 .status-dot.online, .state-chip.good .mini-dot { background: #23ad74; box-shadow: 0 0 0 3px rgba(35,173,116,.12); }
-.profile-chip { display: grid; width: 35px; height: 35px; place-items: center; border: 2px solid rgba(255,255,255,.95); border-radius: 50%; background: linear-gradient(145deg, #eaf3ff, #d7e8ff); box-shadow: 0 3px 9px rgba(30,65,110,.1); color: #3477ca; font-size: 12px; font-weight: 760; }
+.profile-chip { display: grid; width: 35px; height: 35px; place-items: center; overflow: hidden; border: 2px solid rgba(255,255,255,.95); border-radius: 50%; background: linear-gradient(145deg, #eaf3ff, #d7e8ff); box-shadow: 0 3px 9px rgba(30,65,110,.1); color: #3477ca; font-size: 12px; font-weight: 760; }
+.profile-chip img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .content-wrap { width: min(100%, 1480px); margin: 0 auto; padding: 30px clamp(22px, 4vw, 58px) 64px; }
 .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; margin-bottom: 22px; }
 .page-heading > div:first-child { padding-left: 13px; border-left: 3px solid var(--blue); }
