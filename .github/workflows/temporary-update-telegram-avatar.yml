@@ -19,7 +19,7 @@ jobs:
       - name: Convert avatar to Telegram-compatible JPG
         run: |
           set -euo pipefail
-          convert avatar.png -background white -alpha remove -alpha off -quality 95 avatar.jpg
+          ffmpeg -y -i avatar.png -vf "format=rgb24" -q:v 2 avatar.jpg
           file avatar.jpg
 
       - name: Set Telegram Bot profile photo
