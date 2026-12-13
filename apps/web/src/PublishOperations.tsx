@@ -5,7 +5,7 @@ import { acknowledgeExpirationFailure, cancelPublishTask, getExpirationFailures,
 import type { ExpirationFailure, OperationsSummary, Order, PublishTask, Schedule } from "./lib/api";
 import { useConfirmDialog } from "./ConfirmDialog";
 import BulkActionBar from "./BulkActionBar";
-import StatusBadge from "./StatusBadge";
+import StatusBadge, { statusLabel } from "./StatusBadge";
 
 function PanelTitle({ title, kicker, action }: { title: string; kicker: string; action?: ReactNode }) { return <div className="panel-heading"><div><div className="panel-kicker">{kicker}</div><h2>{title}</h2></div>{action}</div>; }
 function Runtime({ label, value, good }: { label: string; value: string; good?: boolean }) { return <div className="runtime-row"><span>{label}</span><StatusBadge label={value} tone={good ? "success" : "neutral"} /></div>; }
@@ -106,7 +106,7 @@ export default function PublishOperations({ tasks, tasksLoadState, tasksLoadErro
     }))) return;
     if (action === "cancel" && !(await confirm({
       title: "确认取消发布任务",
-      description: `即将取消任务 ${task.id}（订单 ${task.orderNo || "订单编号缺失"}，频道 ${task.channelId || "—"}，排期 ${task.scheduleId || "—"}）。当前状态：${task.status}；已尝试 ${task.attempts ?? 0} 次。取消后任务将不再按当前队列继续发布。`,
+      description: `即将取消任务 ${task.id}（订单 ${task.orderNo || "订单编号缺失"}，频道 ${task.channelId || "—"}，排期 ${task.scheduleId || "—"}）。当前状态：${statusLabel(task.status)}；已尝试 ${task.attempts ?? 0} 次。取消后任务将不再按当前队列继续发布。`,
       confirmLabel: "确认取消任务",
     }))) return;
     setBusy(`${action}:${taskId}`);
@@ -170,7 +170,7 @@ export default function PublishOperations({ tasks, tasksLoadState, tasksLoadErro
       }
       if (!(await confirm({
         title: "确认人工处理到期删除失败",
-        description: `将人工确认订单 ${failure.orderNo || "订单编号缺失"} 的到期删除失败记录（频道 ${failure.channelId || "—"}，任务 ${failure.taskId || "—"}，状态 ${failure.status}，已尝试 ${failure.attempts} 次）。请确认已核对删除结果并填写处理依据：${note}`,
+        description: `将人工确认订单 ${failure.orderNo || "订单编号缺失"} 的到期删除失败记录（频道 ${failure.channelId || "—"}，任务 ${failure.taskId || "—"}，状态 ${statusLabel(failure.status)}，已尝试 ${failure.attempts} 次）。请确认已核对删除结果并填写处理依据：${note}`,
         confirmLabel: "确认人工处理",
       }))) return;
     }
