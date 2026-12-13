@@ -19,7 +19,12 @@ jobs:
       - name: Convert avatar to Telegram-compatible JPG
         run: |
           set -euo pipefail
-          ffmpeg -y -i avatar.png -vf "format=rgb24" -q:v 2 avatar.jpg
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          from PIL import Image
+          image = Image.open("avatar.png").convert("RGB")
+          image.save("avatar.jpg", "JPEG", quality=95, optimize=True)
+          PY
           file avatar.jpg
 
       - name: Set Telegram Bot profile photo
