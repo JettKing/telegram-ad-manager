@@ -507,14 +507,14 @@ export default function Members({ role, currentUserId, workspaceName }: { role: 
                           <div className="member-name-line"><strong>{member.displayName}</strong></div>
                           <div className="member-meta-line">
                             {isOwner && <Crown size={14} className="member-crown" aria-label="工作空间所有者徽标" />}
-                            {isSelf && <span className="member-you">你</span>}
                             <span className="member-handle">{member.username ? `@${member.username.replace(/^@/, "")}` : `Telegram ID ${member.telegramUserId}`}</span>
-                            <span className={`member-status-pill ${member.status === "active" ? "is-active" : "is-suspended"}`}>
-                              <span className="member-status-dot" aria-hidden="true" />
-                              {STATUS_LABEL[member.status] ?? member.status}
-                            </span>
+                            {isSelf && <span className="member-you">你</span>}
                           </div>
                         </div>
+                        <span className={`member-status-pill ${member.status === "active" ? "is-active" : "is-suspended"}`}>
+                          <span className="member-status-dot" aria-hidden="true" />
+                          {STATUS_LABEL[member.status] ?? member.status}
+                        </span>
                       </div>
                       <dl className="member-facts">
                         <div><dt>角色</dt><dd><span className={`member-role-pill role-${member.role}`}>{meta.label}</span></dd></div>
