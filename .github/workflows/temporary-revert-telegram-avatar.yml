@@ -1,0 +1,25 @@
+name: temporary-revert-telegram-avatar
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  revert-avatar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove Telegram Bot profile photo
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          set -euo pipefail
+          response="$(curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/removeMyProfilePhoto")"
+          ok="$(printf '%s' "$response" | jq -r '.ok // false')"
+          if [[ "$ok" != "true" ]]; then
+            printf 'Telegram profile photo rollback failed.\n' >&2
+            printf '%s\n' "$response" | jq -r 'if .description then .description else "unknown Telegram API error" end' >&2
+            exit 1
+          fi
+          echo "Telegram Bot profile photo rollback completed successfully."
