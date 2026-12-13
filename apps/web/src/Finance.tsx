@@ -237,7 +237,7 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
     return <Empty title="无财务权限" text="只有 owner、admin 或 finance 角色可以查看财务数据。" />;
   }
 
-  return <>
+  return <div className="finance-page">
     <section id="finance-pending" className="panel table-panel">
       <PanelTitle title="待审核付款" kicker={`${payments.length} PENDING`} />
       {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
@@ -254,7 +254,7 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
             <div className="finance-review-facts">
               <div className="finance-review-fact"><span>金额</span><strong>{money(payment.amount_minor, payment.currency, payment.amount_scale, payment.network)}</strong></div>
               <div className="finance-review-fact"><span>方式 / 交易号</span><div>{paymentMethodText[payment.method] ?? payment.method}{payment.transaction_ref && <> · <PaymentTransactionReference value={payment.transaction_ref} /></>}</div></div>
-              <div className="finance-review-fact"><span>凭证</span>{payment.proof_asset_id ? <button className="link-button" onClick={() => void openProof(payment.proof_asset_id!)} disabled={proofBusy !== null}>{proofBusy === payment.proof_asset_id ? "打开中…" : "查看凭证"}</button> : <strong>未提供</strong>}</div>
+              <div className="finance-review-fact"><span>凭证</span>{payment.proof_asset_id ? <button type="button" className="secondary-button small finance-proof-button" onClick={() => void openProof(payment.proof_asset_id!)} disabled={proofBusy !== null}>{proofBusy === payment.proof_asset_id ? "打开中…" : "查看凭证"}</button> : <strong>未提供</strong>}</div>
             </div>
             <div className="finance-review-actions">
               <label className="finance-field"><span>驳回原因</span><input className="review-note" type="text" value={notes[payment.id] ?? ""} onChange={(e) => setNotes({ ...notes, [payment.id]: e.target.value })} placeholder="驳回原因" aria-label={`付款 ${payment.id} 驳回原因`} /></label>
@@ -315,5 +315,5 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
 
     <ConfirmDialog open={Boolean(confirmRefund)} title="确认登记实际退款" description={confirmRefund ? `订单：${confirmRefund.refund.order_no || "订单编号缺失"}；申请批准金额：${money(confirmRefund.refund.amount_minor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；实际出款金额：${money(confirmRefund.actualAmountMinor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；金额差（实际出款 − 批准金额）：${money(confirmRefund.actualAmountMinor - confirmRefund.refund.amount_minor, confirmRefund.refund.currency, confirmRefund.refund.amount_scale, confirmRefund.refund.network)}；出款方式：${paymentMethodText[confirmRefund.method] ?? confirmRefund.method}；交易号：${confirmRefund.transactionRef}。必须先完成系统外退款，否则请取消。` : ""} confirmLabel="已完成退款并登记" onCancel={() => setConfirmRefund(null)} onConfirm={() => void confirmDisbursement()} />
     {dialog}
-  </>;
+  </div>;
 }

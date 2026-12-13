@@ -529,3 +529,165 @@ textarea { border-radius: var(--radius-control); }
   .finance-review-actions { grid-template-columns: 1fr; align-items: stretch; }
   .finance-review-actions .secondary-button, .finance-review-actions .primary-button { width: 100%; }
 }
+
+
+/* Finance review queue: record facts first, decision zone directly below. */
+.finance-review-list.finance-payment-list,
+.finance-review-list.finance-refund-list {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.finance-review-list .finance-review-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "head head" "facts facts" "actions actions";
+  align-items: start;
+  gap: 14px 20px;
+  padding: 16px 0;
+}
+.finance-review-list .finance-review-card-header {
+  grid-area: head;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 2px 0 0;
+  border: 0;
+}
+.finance-review-list .finance-review-card-header > .bulk-select {
+  flex: 0 0 30px;
+  width: 30px;
+  min-height: 44px;
+  justify-content: flex-start;
+}
+.finance-review-list .finance-review-title { flex: 1 1 auto; gap: 6px; }
+.finance-review-list .finance-review-title strong {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+}
+.finance-review-list .finance-review-title small { line-height: 1.5; }
+.finance-review-list .finance-review-card-header > .status-badge { flex: 0 0 auto; margin-left: auto; }
+.finance-review-list .finance-review-facts {
+  grid-area: facts;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 12px 18px;
+}
+.finance-review-list .finance-review-fact,
+.finance-review-list .finance-review-fact-wide {
+  display: block;
+  min-height: 0;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--line);
+}
+.finance-review-list .finance-review-fact > span {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.finance-review-list .finance-review-fact > strong,
+.finance-review-list .finance-review-fact > div {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: left;
+}
+.finance-review-list .finance-review-fact small {
+  margin-top: 5px;
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: left;
+}
+.finance-review-list .finance-review-actions {
+  grid-area: actions;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+}
+.finance-review-list .finance-review-actions .finance-field { min-width: 0; gap: 6px; }
+.finance-review-list .finance-review-actions .finance-field input,
+.finance-review-list .finance-review-actions .finance-field select,
+.finance-review-list .finance-review-actions > .secondary-button,
+.finance-review-list .finance-review-actions > .primary-button { min-height: 44px; }
+.finance-review-list .finance-review-actions > .secondary-button,
+.finance-review-list .finance-review-actions > .primary-button { white-space: nowrap; }
+.finance-refund-list .finance-review-card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.finance-refund-list .finance-review-facts { grid-template-columns: minmax(130px, .45fr) minmax(0, 1.55fr); }
+
+@media (max-width: 700px) {
+  .finance-review-list .finance-review-card,
+  .finance-refund-list .finance-review-card { display: block; padding: 16px 0; }
+  .finance-review-list .finance-review-card-header { margin-bottom: 14px; }
+  .finance-review-list .finance-review-facts,
+  .finance-refund-list .finance-review-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 10px;
+    margin-bottom: 14px;
+  }
+  .finance-review-list .finance-review-fact,
+  .finance-review-list .finance-review-fact-wide { padding-left: 10px; }
+  .finance-review-list .finance-review-actions {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .finance-review-list .finance-review-actions .finance-field { grid-column: 1 / -1; }
+  .finance-review-list .finance-review-actions > .secondary-button,
+  .finance-review-list .finance-review-actions > .primary-button { width: 100%; }
+}
+@media (max-width: 420px) {
+  .finance-review-list .finance-review-facts,
+  .finance-refund-list .finance-review-facts { display: block; }
+  .finance-review-list .finance-review-fact,
+  .finance-review-list .finance-review-fact-wide { margin-bottom: 12px; }
+  .finance-review-list .finance-review-fact:last-child,
+  .finance-review-list .finance-review-fact-wide:last-child { margin-bottom: 0; }
+}
+
+.finance-refund-list .finance-review-actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+}
+@media (max-width: 700px) {
+  .finance-refund-list .finance-review-actions {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.finance-review-list .finance-proof-button {
+  min-height: 44px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+
+/* Finance secondary actions use one consistent 44px button treatment. */
+.finance-page .secondary-button {
+  min-height: 44px;
+  padding-inline: 12px;
+  border-radius: var(--radius-control);
+  white-space: nowrap;
+}
+.finance-page .bulk-action-bar .secondary-button {
+  min-width: 88px;
+}
+.finance-page .finance-transaction-reference .secondary-button {
+  min-width: 0;
+}
+
+
+/* Global management actions: every secondary button follows the proof-button treatment. */
+.secondary-button,
+.secondary-button.small {
+  min-height: 44px;
+  padding: 9px 12px;
+  border-radius: var(--radius-control);
+  white-space: nowrap;
+}
