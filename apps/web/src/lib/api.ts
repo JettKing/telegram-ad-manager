@@ -1,7 +1,8 @@
 import type { ApiResponse, HealthPayload } from "@tg-ad-manager/contracts";
 import { getTelegramInitData } from "../telegram";
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+const PRODUCTION_API_BASE_URL = "https://tg-ad-manager-api.huaaplus.workers.dev";
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? (import.meta.env.PROD ? PRODUCTION_API_BASE_URL : "")).replace(/\/$/, "");
 const SESSION_KEY = "tg_ad_manager_session";
 const CONTEXT_KEY = "tg_ad_manager_context";
 const PLATFORM_ADMIN_SESSION_KEY = "tg_ad_manager_platform_admin_session";
