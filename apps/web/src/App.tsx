@@ -414,13 +414,13 @@ function Members() {
   };
 
   return <>
-    <section className="panel table-panel" aria-busy={loading || busy !== null}>
+    <section className="panel table-panel admin-members-panel" aria-busy={loading || busy !== null}>
       <PanelTitle title="工作空间成员" kicker={`${members.length} MEMBERS`} action={<button type="button" className="secondary-button small" onClick={() => void load()} disabled={loading || busy !== null} aria-busy={loading}><RefreshCw size={14} className={loading ? "spin" : ""} />刷新</button>} />
       <p className="form-message">当前版本通过 Telegram 用户 ID 建立成员关系；owner 不能被降级或暂停。暂停成员后将无法继续使用当前工作空间。</p>
       {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
       {operationError && <div className="error-banner" role="alert">成员更新失败：{operationError}。请检查网络连接后重试。</div>}
       {loadError && <div className="error-banner" role="alert">成员列表读取失败：{loadError} <button type="button" className="secondary-button small" onClick={() => void load()} disabled={loading}>重试</button></div>}
-      {loading && !members.length ? <div className="form-message" role="status">正在加载成员…</div> : members.length ? <div className="record-list">{members.map((member) => <div className="record-row" key={member.userId}>
+      {loading && !members.length ? <div className="form-message" role="status">正在加载成员…</div> : members.length ? <div className="record-list member-record-list">{members.map((member) => <div className="record-row member-record" key={member.userId}>
         <div><strong>{member.displayName}</strong><span>{member.username ? `@${member.username.replace(/^@/, "")}` : `Telegram ID：${member.telegramUserId}`}</span><small>加入：{new Date(member.joinedAt).toLocaleString("zh-CN")} · 最近登录：{member.lastSeenAt ? new Date(member.lastSeenAt).toLocaleString("zh-CN") : "暂无记录"}</small></div>
         <div className="button-row"><label className="form-field"><span>成员角色</span><select aria-label={`成员 ${member.displayName} 的角色`} value={member.role} disabled={busy !== null || member.role === "owner"} onChange={(e) => void update(member, { role: e.target.value })}><option value="owner">owner</option><option value="admin">admin</option><option value="manager">manager</option><option value="editor">editor</option><option value="finance">finance</option><option value="viewer">viewer</option></select></label><button type="button" className="secondary-button small" disabled={busy !== null || member.role === "owner"} onClick={() => void changeMemberStatus(member)} aria-label={`${member.status === "active" ? "暂停" : "恢复"}成员：${member.displayName}`}>{member.status === "active" ? "暂停" : "恢复"}</button></div>
       </div>)}</div> : !loadError && <Empty title="暂无成员" text="当前工作空间还没有可管理的成员。" />}
@@ -439,11 +439,11 @@ function Audit() {
     finally { setLoading(false); }
   };
   useEffect(() => { void load(); }, []);
-  return <section className="panel table-panel" aria-busy={loading}>
+  return <section className="panel table-panel audit-panel" aria-busy={loading}>
     <PanelTitle title="操作审计" kicker={`${logs.length} LOGS`} action={<button type="button" className="secondary-button small" onClick={() => void load()} disabled={loading} aria-busy={loading}><RefreshCw size={14} className={loading ? "spin" : ""} />刷新</button>} />
     <p className="form-message">审计记录按当前租户隔离，展示操作者、动作、对象、结果及操作前后摘要；敏感凭证不会写入日志。</p>
     {error && <div className="error-banner" role="alert">审计日志读取失败：{error} <button type="button" className="secondary-button small" onClick={() => void load()} disabled={loading}>重试</button></div>}
-    {loading && !logs.length ? <div className="form-message" role="status">正在加载审计日志…</div> : logs.length ? <div className="record-list">{logs.map((log) => <div className="record-row" key={log.id}><div><strong>{log.actorDisplayName || log.actorUserId || "系统"} · {log.action}</strong><span>{log.entityType} / {log.entityId} · {log.result}</span><div className="audit-field"><span className="audit-field-label">操作时间</span><span className="audit-field-value">{new Date(log.createdAt).toLocaleString("zh-CN")}</span></div><div className="audit-field"><span className="audit-field-label">来源</span><span className="audit-field-value">{log.source}</span></div>{(log.beforeSummary || log.afterSummary) && <div className="audit-field"><span className="audit-field-label">变更摘要</span><span className="audit-field-value">前：{log.beforeSummary || "—"} · 后：{log.afterSummary || "—"}</span></div>}</div></div>)}</div> : !error && <Empty title="暂无审计记录" text="后续成员和关键业务操作会在这里按时间倒序显示。" />}
+    {loading && !logs.length ? <div className="form-message" role="status">正在加载审计日志…</div> : logs.length ? <div className="record-list audit-record-list">{logs.map((log) => <div className="record-row audit-record" key={log.id}><div><strong>{log.actorDisplayName || log.actorUserId || "系统"} · {log.action}</strong><span>{log.entityType} / {log.entityId} · {log.result}</span><div className="audit-field"><span className="audit-field-label">操作时间</span><span className="audit-field-value">{new Date(log.createdAt).toLocaleString("zh-CN")}</span></div><div className="audit-field"><span className="audit-field-label">来源</span><span className="audit-field-value">{log.source}</span></div>{(log.beforeSummary || log.afterSummary) && <div className="audit-field"><span className="audit-field-label">变更摘要</span><span className="audit-field-value">前：{log.beforeSummary || "—"} · 后：{log.afterSummary || "—"}</span></div>}</div></div>)}</div> : !error && <Empty title="暂无审计记录" text="后续成员和关键业务操作会在这里按时间倒序显示。" />}
   </section>;
 }
 
@@ -777,7 +777,7 @@ function AlertSettings() {
   };
   const savedState = loadState === "loading" ? "读取中…" : loadState === "error" ? "状态未知" : configuration?.configured ? `已配置 · ${configuration.destinations.length} 个活动目标` : "尚未配置";
   return <>
-    <section className="action-panel panel">
+    <section className="action-panel panel alert-settings-panel">
       <div><div className="panel-kicker">TELEGRAM OPERATIONS ALERTS</div><h2>配置 Telegram 告警</h2><p>输入一个接收运维告警的群组或频道 Chat ID。私有群通常是 -100 开头的数字；公开频道可填写 @username。保存会添加或重新启用此目标，不会自动移除其他已保存目标。</p></div>
       <form className="form-grid alert-settings-form" onSubmit={(event) => { event.preventDefault(); if (!busy && loadState !== "loading" && chatId.trim()) void save(); }}>
         <label className="form-field"><span>告警接收目标 *</span><input value={chatId} onChange={(event) => setChatId(event.target.value)} placeholder="例如 -1001234567890 或 @my_alerts" autoCapitalize="none" autoCorrect="off" /></label>
@@ -786,7 +786,7 @@ function AlertSettings() {
       {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
       {error && <div className="error-banner" role="alert">{error}</div>}
     </section>
-    <section className="panel table-panel">
+    <section className="panel table-panel configuration-status-panel">
       <PanelTitle title="配置状态" kicker="SERVER-SAVED SETTINGS" />
       {loadState === "loading" && <div className="form-message" role="status" aria-live="polite">正在读取当前工作空间的告警配置…</div>}
       {loadState === "error" && <div className="error-banner" role="alert">无法读取当前工作空间的告警配置：{loadError} <button type="button" className="secondary-button small" onClick={() => void loadConfiguration()}>重试</button></div>}
