@@ -1,0 +1,39 @@
+name: temporary-update-telegram-avatar
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-avatar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download confirmed avatar asset
+        run: |
+          set -euo pipefail
+          curl -fsSL -o avatar.png "https://raw.githubusercontent.com/JettKing/telegram-ad-manager/ae4381c/design-assets/tg-ad-manager-avatar-v3.png"
+          file avatar.png
+
+      - name: Convert avatar to Telegram-compatible JPG
+        run: |
+          set -euo pipefail
+          convert avatar.png -background white -alpha remove -alpha off -quality 95 avatar.jpg
+          file avatar.jpg
+
+      - name: Set Telegram Bot profile photo
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          set -euo pipefail
+          response="$(curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setMyProfilePhoto" \
+            -F 'photo={"type":"static","photo":"attach://avatar"}' \
+            -F 'avatar=@avatar.jpg;type=image/jpeg')"
+          ok="$(printf '%s' "$response" | jq -r '.ok // false')"
+          if [[ "$ok" != "true" ]]; then
+            printf 'Telegram profile photo update failed.\n' >&2
+            printf '%s\n' "$response" | jq -r 'if .description then .description else "unknown Telegram API error" end' >&2
+            exit 1
+          fi
+          echo "Telegram Bot profile photo updated successfully."
