@@ -27,6 +27,8 @@ export type MediaAsset = { id: string; media_type: string; file_id?: string; fil
 export type OperationsSummary = { taskCounts: Record<string, number>; staleProcessing: number; openAlerts: number; latestCron?: { status: string; checkedAt: string; details: Record<string, unknown> } };
 export type TelegramAlertConfiguration = { configured: boolean; channelType: "telegram"; destinations: Array<{ maskedDestination: string; updatedAt: string }> };
 export type WorkspaceMember = { userId: string; telegramUserId: string; username?: string; displayName: string; role: string; status: string; joinedAt: string; lastSeenAt?: string };
+export type WorkspaceMemberInvitation = { id: string; telegramUserId: string; role: string; status: string; invitedByUserId: string; invitedByName?: string; expiresAt: string; createdAt: string };
+export type IncomingWorkspaceInvitation = { id: string; tenantId: string; tenantName: string; workspaceId: string; workspaceName: string; role: string; invitedByUserId: string; invitedByName?: string; expiresAt: string; createdAt: string };
 export type WorkspaceOption = { tenantId: string; tenantName: string; workspaceId: string; workspaceName: string; role: string };
 export type AuditLog = { id: string; actorUserId?: string; actorDisplayName?: string; action: string; entityType: string; entityId: string; beforeSummary?: string; afterSummary?: string; source: string; result: string; createdAt: string };
 export type PlatformAdminOverview = { totalUsers: number; activeUsers: number; totalTenants: number; totalWorkspaces: number; activeWorkspaces: number; activeSubscriptionsByPlan: Array<{ planCode: string; count: number }> };
@@ -73,6 +75,11 @@ export async function selectWorkspace(workspaceId: string): Promise<AuthData> {
 export const getWorkspaceMembers = () => request<{ members: WorkspaceMember[] }>("/api/v1/workspace/members");
 export const updateWorkspaceMember = (userId: string, input: { role?: string; status?: string }) => request<{ updated: boolean }>(`/api/v1/workspace/members/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(input) });
 export const removeWorkspaceMember = (userId: string) => request<{ removed: boolean }>(`/api/v1/workspace/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
+export const getMemberInvitations = () => request<{ invitations: WorkspaceMemberInvitation[] }>("/api/v1/workspace/member-invitations");
+export const createMemberInvitation = (telegramUserId: string, role: string) => request<{ invitationId: string; status: string; expiresAt: string }>("/api/v1/workspace/member-invitations", { method: "POST", body: JSON.stringify({ telegramUserId, role }) });
+export const cancelMemberInvitation = (invitationId: string) => request<{ cancelled: boolean; invitationId: string }>(`/api/v1/workspace/member-invitations/${encodeURIComponent(invitationId)}/cancel`, { method: "POST" });
+export const getIncomingInvitations = () => request<{ invitations: IncomingWorkspaceInvitation[] }>("/api/v1/member-invitations");
+export const acceptMemberInvitation = (invitationId: string) => request<{ accepted: true; workspaceId: string; tenantId: string }>(`/api/v1/workspace/member-invitations/${encodeURIComponent(invitationId)}/accept`, { method: "POST" });
 export const getAuditLogs = (limit = 100) => request<{ logs: AuditLog[] }>(`/api/v1/audit-logs?limit=${limit}`);
 export const getSubscriptionPlans = () => request<{ plans: SubscriptionPlan[] }>("/api/v1/subscription/plans");
 export const getSubscriptionOverview = () => request<SubscriptionOverview>("/api/v1/subscription");

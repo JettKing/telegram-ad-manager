@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Activity, Bell, CalendarDays, ChevronRight, CircleDollarSign, ClipboardList, FileImage, LayoutDashboard, Menu, Megaphone, PackageOpen, Radio, RefreshCw, Send, ShieldCheck, Users, X } from "lucide-react";
 import type { HealthPayload } from "@tg-ad-manager/contracts";
-import { ApiError, authenticate, bindChannel, recheckChannel, unbindChannel, cancelPublishTask, createCustomer, updateCustomer, setCustomerStatus, createOrder, createPackage, updatePackage, setPackageEnabled, createPayment, createSchedule, getChannels, getCustomers, getHealth, getReadiness, getMedia, getOperationsSummary, getExpirationFailures, getTelegramAlertConfiguration, configureTelegramAlerts, downloadPaymentProof, getOrders, getPackages, getPendingPayments, getPendingRefunds, uploadPaymentProof, getPublishTasks, getReconciliation, getOrderTimeline, getSchedules, retryPublishTask, replaceMediaAsset, reviewMediaAsset, retryExpirationFailure, acknowledgeExpirationFailure, reviewPayment, reviewRefund, disburseRefund, submitOrder, createRefund, transitionOrder, getWorkspaceMembers, updateWorkspaceMember, getAuditLogs, getWorkspaces, selectWorkspace, getPlatformAdminEntryAccess, fetchMediaPreview } from "./lib/api";
-import type { AuthData, Channel, Customer, MediaAsset, OperationsSummary, ExpirationFailure, Package, Order, Payment, PublishTask, Schedule, Refund, ReconciliationRow, TimelineEvent, WorkspaceMember, WorkspaceOption, AuditLog, HealthReadiness } from "./lib/api";
+import { ApiError, authenticate, bindChannel, recheckChannel, unbindChannel, cancelPublishTask, createCustomer, updateCustomer, setCustomerStatus, createOrder, createPackage, updatePackage, setPackageEnabled, createPayment, createSchedule, getChannels, getCustomers, getHealth, getReadiness, getMedia, getOperationsSummary, getExpirationFailures, getTelegramAlertConfiguration, configureTelegramAlerts, downloadPaymentProof, getOrders, getPackages, getPendingPayments, getPendingRefunds, uploadPaymentProof, getPublishTasks, getReconciliation, getOrderTimeline, getSchedules, retryPublishTask, replaceMediaAsset, reviewMediaAsset, retryExpirationFailure, acknowledgeExpirationFailure, reviewPayment, reviewRefund, disburseRefund, submitOrder, createRefund, transitionOrder, getAuditLogs, getWorkspaces, selectWorkspace, getPlatformAdminEntryAccess, fetchMediaPreview } from "./lib/api";
+import type { AuthData, Channel, Customer, MediaAsset, OperationsSummary, ExpirationFailure, Package, Order, Payment, PublishTask, Schedule, Refund, ReconciliationRow, TimelineEvent, WorkspaceOption, AuditLog, HealthReadiness } from "./lib/api";
 import { formatScheduleDate, formatScheduleDateTime, getDefaultScheduleTimeZone, getScheduleTimeZoneOptions, scheduleLocalDateTimeToIso } from "./lib/schedule-time";
 import { ASSETS, assetScale, formatMoney, parseAtomicAmount } from "./lib/money";
 import PlatformAdmin from "./PlatformAdmin";
@@ -14,6 +14,7 @@ import StatusBadge from "./StatusBadge";
 import Orders from "./Orders";
 import PublishOperations from "./PublishOperations";
 import Finance from "./Finance";
+import Members from "./Members";
 
 type Page = "overview" | "channels" | "customers" | "packages" | "orders" | "finance" | "settings" | "schedules" | "media" | "publishes" | "members" | "audit" | "subscription";
 type WorkspaceFocus = "finance-pending" | "media-pending" | "orders-list" | "schedules-calendar" | "publishes-tasks" | "publishes-expiration" | `order:${string}` | `schedule-row:${string}` | `schedule-create:${string}` | `publish-task:${string}`;
@@ -27,7 +28,7 @@ const navGroups: NavGroup[] = [
   { label: "订单处理", items: [
     { id: "orders", label: "广告订单", icon: Megaphone }, { id: "finance", label: "财务审核", icon: CircleDollarSign }, { id: "schedules", label: "排期日历", icon: CalendarDays }, { id: "publishes", label: "发布任务", icon: Send },
   ] },
-  { label: "团队管理", items: [{ id: "members", label: "成员管理", icon: Users }, { id: "subscription", label: "订阅权益", icon: CircleDollarSign }] },
+  { label: "团队管理", items: [{ id: "members", label: "团队与权限", icon: Users }, { id: "subscription", label: "订阅权益", icon: CircleDollarSign }] },
   { label: "系统设置", items: [{ id: "settings", label: "告警配置", icon: Bell }, { id: "audit", label: "操作审计", icon: ClipboardList }] },
 ];
 const nav = navGroups.flatMap((group) => group.items);
@@ -296,7 +297,7 @@ function WorkspaceApp() {
   </div>;
 }
 
-function pageSubtitle(page: Page) { return ({ overview: "查看真实业务指标、待办事项和系统运行状态", channels: "绑定频道并检查发布权限", customers: "管理广告主、联系人和合作记录", packages: "配置可售广告位和发布规则", orders: "跟踪订单状态、金额和履约进度", schedules: "管理发布排期和任务状态", media: "查看 Telegram Webhook 收集的真实素材", finance: "审核付款并推进订单履约", settings: "配置 Telegram 运维告警接收目标", publishes: "监控发布队列、重试和失败任务", members: "管理成员角色、状态和最近登录", audit: "查询关键业务操作及前后状态", subscription: "查看工作空间订阅计划、权益用量、付款申请和变更历史" } as Record<Page, string>)[page]; }
+function pageSubtitle(page: Page) { return ({ overview: "查看真实业务指标、待办事项和系统运行状态", channels: "绑定频道并检查发布权限", customers: "管理广告主、联系人和合作记录", packages: "配置可售广告位和发布规则", orders: "跟踪订单状态、金额和履约进度", schedules: "管理发布排期和任务状态", media: "查看 Telegram Webhook 收集的真实素材", finance: "审核付款并推进订单履约", settings: "配置 Telegram 运维告警接收目标", publishes: "监控发布队列、重试和失败任务", members: "管理工作空间成员、邀请和访问权限", audit: "查询关键业务操作及前后状态", subscription: "查看工作空间订阅计划、权益用量、付款申请和变更历史" } as Record<Page, string>)[page]; }
 function Overview({ data, health, healthLoadState, healthLoadError, readiness, readinessLoadState, readinessLoadError, onNavigate, onRefresh }: { data: DataState; health: HealthPayload | null; healthLoadState: ProbeLoadStatus; healthLoadError: string; readiness: HealthReadiness | null; readinessLoadState: ProbeLoadStatus; readinessLoadError: string; onNavigate: (page: Page, focus?: WorkspaceFocus) => void; onRefresh: () => Promise<void> }) {
   const ordersLoaded = data.setupLoadState.orders === "loaded";
   const metricsAvailable = (resource: keyof SetupLoadState) => data.setupLoadState[resource] === "loaded";
@@ -386,58 +387,10 @@ function PageContent({ page, data, auth, onRefresh, onActionRefresh, focus, onNa
   if (page === "settings") return <AlertSettings />;
   if (page === "schedules") return <Schedules schedules={data.schedules} loadState={data.setupLoadState.schedules} loadError={data.setupLoadErrors.schedules ?? ""} data={data} onRefresh={onRefresh} focus={focus} onNavigate={onNavigate} />;
   if (page === "media") return <MediaCenter assets={data.media} loadState={data.setupLoadState.media} loadError={data.setupLoadErrors.media ?? ""} onRefresh={onRefresh} />;
-  if (page === "members") return <Members />;
+  if (page === "members") return <Members role={auth.role} currentUserId={auth.user.id} workspaceName={auth.workspace.name} />;
   if (page === "audit") return <Audit />;
   if (page === "subscription") return <SubscriptionPage auth={auth} />;
   return <PublishOperations tasks={data.tasks} tasksLoadState={data.setupLoadState.tasks} tasksLoadError={data.setupLoadErrors.tasks ?? ""} orders={data.orders} schedules={data.schedules} onNavigate={onNavigate} onRefresh={onRefresh} onRefreshData={onActionRefresh} />;
-}
-
-function Members() {
-  const [members, setMembers] = useState<WorkspaceMember[]>([]);
-  const [message, setMessage] = useState("");
-  const [operationError, setOperationError] = useState("");
-  const [loadError, setLoadError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const { confirm, dialog } = useConfirmDialog();
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const load = async () => {
-    setLoading(true);
-    setLoadError("");
-    try { setMembers((await getWorkspaceMembers()).members); }
-    catch (error) { setLoadError(error instanceof Error ? error.message : "成员列表读取失败"); }
-    finally { setLoading(false); }
-  };
-  useEffect(() => { void load(); }, []);
-
-  const update = async (member: WorkspaceMember, input: { role?: string; status?: string }) => {
-    setBusy(member.userId); setMessage(""); setOperationError(""); setLoadError("");
-    try {
-      await updateWorkspaceMember(member.userId, input);
-      setMessage("成员资料已更新");
-      await load();
-    } catch (error) { setOperationError(error instanceof Error ? error.message : "成员更新失败"); }
-    finally { setBusy(null); }
-  };
-  const changeMemberStatus = async (member: WorkspaceMember) => {
-    const nextStatus = member.status === "active" ? "suspended" : "active";
-    if (nextStatus === "suspended" && !(await confirm({ title: "确认暂停成员", description: `暂停成员“${member.displayName}”后将无法继续使用当前工作空间。`, confirmLabel: "确认暂停" }))) return;
-    await update(member, { status: nextStatus });
-  };
-
-  return <>
-    <section className="panel table-panel" aria-busy={loading || busy !== null}>
-      <PanelTitle title="工作空间成员" kicker={`${members.length} MEMBERS`} action={<button type="button" className="secondary-button small" onClick={() => void load()} disabled={loading || busy !== null} aria-busy={loading}><RefreshCw size={14} className={loading ? "spin" : ""} />刷新</button>} />
-      <p className="form-message">当前版本通过 Telegram 用户 ID 建立成员关系；owner 不能被降级或暂停。暂停成员后将无法继续使用当前工作空间。</p>
-      {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
-      {operationError && <div className="error-banner" role="alert">成员更新失败：{operationError}。请检查网络连接后重试。</div>}
-      {loadError && <div className="error-banner" role="alert">成员列表读取失败：{loadError} <button type="button" className="secondary-button small" onClick={() => void load()} disabled={loading}>重试</button></div>}
-      {loading && !members.length ? <div className="form-message" role="status">正在加载成员…</div> : members.length ? <div className="record-list">{members.map((member) => <div className="record-row" key={member.userId}>
-        <div><strong>{member.displayName}</strong><span>{member.username ? `@${member.username.replace(/^@/, "")}` : `Telegram ID：${member.telegramUserId}`}</span><small>加入：{new Date(member.joinedAt).toLocaleString("zh-CN")} · 最近登录：{member.lastSeenAt ? new Date(member.lastSeenAt).toLocaleString("zh-CN") : "暂无记录"}</small></div>
-        <div className="button-row"><label className="form-field"><span>成员角色</span><select aria-label={`成员 ${member.displayName} 的角色`} value={member.role} disabled={busy !== null || member.role === "owner"} onChange={(e) => void update(member, { role: e.target.value })}><option value="owner">owner</option><option value="admin">admin</option><option value="manager">manager</option><option value="editor">editor</option><option value="finance">finance</option><option value="viewer">viewer</option></select></label><button type="button" className="secondary-button small" disabled={busy !== null || member.role === "owner"} onClick={() => void changeMemberStatus(member)} aria-label={`${member.status === "active" ? "暂停" : "恢复"}成员：${member.displayName}`}>{member.status === "active" ? "暂停" : "恢复"}</button></div>
-      </div>)}</div> : !loadError && <Empty title="暂无成员" text="当前工作空间还没有可管理的成员。" />}
-    </section>{dialog}
-  </>;
 }
 
 function Audit() {

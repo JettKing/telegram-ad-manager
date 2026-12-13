@@ -424,6 +424,13 @@ app.get("/api/v1/workspace/member-invitations", requireAuth("workspace:manage"),
   catch (error) { return businessError(context, error, requestId(context)); }
 });
 
+app.get("/api/v1/member-invitations", requireAuth(), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("MEMBERS_NOT_CONFIGURED", "生产成员管理上下文尚未配置", requestId(context)), 503);
+  try { return context.json(success({ invitations: await new ProductionAdminRepository(env.DB).listIncomingInvitations(auth.telegramUserId, new Date().toISOString()) }, requestId(context))); }
+  catch (error) { return businessError(context, error, requestId(context)); }
+});
+
 app.post("/api/v1/workspace/member-invitations", requireAuth("workspace:manage"), async (context) => {
   const env = runtimeEnv(context.env); const auth = context.get("auth");
   if (!env.DB || !auth || !productionContract(env)) return context.json(failure("MEMBERS_NOT_CONFIGURED", "生产成员管理上下文尚未配置", requestId(context)), 503);
@@ -446,6 +453,15 @@ app.post("/api/v1/workspace/member-invitations/:invitationId/accept", requireAut
     if (!target) throw new BusinessValidationError("MEMBER_INVITATION_NOT_FOUND", "成员邀请不存在或不属于当前 Telegram 用户");
     const maxMembers = await new ProductionSubscriptionRepository(env.DB).resourceLimit(target, "max_members");
     return context.json(success(await repository.acceptMemberInvitation(invitationId, auth.telegramUserId, auth.userId, maxMembers, new Date().toISOString()), requestId(context)));
+  } catch (error) { return businessError(context, error, requestId(context)); }
+});
+
+app.post("/api/v1/workspace/member-invitations/:invitationId/cancel", requireAuth("workspace:manage"), async (context) => {
+  const env = runtimeEnv(context.env); const auth = context.get("auth");
+  if (!env.DB || !auth || !productionContract(env)) return context.json(failure("MEMBERS_NOT_CONFIGURED", "生产成员管理上下文尚未配置", requestId(context)), 503);
+  try {
+    const repository = new ProductionAdminRepository(env.DB);
+    return context.json(success(await repository.cancelMemberInvitation({ tenantId: auth.tenantId, workspaceId: auth.workspaceId }, context.req.param("invitationId"), auth.userId, new Date().toISOString()), requestId(context)));
   } catch (error) { return businessError(context, error, requestId(context)); }
 });
 

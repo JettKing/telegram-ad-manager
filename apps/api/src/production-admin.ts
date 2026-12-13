@@ -7,7 +7,8 @@ const statuses = new Set(["active", "suspended"]);
 async function all<T>(db: D1Like, query: string, ...values: unknown[]): Promise<T[]> { const prepared = db.prepare(query).bind(...values); return prepared.all ? (await prepared.all<T>()).results : []; }
 type Scope = { tenantId: string; workspaceId: string };
 export type WorkspaceMember = { userId: string; telegramUserId: string; username?: string; displayName: string; role: Role; status: string; joinedAt: string; lastSeenAt?: string };
-export type WorkspaceMemberInvitation = { id: string; tenantId: string; workspaceId: string; telegramUserId: string; role: Role; status: string; invitedByUserId: string; expiresAt: string; createdAt: string };
+export type WorkspaceMemberInvitation = { id: string; tenantId: string; workspaceId: string; telegramUserId: string; role: Role; status: string; invitedByUserId: string; invitedByName?: string; expiresAt: string; createdAt: string };
+export type IncomingWorkspaceInvitation = { id: string; tenantId: string; tenantName: string; workspaceId: string; workspaceName: string; role: Role; invitedByUserId: string; invitedByName?: string; expiresAt: string; createdAt: string };
 export type AuditLog = { id: string; actorUserId?: string; actorDisplayName?: string; action: string; entityType: string; entityId: string; beforeSummary?: string; afterSummary?: string; source: string; result: string; createdAt: string };
 
 export async function writeProductionAudit(db: D1Like, input: { tenantId: string; workspaceId: string; actorUserId?: string; action: string; entityType: string; entityId: string; before?: Record<string, unknown>; after?: Record<string, unknown>; source?: string; result?: string; createdAt: string }): Promise<void> {
@@ -59,8 +60,33 @@ export class ProductionAdminRepository {
   }
 
   async listMemberInvitations(scope: Scope, now: string): Promise<WorkspaceMemberInvitation[]> {
-    return all<WorkspaceMemberInvitation>(this.db, `SELECT id, tenant_id AS tenantId, workspace_id AS workspaceId, invited_telegram_user_id AS telegramUserId, role, status, invited_by_user_id AS invitedByUserId, expires_at AS expiresAt, created_at AS createdAt
-      FROM workspace_member_invitations WHERE tenant_id = ? AND workspace_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC`, scope.tenantId, scope.workspaceId, now);
+    return all<WorkspaceMemberInvitation>(this.db, `SELECT wmi.id, wmi.tenant_id AS tenantId, wmi.workspace_id AS workspaceId, wmi.invited_telegram_user_id AS telegramUserId, wmi.role, wmi.status, wmi.invited_by_user_id AS invitedByUserId, inviter.display_name AS invitedByName, wmi.expires_at AS expiresAt, wmi.created_at AS createdAt
+      FROM workspace_member_invitations wmi LEFT JOIN users inviter ON inviter.id = wmi.invited_by_user_id
+      WHERE wmi.tenant_id = ? AND wmi.workspace_id = ? AND wmi.status = 'pending' AND wmi.expires_at > ? ORDER BY wmi.created_at DESC`, scope.tenantId, scope.workspaceId, now);
+  }
+
+  async cancelMemberInvitation(scope: Scope, invitationId: string, actorUserId: string, now: string): Promise<{ cancelled: true; invitationId: string }> {
+    if (!this.db.batch) throw new Error("D1_BATCH_NOT_SUPPORTED");
+    const results = await this.db.batch([
+      this.db.prepare("UPDATE workspace_member_invitations SET status = 'revoked', updated_at = ? WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'pending'")
+        .bind(now, invitationId, scope.tenantId, scope.workspaceId),
+      this.db.prepare(`INSERT INTO audit_logs (id, tenant_id, workspace_id, actor_user_id, actor_type, action, object_type, object_id, before_summary, after_summary, source, result, created_at)
+        SELECT ?, ?, ?, ?, 'user', 'member.invitation_revoked', 'workspace_member_invitation', ?, ?, ?, 'admin', 'success', ?
+        WHERE EXISTS (SELECT 1 FROM workspace_member_invitations WHERE id = ? AND tenant_id = ? AND workspace_id = ? AND status = 'revoked' AND updated_at = ?)`)
+        .bind(crypto.randomUUID(), scope.tenantId, scope.workspaceId, actorUserId, invitationId, JSON.stringify({ status: "pending" }), JSON.stringify({ status: "revoked" }), now, invitationId, scope.tenantId, scope.workspaceId, now),
+    ]);
+    if ((results[0]?.meta?.changes ?? 0) !== 1) throw new BusinessValidationError("MEMBER_INVITATION_NOT_PENDING", "邀请不存在、已处理或不属于当前工作空间");
+    return { cancelled: true, invitationId };
+  }
+
+  async listIncomingInvitations(telegramUserId: string, now: string): Promise<IncomingWorkspaceInvitation[]> {
+    return all<IncomingWorkspaceInvitation>(this.db, `SELECT wmi.id, wmi.tenant_id AS tenantId, t.name AS tenantName, wmi.workspace_id AS workspaceId, w.name AS workspaceName, wmi.role, wmi.invited_by_user_id AS invitedByUserId, inviter.display_name AS invitedByName, wmi.expires_at AS expiresAt, wmi.created_at AS createdAt
+      FROM workspace_member_invitations wmi
+      JOIN tenants t ON t.id = wmi.tenant_id AND t.status = 'active'
+      JOIN workspaces w ON w.id = wmi.workspace_id AND w.tenant_id = wmi.tenant_id AND w.status = 'active'
+      LEFT JOIN users inviter ON inviter.id = wmi.invited_by_user_id
+      WHERE wmi.invited_telegram_user_id = ? AND wmi.status = 'pending' AND wmi.expires_at > ?
+      ORDER BY wmi.created_at DESC`, telegramUserId, now);
   }
 
   async invitationTarget(invitationId: string, telegramUserId: string): Promise<Scope | null> {
