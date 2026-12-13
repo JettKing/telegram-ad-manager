@@ -257,10 +257,11 @@ input[type="checkbox"], input[type="radio"] { min-width: 17px; min-height: 17px;
 .record-row small { color: #9aa5b3; font-size: 9px; line-height: 1.45; }
 .date-box { display: grid; flex: 0 0 44px; width: 44px; height: 40px; place-items: center; border-radius: 13px; background: var(--blue-soft); color: #2877ce; font-size: 10px; font-weight: 740; }
 .button-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.bulk-action-bar { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 13px; background: rgba(248,250,253,.9); color: #718097; font-size: 10px; }
+.bulk-action-bar { display: flex; min-height: 64px; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 13px; background: rgba(248,250,253,.9); color: #718097; font-size: 10px; }
 .bulk-action-bar label, .bulk-select { display: inline-flex; align-items: center; gap: 6px; color: #52627a; font-size: 10px; font-weight: 650; }
 .bulk-action-bar span { margin-right: auto; color: #95a0b0; }
 .bulk-action-bar input, .bulk-select input { accent-color: var(--blue); }
+.bulk-action-bar > .secondary-button.small { width: 112px; min-width: 112px; height: 44px; min-height: 44px; max-height: 44px; padding: 8px 11px; }
 .bulk-select { flex: 0 0 44px; width: 44px; min-width: 44px; min-height: 44px; justify-content: center; cursor: pointer; }
 .package-actions { margin-top: 12px; }
 .expiration-row { align-items: flex-start; }
@@ -1073,7 +1074,7 @@ button { -webkit-appearance: none; appearance: none; }
   #finance-pending > .bulk-action-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 8px; padding: 8px 10px; }
   #finance-pending > .bulk-action-bar > label { grid-column: 1; }
   #finance-pending > .bulk-action-bar > span { grid-column: 2; margin-right: 0; text-align: right; white-space: nowrap; }
-  #finance-pending > .bulk-action-bar > button { grid-column: auto; width: 100%; min-height: 40px; }
+  #finance-pending > .bulk-action-bar > button { grid-column: auto; width: 100%; min-width: 0; height: 44px; min-height: 44px; max-height: 44px; }
   .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .todo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .package-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

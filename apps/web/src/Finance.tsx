@@ -239,7 +239,7 @@ export default function Finance({ payments, paymentsLoading, paymentsError, orde
 
   return <>
     <section id="finance-pending" className="panel table-panel">
-      <PanelTitle title="Finance 待审核付款" kicker={`${payments.length} PENDING`} />
+      <PanelTitle title="待审核付款" kicker={`${payments.length} PENDING`} />
       {message && <div className="form-message" role="status" aria-live="polite">{message}</div>}
       {paymentsError && !paymentsLoading && payments.length > 0 && <div className="error-banner" role="alert">待审核付款刷新失败，当前仍显示上次成功读取的数据：{paymentsError}</div>}
       {payments.length ? <>
