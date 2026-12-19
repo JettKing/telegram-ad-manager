@@ -2,20 +2,56 @@ name: monitor-production-cron
 
 on:
   schedule:
-    # Every 10 minutes; the endpoint returns 503 after 10 minutes without a snapshot.
+    # GitHub schedules are best-effort; the API has a 25-minute heartbeat grace period.
     - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: monitor-production-cron
+  cancel-in-progress: true
+
 jobs:
   check-liveness:
     runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
       - name: Check production Cron liveness
         run: |
-          set -euo pipefail
-          curl --fail-with-body --silent --show-error \
+          set -uo pipefail
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+
+          set +e
+          http_status="$(curl \
+            --silent --show-error \
             --max-time 20 \
-            https://tg-ad-manager-api.huaaplus.workers.dev/api/v1/operations/cron-liveness
+            --retry 3 \
+            --retry-all-errors \
+            --retry-delay 5 \
+            --output "$response_file" \
+            --write-out '%{http_code}' \
+            https://tg-ad-manager-api.huaaplus.workers.dev/api/v1/operations/cron-liveness)"
+          curl_exit=$?
+          set -e
+
+          echo "HTTP status: ${http_status:-unknown}"
+          echo "Response:"
+          cat "$response_file" || true
+
+          if [ "$curl_exit" -ne 0 ]; then
+            echo "Liveness request failed after retries (curl exit ${curl_exit})." >&2
+            exit "$curl_exit"
+          fi
+
+          case "$http_status" in
+            200)
+              echo "Production Cron heartbeat is live."
+              ;;
+            *)
+              echo "Production Cron liveness check failed with HTTP ${http_status}." >&2
+              exit 1
+              ;;
+          esac

@@ -23,7 +23,7 @@ Vitest 当前结果为 27 个测试文件、177 项通过、0 项失败。SQLite
 
 - Worker `/health` 返回依赖 configured。
 - `/health/ready` 返回 HTTP 200、`ready: true`、`blocking: []`。
-- `/api/v1/operations/cron-liveness` 返回 healthy 且未 stale。
+- `/api/v1/operations/cron-liveness` 返回 healthy 且未 stale；接口使用 25 分钟心跳宽限期以容忍 GitHub Actions 调度延迟，并在响应中区分 `cron_degraded`、`cron_down`、`snapshot_stale` 和 `snapshot_missing`。GitHub 监控工作流会重试瞬时网络错误并打印完整响应，只有 HTTP 503 才会失败。
 - 未登录访问受保护订阅 API 返回 HTTP 401。
 - Pages 首页返回 HTTP 200。
 - TRONSCAN transfer API 使用配置 Key 的只读查询成功。

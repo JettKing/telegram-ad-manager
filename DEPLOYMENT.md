@@ -23,6 +23,8 @@
 - GitHub Actions：`.github/workflows/deploy-frontend.yml` 自动部署 Pages；`.github/workflows/deploy-backend.yml` 在 `main` 后端相关路径变更时部署 Worker，也支持手动触发。
 - Telegram Webhook：`.github/workflows/configure-telegram-webhook.yml` 负责注册和验证 `/webhooks/telegram`。
 
+生产 Cron liveness 监控每 10 分钟运行一次，但 API 对心跳使用 25 分钟宽限期，以避免 GitHub Actions 调度延迟造成误报。`degraded` 表示 Cron 已产生心跳但某些附属任务异常，接口仍返回 HTTP 200 并在 JSON 中提供 `reason`；`down`、缺失快照或超过宽限期的快照才返回 HTTP 503。监控工作流会对瞬时网络错误重试并输出完整响应体。
+
 ## 最近正式部署
 
 后端部署 workflow `46598753759` 对提交 `c884430` 成功完成：

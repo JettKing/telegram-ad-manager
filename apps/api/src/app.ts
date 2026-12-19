@@ -17,7 +17,7 @@ import { getProductionMediaCleanupGovernanceReport, getProductionMediaCleanupSum
 import { ProductionBusinessRepository } from "./production-business.js";
 import { ProductionPaymentRepository } from "./production-payments.js";
 import { ProductionOperationsRepository } from "./production-operations.js";
-import { processNotificationOutbox, raiseOperationalAlert } from "./production-operations.js";
+import { evaluateProductionCronLiveness, processNotificationOutbox, raiseOperationalAlert } from "./production-operations.js";
 import { enqueueCustomerNotification } from "./production-customer-notifications.js";
 import { parseCheckoutInput, parseCheckoutReviewInput, SubscriptionRepository } from "./subscription.js";
 import { ProductionAdminRepository, writeProductionAudit } from "./production-admin.js";
@@ -297,10 +297,23 @@ app.get("/api/v1/metadata", (context) => context.json(success({ name: "TG Ad Man
 app.get("/api/v1/operations/cron-liveness", async (context) => {
   const env = runtimeEnv(context.env);
   if (!env.DB || !productionContract(env)) return context.json(failure("OPERATIONS_NOT_CONFIGURED", "生产运维数据上下文尚未配置", requestId(context)), 503);
-  const now = new Date(); const row = await env.DB.prepare("SELECT status, checked_at FROM ops_health_snapshots WHERE component = 'production_cron' ORDER BY checked_at DESC LIMIT 1").bind().first<{ status: string; checked_at: string }>();
-  const ageSeconds = row ? Math.max(0, Math.floor((now.getTime() - Date.parse(row.checked_at)) / 1000)) : null; const stale = ageSeconds === null || ageSeconds > 10 * 60; const failedStatus = !row || row.status !== "ok";
-  if (stale) { await raiseOperationalAlert(env.DB, { fingerprint: "production-cron:liveness", severity: "critical", title: "生产 Cron 长时间未执行", message: row ? `最近一次 Cron 已超过 ${Math.floor((ageSeconds ?? 0) / 60)} 分钟未更新` : "生产 Cron 尚未产生健康快照", details: { lastCheckedAt: row?.checked_at ?? null, ageSeconds } }); await processNotificationOutbox(env.DB, env.TELEGRAM_BOT_TOKEN); }
-  return context.json(success({ healthy: !stale && !failedStatus, stale, lastCheckedAt: row?.checked_at ?? null, lastStatus: row?.status ?? "missing", ageSeconds }, requestId(context)), stale || failedStatus ? 503 : 200);
+  const now = new Date();
+  const row = await env.DB.prepare("SELECT status, checked_at FROM ops_health_snapshots WHERE component = 'production_cron' ORDER BY checked_at DESC LIMIT 1").bind().first<{ status: string; checked_at: string }>();
+  const result = evaluateProductionCronLiveness(row ? { status: row.status, checkedAt: row.checked_at } : null, now);
+  if (result.stale) {
+    await raiseOperationalAlert(env.DB, {
+      fingerprint: "production-cron:liveness",
+      severity: "critical",
+      title: "生产 Cron 长时间未执行",
+      message: row ? `最近一次 Cron 已超过 ${Math.floor((result.ageSeconds ?? 0) / 60)} 分钟未更新` : "生产 Cron 尚未产生健康快照",
+      details: { ...result },
+    });
+    await processNotificationOutbox(env.DB, env.TELEGRAM_BOT_TOKEN);
+  }
+  // A degraded snapshot proves that Cron is still alive. Keep it observable,
+  // but reserve HTTP 503 for a missing/stale heartbeat or complete failure.
+  const status = result.stale || result.lastStatus === "down" ? 503 : 200;
+  return context.json(success(result, requestId(context)), status);
 });
 
 app.post("/api/v1/auth/telegram", async (context) => {

@@ -5,6 +5,57 @@ import { productionAuditStatement } from "./production-audit.js";
 
 type TaskStatus = "queued" | "processing" | "succeeded" | "failed" | "uncertain" | "cancelled" | "dead_letter";
 
+/** GitHub Actions schedules are best-effort; keep a buffer above the 10-minute cadence. */
+export const PRODUCTION_CRON_LIVENESS_STALE_AFTER_SECONDS = 25 * 60;
+
+export type ProductionCronLivenessSnapshot = {
+  status: string;
+  checkedAt: string;
+};
+
+export type ProductionCronLivenessResult = {
+  healthy: boolean;
+  degraded: boolean;
+  stale: boolean;
+  lastCheckedAt: string | null;
+  lastStatus: string;
+  ageSeconds: number | null;
+  staleAfterSeconds: number;
+  reason: "healthy" | "cron_degraded" | "cron_down" | "snapshot_stale" | "snapshot_missing";
+};
+
+export function evaluateProductionCronLiveness(
+  snapshot: ProductionCronLivenessSnapshot | null,
+  now = new Date(),
+  staleAfterSeconds = PRODUCTION_CRON_LIVENESS_STALE_AFTER_SECONDS,
+): ProductionCronLivenessResult {
+  const checkedAtMs = snapshot ? Date.parse(snapshot.checkedAt) : Number.NaN;
+  const ageSeconds = snapshot && Number.isFinite(checkedAtMs)
+    ? Math.max(0, Math.floor((now.getTime() - checkedAtMs) / 1000))
+    : null;
+  const stale = !snapshot || ageSeconds === null || ageSeconds > staleAfterSeconds;
+  const lastStatus = snapshot?.status ?? "missing";
+  const degraded = lastStatus === "degraded";
+  const healthy = !stale && lastStatus !== "down";
+  const reason = stale
+    ? (snapshot ? "snapshot_stale" : "snapshot_missing")
+    : lastStatus === "down"
+      ? "cron_down"
+      : degraded
+        ? "cron_degraded"
+        : "healthy";
+  return {
+    healthy,
+    degraded,
+    stale,
+    lastCheckedAt: snapshot?.checkedAt ?? null,
+    lastStatus,
+    ageSeconds,
+    staleAfterSeconds,
+    reason,
+  };
+}
+
 export interface OperationsSummary {
   taskCounts: Record<string, number>;
   staleProcessing: number;

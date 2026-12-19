@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ProductionOperationsRepository } from "../apps/api/src/production-operations";
+import { evaluateProductionCronLiveness, ProductionOperationsRepository, PRODUCTION_CRON_LIVENESS_STALE_AFTER_SECONDS } from "../apps/api/src/production-operations";
 
 function mockDb(status: string, progressJson?: string) {
   const queries: string[] = [];
@@ -20,6 +20,27 @@ function mockDb(status: string, progressJson?: string) {
 }
 
 describe("production operations", () => {
+  describe("Cron liveness", () => {
+    it("allows GitHub Actions scheduling jitter beyond the 10-minute cadence", () => {
+      const now = new Date("2026-12-19T20:45:00.000Z");
+      const result = evaluateProductionCronLiveness({ status: "ok", checkedAt: "2026-12-19T20:25:01.000Z" }, now);
+      expect(PRODUCTION_CRON_LIVENESS_STALE_AFTER_SECONDS).toBe(25 * 60);
+      expect(result).toMatchObject({ healthy: true, stale: false, reason: "healthy", ageSeconds: 1199 });
+    });
+
+    it("keeps degraded Cron visible without treating a live heartbeat as stale", () => {
+      const result = evaluateProductionCronLiveness({ status: "degraded", checkedAt: "2026-12-19T20:44:00.000Z" }, new Date("2026-12-19T20:45:00.000Z"));
+      expect(result).toMatchObject({ healthy: true, degraded: true, stale: false, lastStatus: "degraded", reason: "cron_degraded" });
+    });
+
+    it("fails only when the heartbeat is missing, stale, or Cron is down", () => {
+      const now = new Date("2026-12-19T20:45:00.000Z");
+      expect(evaluateProductionCronLiveness(null, now)).toMatchObject({ healthy: false, stale: true, reason: "snapshot_missing" });
+      expect(evaluateProductionCronLiveness({ status: "ok", checkedAt: "2026-12-19T20:19:59.000Z" }, now)).toMatchObject({ healthy: false, stale: true, reason: "snapshot_stale" });
+      expect(evaluateProductionCronLiveness({ status: "down", checkedAt: "2026-12-19T20:44:00.000Z" }, now)).toMatchObject({ healthy: false, stale: false, reason: "cron_down" });
+    });
+  });
+
   it("only allows retry for terminal or uncertain tasks and resets the task", async () => {
     const { db, queries, runs } = mockDb("dead_letter");
     await new ProductionOperationsRepository(db).retryTask({ tenantId: "tenant-1", workspaceId: "workspace-1" }, "task-1", "user-1", "2026-11-27T00:00:00.000Z");
